@@ -21,7 +21,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
@@ -55,14 +54,12 @@ async function setup(holdSeconds?: number) {
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
     state: repository,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const allowances = new OwnerAllowances({
     configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
     state: repository,
     store,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const ownerScope = new OwnerScopeAuthorization({
@@ -72,7 +69,6 @@ async function setup(holdSeconds?: number) {
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     registry,
     ledger: repository.actionLedger(),

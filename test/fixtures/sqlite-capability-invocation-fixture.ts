@@ -1,14 +1,9 @@
 import { mkdtemp } from "node:fs/promises";
 import path from "node:path";
-import type {
-  ApprovalRequest,
-  CapabilityInvocationAuthority,
-  GrantRecord,
-} from "@himawari-agent/application";
+import type { ApprovalRequest, GrantRecord, ServiceStart } from "@himawari-agent/application";
 import { claimFromRunExecutionLease, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
@@ -48,16 +43,10 @@ export const EXECUTION_CONSUMER_ID = "fixture-consumer";
 
 export const EXECUTION_LEASE_ID = "fixture-execution-lease";
 
-export const SERVICE_AUTHORITY: CapabilityInvocationAuthority = {
-  product: {
-    deploymentId: createDeploymentId("deployment-capability-invocation"),
-    authorityEpoch: 1,
-    fencingToken: 1,
-  },
-  lease: {
-    leaseId: createAuthorityLeaseId("lease-capability-invocation"),
-    fencingToken: 1,
-  },
+export const SERVICE_START: ServiceStart = {
+  deploymentId: createDeploymentId("deployment-capability-invocation"),
+  authorityEpoch: 1,
+  fencingToken: 1,
 };
 
 export async function openRepository(realMessage = false): Promise<{
@@ -89,7 +78,7 @@ export async function openRepository(realMessage = false): Promise<{
       ) VALUES (?, ?, ?, 'deployment-capability-invocation', 'holder-capability-invocation',
         1, 1, ?, '2999-12-31T23:59:59.999Z')`,
     )
-    .run(createAuthorityLeaseId("lease-capability-invocation"), OWNER_ID, AGENT_ID, T0);
+    .run("lease-capability-invocation", OWNER_ID, AGENT_ID, T0);
   database
     .prepare(
       `INSERT INTO threads (
@@ -156,7 +145,6 @@ export async function openRepository(realMessage = false): Promise<{
     const commands = new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => T1 },
-      authority: () => SERVICE_AUTHORITY.product,
     });
     const thread = await commands.create({
       ownerId: OWNER_ID,
@@ -179,13 +167,7 @@ export async function openRepository(realMessage = false): Promise<{
       resultRef: "restart-prompt",
     });
     const execution = await repository
-      .runDispatch(
-        OWNER_ID,
-        AGENT_ID,
-        SERVICE_AUTHORITY.product,
-        SERVICE_AUTHORITY.lease,
-        EXECUTION_CONSUMER_ID,
-      )
+      .runDispatch(OWNER_ID, AGENT_ID, EXECUTION_CONSUMER_ID)
       .claim({
         runId: RUN_ID,
         expectedRunRevision: 1,
@@ -195,7 +177,7 @@ export async function openRepository(realMessage = false): Promise<{
         expiresAt: T2,
       });
     for (const [index, nextStatus] of (["building_context", "running"] as const).entries())
-      await repository.runLifecycle(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY.product).transitionRun({
+      await repository.runLifecycle(OWNER_ID, AGENT_ID).transitionRun({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         runId: RUN_ID,
@@ -203,7 +185,6 @@ export async function openRepository(realMessage = false): Promise<{
         nextStatus,
         idempotencyKey: createIdempotencyKey(`restart-seed:${nextStatus}`),
         commandFingerprint: `restart-seed:${nextStatus}`,
-        authority: SERVICE_AUTHORITY.lease,
         executionLease: claimFromRunExecutionLease(execution),
         payloadRef: "restart-prompt",
       });

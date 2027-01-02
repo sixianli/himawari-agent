@@ -19,7 +19,6 @@ import {
   type RuntimeHealthModel,
   readAccountDeletion,
   readAuthorityFile,
-  SERVICE_RUNTIME_ERROR_CODES,
   stableErrorCode,
   ThreadSignalHub,
   writeAuthorityFile,
@@ -30,7 +29,6 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { heardInCalls, LiveCalls, ownerWordsIn } from "./live-calls.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { PhoneRequests } from "./phone-requests.js";
-import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionLocalEmbeddingRuntime } from "./production-memory-composition.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
 import { resolveConfiguredModelDescriptorSet } from "./production-model-composition.js";
@@ -38,12 +36,9 @@ import { expandConfigurationWithConnectedModels } from "./production-model-conne
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { PushPresence } from "./production-push-outbox.js";
 import { ProductionServiceLifecycle } from "./production-service-lifecycle.js";
+import { RunningService } from "./running-service.js";
 import { SERVICE_SPEED_INTERVAL_MS, ServiceSpeedBook } from "./service-speed.js";
-import {
-  STARTUP_RETRY_DELAY_MS,
-  takeOverStateRoot,
-  writeStartupStep,
-} from "./state-root-takeover.js";
+import { takeOverStateRoot, writeStartupStep } from "./state-root-takeover.js";
 import { startCompositions } from "./tenant-compositions.js";
 import { startDurableMemory } from "./tenant-durable-memory.js";
 import { startFailureIsolation } from "./tenant-failure-isolation.js";
@@ -65,9 +60,8 @@ import {
 import { startState } from "./tenant-state.js";
 import { startWorkspace } from "./tenant-workspace.js";
 
-const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const AGENT_SERVICE_STANDBY_VARIABLE = "HIMAWARI_AGENT_STANDBY";
-const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
+const EVENT_LOOP_STALL_THRESHOLD_MS = 1_000;
 
 function configuredEmbedding(configuration: ProductConfiguration) {
   const descriptor = configuration.modelDescriptors.find(({ role }) => role === "embedding");
@@ -77,18 +71,22 @@ function configuredEmbedding(configuration: ProductConfiguration) {
   return descriptor;
 }
 
-type AgentAuthorityRecord = Awaited<ReturnType<typeof readAuthorityFile>>;
-
-function sameConfiguredAuthority(
-  authority: AgentAuthorityRecord,
-  configuration: ProductConfiguration,
-): boolean {
-  return (
-    authority.status === "active" &&
-    authority.id === configuration.deploymentId &&
-    authority.ownerId === configuration.ownerId &&
-    authority.agentId === configuration.agentId
-  );
+async function mirrorDeployment(
+  { repository, layout }: Pick<Awaited<ReturnType<typeof startState>>, "repository" | "layout">,
+  deploymentId: ProductConfiguration["deploymentId"],
+  errorOutput: NodeJS.WritableStream,
+): Promise<void> {
+  const deployment = await repository.deploymentAuthorityPort().read(deploymentId);
+  if (!deployment) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
+  const lastKnown = await readAuthorityFile(layout);
+  if (lastKnown.fencingToken >= deployment.fencingToken)
+    writeServiceDiagnostic(errorOutput, {
+      component: "agent-service",
+      event: "startup.older_database",
+      databaseStart: deployment.fencingToken,
+      lastKnownStart: lastKnown.fencingToken,
+    });
+  await writeAuthorityFile(layout, deployment);
 }
 
 async function warmUpLocalEmbedding(
@@ -109,26 +107,6 @@ async function warmUpLocalEmbedding(
   }
 }
 
-async function claimAuthorityWhenFree(
-  lifecycle: ReturnType<typeof createProductionAuthorityLifecycle>,
-): Promise<void> {
-  const deadline = Date.now() + AUTHORITY_LEASE_DURATION_MS + AUTHORITY_RENEWAL_INTERVAL_MS;
-  for (;;) {
-    try {
-      await lifecycle.start();
-      return;
-    } catch (error) {
-      if (stableErrorCode(error) !== "PORT_CONFLICT" || Date.now() >= deadline) throw error;
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
-  }
-}
-
-function lossCode(error: unknown): string {
-  const code = stableErrorCode(error);
-  return code === SERVICE_RUNTIME_ERROR_CODES.STARTUP_FAILED ? "AUTHORITY_LOSS_CODE_UNKNOWN" : code;
-}
-
 function failureReasonField(error: unknown): { reason?: string } {
   const reason = failureReason(error);
   return reason === undefined ? {} : { reason };
@@ -136,13 +114,13 @@ function failureReasonField(error: unknown): { reason?: string } {
 
 type Termination =
   | { readonly kind: "signal"; readonly signal: "SIGINT" | "SIGTERM" }
-  | { readonly kind: "authority-loss" }
+  | { readonly kind: "runtime-failed" }
   | { readonly kind: "account-closed" | "account-restored" };
 
 const ACCOUNT_SWITCH_DELAY_MS = 1000;
 
 const TERMINATION_SIGNALS = {
-  "authority-loss": "AUTHORITY_LOST",
+  "runtime-failed": "RUNTIME_FAILED",
   "account-closed": "ACCOUNT_CLOSED",
   "account-restored": "ACCOUNT_RESTORED",
 } as const;
@@ -173,7 +151,7 @@ export interface TenantRuntimeHandle {
   readonly listenPort: number | undefined;
   readonly health: RuntimeHealthModel | undefined;
   stop(timeoutMs?: number): Promise<void>;
-  onAuthorityLost(handler: (error: unknown) => void): void;
+  onFailed(handler: (error: unknown) => void): void;
 }
 
 export const TENANT_RUNTIME_ERROR_CODES = Object.freeze({
@@ -246,10 +224,10 @@ export async function runAgentService(
       onAccountClosed: switchAccount("account-closed"),
     });
     handle = started;
-    let lossError: unknown;
-    started.onAuthorityLost((error) => {
-      lossError = error;
-      end({ kind: "authority-loss" });
+    let failure: unknown;
+    started.onFailed((error) => {
+      failure = error;
+      end({ kind: "runtime-failed" });
     });
     const termination = await waitForTermination(ending);
     const signal =
@@ -258,7 +236,7 @@ export async function runAgentService(
       component: "agent-service",
       event: "service.draining",
       signal,
-      ...(termination.kind === "authority-loss" ? { code: lossCode(lossError) } : {}),
+      ...(termination.kind === "runtime-failed" ? { code: stableErrorCode(failure) } : {}),
     });
     await started.stop();
     writeServiceDiagnostic(output, {
@@ -284,8 +262,8 @@ function startingParts(): TenantParts {
     phoneRequests: new PhoneRequests(),
     modelCatalogEntries: [],
     generationDescriptors: [],
-    authorityLost: false,
-    authorityLossError: undefined,
+    failed: false,
+    failure: undefined,
   };
 }
 
@@ -345,8 +323,8 @@ export async function startTenantRuntime(
     windowMilliseconds: () => MAC_PRESENCE_WINDOW_SECONDS * 1000,
     nowMilliseconds: () => Date.parse(productionClock().now()),
   });
-  const authorityLoss = new Promise<void>((resolve) => {
-    parts.resolveAuthorityLoss = resolve;
+  const failure = new Promise<void>((resolve) => {
+    parts.resolveFailure = resolve;
   });
   const failRuntime = (error: unknown, phase?: string) => {
     writeServiceDiagnostic(errorOutput, {
@@ -356,9 +334,9 @@ export async function startTenantRuntime(
       ...(phase === undefined ? {} : { phase }),
     });
     parts.health?.setAuthorityActive(false);
-    parts.authorityLost = true;
-    parts.authorityLossError = error;
-    parts.resolveAuthorityLoss?.();
+    parts.failed = true;
+    parts.failure = error;
+    parts.resolveFailure?.();
   };
   const runtimeTimers = new Set<NodeJS.Timeout>();
   const mainThreadDelay = monitorEventLoopDelay();
@@ -426,60 +404,33 @@ export async function startTenantRuntime(
     );
     const clock = productionClock();
     const ids = productionIds();
-    const authorityLifecycle = createProductionAuthorityLifecycle({
+    const start = await opened.repository.startService({
       ownerId: configuration.ownerId,
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
-      deployment: opened.repository.deploymentAuthorityPort(),
-      leases: opened.repository.authorityLeasePort(clock),
-      clock,
-      leaseDurationMs: AUTHORITY_LEASE_DURATION_MS,
-      mirror: {
-        read: () => readAuthorityFile(opened.layout),
-        write: (deployment) => writeAuthorityFile(opened.layout, deployment),
-      },
-      onLost: (error, details) => {
-        parts.health?.setAuthorityActive(false);
-        parts.authorityLost = true;
-        parts.authorityLossError = error;
-        parts.resolveAuthorityLoss?.();
-        try {
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "authority.lost",
-            code: lossCode(error),
-            ...(details?.msSinceLastRenewal == null
-              ? {}
-              : { msSinceLastRenewal: details.msSinceLastRenewal }),
-            leaseDurationMs: AUTHORITY_LEASE_DURATION_MS,
-            renewalIntervalMs: AUTHORITY_RENEWAL_INTERVAL_MS,
-          });
-        } catch {}
-      },
     });
-    lifecycle.register({ name: "authority", close: () => authorityLifecycle.stop() });
-
-    await claimAuthorityWhenFree(authorityLifecycle);
+    await mirrorDeployment(opened, configuration.deploymentId, errorOutput);
+    const runningService = new RunningService(start);
+    lifecycle.register({ name: "running-service", close: () => runningService.stop() });
     writeStartupStep(output, "authority-claimed");
     const handover = await startHandover({ ...opened, clock, configuration, errorOutput });
     startMachineSamples({ ...opened, configuration, errorOutput, clock, runtimeTimers, lifecycle });
     const isolation = startFailureIsolation({
       configuration,
       parts,
-      authorityLifecycle,
+      runningService,
+      repository: opened.repository,
       errorOutput,
       lifecycle,
     });
-    authorityLifecycle.startAutomaticRenewal(AUTHORITY_RENEWAL_INTERVAL_MS);
     const stallMonitor = startEventLoopStallMonitor({
-      thresholdMs: Math.floor(AUTHORITY_RENEWAL_INTERVAL_MS / 10),
+      thresholdMs: EVENT_LOOP_STALL_THRESHOLD_MS,
       report: ({ stalledMs, thresholdMs }) =>
         writeServiceDiagnostic(errorOutput, {
           component: "agent-service",
           event: "event_loop.stalled",
           stalledMs,
           thresholdMs,
-          leaseDurationMs: AUTHORITY_LEASE_DURATION_MS,
         }),
     });
     lifecycle.register({
@@ -487,50 +438,19 @@ export async function startTenantRuntime(
       stopAccepting: () => stallMonitor.stop(),
       close: () => undefined,
     });
-    const claimedAuthority = await readAuthorityFile(opened.layout);
-    const authority = authorityLifecycle.authorityFence();
-    const authorityLease = authorityLifecycle.authorityLease();
-    if (
-      !sameConfiguredAuthority(claimedAuthority, configuration) ||
-      claimedAuthority.authorityEpoch !== authority.authorityEpoch ||
-      claimedAuthority.fencingToken !== authority.fencingToken
-    ) {
-      throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
-    }
     const ownerScreens = new OwnerScreenBook();
     const ownerTimeZone = await OwnerTimeZoneBook.open({
       store: opened.repository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
     });
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;
-    const recovery = await opened.repository.startupRecovery({
-      ownerId: configuration.ownerId,
-      agentId: configuration.agentId,
-      authority: {
-        deploymentId: configuration.deploymentId,
-        authorityEpoch: authority.authorityEpoch,
-        fencingToken: authority.fencingToken,
-      },
-      authorityLease: {
-        leaseId: authorityLease.leaseId,
-        fencingToken: authorityLease.fencingToken,
-      },
-    });
+    const recovery = await opened.repository.startupRecovery();
     const embedding = configuredEmbedding(configuration);
     const currentRunExecutionLease = async (
       runId: Parameters<ModelInvocationAdmissionResolver>[0]["runId"],
     ) => {
       const lease = await opened.repository
-        .runDispatch(
-          configuration.ownerId,
-          configuration.agentId,
-          authority,
-          {
-            leaseId: authorityLease.leaseId,
-            fencingToken: authorityLease.fencingToken,
-          },
-          agentServiceBootId,
-        )
+        .runDispatch(configuration.ownerId, configuration.agentId, agentServiceBootId)
         .currentExecutionLease?.({ runId });
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
@@ -561,9 +481,7 @@ export async function startTenantRuntime(
       ids,
     });
     const workspace = await startWorkspace({
-      authorityLifecycle,
-      authority,
-      authorityLease,
+      runningService,
       configuration,
       clock,
       ids,
@@ -574,16 +492,13 @@ export async function startTenantRuntime(
       repository: opened.repository,
       automaticReview: composed.automaticReview,
     });
-    if (parts.authorityLost || !authorityLifecycle.isAccepting()) {
-      throw parts.authorityLossError ?? new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-    }
     const ownerMemory = await startDurableMemory({
       ...opened,
       configuration,
       parts,
       agentServiceBootId,
       clock,
-      authorityLifecycle,
+      runningService,
       errorOutput,
       lifecycle,
       memoryComposition: composed.memoryComposition,
@@ -598,7 +513,7 @@ export async function startTenantRuntime(
         throw new Error("PUBLIC_RUNTIME_DEPENDENCY_MISSING");
       const payloads = opened.repository.payloadStore(configuration.ownerId, configuration.agentId);
       const tenant: TenantContext = {
-        authorityLifecycle,
+        runningService,
         clock,
         configuration,
         errorOutput,
@@ -614,9 +529,7 @@ export async function startTenantRuntime(
         sources,
       };
       const http = await startOwnerServices(tenant, {
-        authority,
         liveCalls,
-        authorityLease,
         modelComposition,
         memoryComposition,
         workspace,
@@ -655,12 +568,13 @@ export async function startTenantRuntime(
     } else {
       lifecycle.ready();
     }
+    if (parts.failed) throw parts.failure;
     writeServiceDiagnostic(output, {
       component: "agent-service",
       event: "service.ready",
       deploymentId: configuration.deploymentId,
-      authorityEpoch: authority.authorityEpoch,
-      fencingToken: authority.fencingToken,
+      authorityEpoch: start.authorityEpoch,
+      fencingToken: start.fencingToken,
       sqliteVersion: sqliteLibraryVersion(),
       publicMode: configuration.publicMode,
       ...(boundListenPort === undefined ? {} : { listenPort: boundListenPort }),
@@ -719,15 +633,16 @@ export async function startTenantRuntime(
         });
         return Promise.race([shutdown, deadline]).finally(() => clearTimeout(timer));
       },
-      onAuthorityLost: (handler: (error: unknown) => void) => {
-        void authorityLoss.then(() => {
+      onFailed: (handler: (error: unknown) => void) => {
+        void failure.then(() => {
           try {
-            handler(parts.authorityLossError);
+            handler(parts.failure);
           } catch (error) {
             writeServiceDiagnostic(errorOutput, {
               component: "agent-service",
-              event: "authority.lost_handler_failed",
+              event: "runtime.failed",
               code: stableErrorCode(error),
+              phase: "failure-handler",
             });
           }
         });

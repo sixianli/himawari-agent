@@ -9,7 +9,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
@@ -39,19 +38,10 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-run-dispatch");
 const AGENT_ID = createAgentId("agent-run-dispatch");
 const DEPLOYMENT_ID = createDeploymentId("deployment-run-dispatch");
-const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-run-dispatch");
-const NEXT_AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-run-dispatch-next");
+const AUTHORITY_LEASE_ID = "lease-run-dispatch";
 const THREAD_ID = createThreadId("thread-run-dispatch");
 const NOW = "2026-09-04T00:00:00.000Z";
 const LATER = "2026-09-04T00:10:00.000Z";
-const AUTHORITY = {
-  product: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 },
-  lease: { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
-} as const;
-const NEXT_AUTHORITY = {
-  product: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 2, fencingToken: 2 },
-  lease: { leaseId: NEXT_AUTHORITY_LEASE_ID, fencingToken: 2 },
-} as const;
 const roots: string[] = [];
 
 const failure = (
@@ -82,18 +72,10 @@ async function applyDispatchMigration(database: ReturnType<typeof openQualifiedD
   );
 }
 
-function scope(
-  consumerId: string,
-  authority: {
-    readonly product: RunDispatchScope["authority"];
-    readonly lease: RunDispatchScope["authorityLease"];
-  } = AUTHORITY,
-): RunDispatchScope {
+function scope(consumerId: string): RunDispatchScope {
   return {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    authority: authority.product,
-    authorityLease: authority.lease,
     consumerId,
   };
 }
@@ -367,7 +349,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           });
         let repository = await open();
         const dispatchPort = (consumer: string) =>
-          repository.runDispatch(OWNER_ID, AGENT_ID, AUTHORITY.product, AUTHORITY.lease, consumer);
+          repository.runDispatch(OWNER_ID, AGENT_ID, consumer);
         try {
           const first = dispatchPort("first");
           const claim = await first.claim({
@@ -378,7 +360,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             claimedAt: NOW,
             expiresAt: LATER,
           });
-          const checkpoints = repository.runCheckpointStore(OWNER_ID, AGENT_ID, AUTHORITY.product);
+          const checkpoints = repository.runCheckpointStore(OWNER_ID, AGENT_ID);
           const checkpoint = {
             phase: "awaiting_approval" as const,
             contextRef: "payload-run-dispatch",
@@ -433,11 +415,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           changed.close();
           repository = await open();
           expect(
-            (
-              await repository
-                .runCheckpointStore(OWNER_ID, AGENT_ID, AUTHORITY.product)
-                .read(resource.runId)
-            )?.checkpoint,
+            (await repository.runCheckpointStore(OWNER_ID, AGENT_ID).read(resource.runId))
+              ?.checkpoint,
           ).toEqual(checkpoint);
           const second = dispatchPort("second");
           expect(await second.listClaimable({ now: NOW, limit: 10 })).toEqual([]);
@@ -453,12 +432,11 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             }),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
           if (decision === "cancelled") {
-            await repository.runLifecycle(OWNER_ID, AGENT_ID, AUTHORITY.product).cancelRun({
+            await repository.runLifecycle(OWNER_ID, AGENT_ID).cancelRun({
               ownerId: OWNER_ID,
               agentId: AGENT_ID,
               runId: resource.runId,
               expectedRevision: 2,
-              authority: AUTHORITY.lease,
               idempotencyKey: createIdempotencyKey("cancel-suspension"),
               commandFingerprint: "cancel-suspension",
               payloadRef: "payload-run-dispatch",
@@ -473,11 +451,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             await repository.close();
             repository = await open();
             expect(
-              (
-                await repository
-                  .runCheckpointStore(OWNER_ID, AGENT_ID, AUTHORITY.product)
-                  .read(resource.runId)
-              )?.checkpoint,
+              (await repository.runCheckpointStore(OWNER_ID, AGENT_ID).read(resource.runId))
+                ?.checkpoint,
             ).toMatchObject({ phase: "cancelled", terminalStatus: "cancelled" });
             expect(
               await dispatchPort("late-approval").listClaimable({ now: NOW, limit: 10 }),
@@ -892,23 +867,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("fails closed when the bound product authority is stale", async () => {
-      const resource = await fixture();
-      const database = openQualifiedDatabase(resource.databasePath);
-      try {
-        database
-          .prepare("UPDATE deployments SET fencing_token = 2 WHERE id = ?")
-          .run(DEPLOYMENT_ID);
-        const runDispatch = dispatch(database, scope("consumer-stale"));
-        await expect(runDispatch.listClaimable({ now: NOW, limit: 10 })).rejects.toMatchObject({
-          code: "PORT_NOT_AUTHORITATIVE",
-        });
-      } finally {
-        database.close();
-      }
-    });
-
-    it("does not let a new authority or consumer operate an old execution lease", async () => {
+    it("does not let a new consumer operate an old execution lease", async () => {
       const resource = await fixture();
       const database = openQualifiedDatabase(resource.databasePath);
       try {
@@ -921,34 +880,14 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           claimedAt: NOW,
           expiresAt: LATER,
         });
-        database
-          .prepare("UPDATE deployments SET authority_epoch = 2, fencing_token = 2 WHERE id = ?")
-          .run(DEPLOYMENT_ID);
-        database
-          .prepare("UPDATE authority_leases SET released_at = ? WHERE id = ?")
-          .run("2026-09-04T00:01:00.000Z", AUTHORITY_LEASE_ID);
-        database
-          .prepare(
-            `INSERT INTO authority_leases (
-             id, owner_id, agent_id, deployment_id, holder_id, authority_epoch,
-             fencing_token, acquired_at, expires_at
-           ) VALUES (?, ?, ?, ?, 'run-dispatch-next', 2, 2, ?, '2099-12-31T23:59:59.999Z')`,
-          )
-          .run(
-            NEXT_AUTHORITY_LEASE_ID,
-            OWNER_ID,
-            AGENT_ID,
-            DEPLOYMENT_ID,
-            "2026-09-04T00:01:00.000Z",
-          );
-        const newDispatch = dispatch(database, scope("consumer-new", NEXT_AUTHORITY));
+        const newDispatch = dispatch(database, scope("consumer-new"));
         await expect(
           newDispatch.assertHeld({
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
           }),
-        ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
         await expect(
           newDispatch.renew({
             runId: resource.runId,
@@ -957,7 +896,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             renewedAt: "2026-09-04T00:02:00.000Z",
             expiresAt: "2026-09-04T00:20:00.000Z",
           }),
-        ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
         await expect(
           newDispatch.release({
             runId: resource.runId,
@@ -965,7 +904,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             executionLeaseId: claimed.executionLeaseId,
             releasedAt: "2026-09-04T00:02:00.000Z",
           }),
-        ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
         database.close();
       }
@@ -1163,16 +1102,9 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           toolCallId: "call-next-step",
           traceEventId: "trace-handover-paused",
           pausedAt: NOW,
-          authority: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 },
         };
         try {
-          const owner = repository.runDispatch(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY.product,
-            AUTHORITY.lease,
-            "consumer-old-service",
-          );
+          const owner = repository.runDispatch(OWNER_ID, AGENT_ID, "consumer-old-service");
           const claim = await owner.claim({
             runId: paused.runId,
             expectedRunRevision: 1,
@@ -1181,7 +1113,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             claimedAt: NOW,
             expiresAt: LATER,
           });
-          const checkpoints = repository.runCheckpointStore(OWNER_ID, AGENT_ID, AUTHORITY.product);
+          const checkpoints = repository.runCheckpointStore(OWNER_ID, AGENT_ID);
           const checkpoint = {
             phase: "runtime_running" as const,
             contextRef: "payload-run-dispatch",
@@ -1238,13 +1170,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         now: () => NOW,
       });
       try {
-        const runDispatch = repository.runDispatch(
-          OWNER_ID,
-          AGENT_ID,
-          AUTHORITY.product,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
-          "budget-reconcile-consumer",
-        );
+        const runDispatch = repository.runDispatch(OWNER_ID, AGENT_ID, "budget-reconcile-consumer");
         const claimed = await runDispatch.claim({
           runId: resource.runId,
           expectedRunRevision: 1,
@@ -1253,10 +1179,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           claimedAt: NOW,
           expiresAt: "2026-09-04T00:05:00.000Z",
         });
-        const budget = repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY.product, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const parent = {
           kind: "run" as const,
           runId: resource.runId,
@@ -1310,10 +1233,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         now: () => LATER,
       });
       try {
-        const budget = reopened.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY.product, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = reopened.modelBudgetPort(OWNER_ID, AGENT_ID);
         await budget.settle({
           parent: { kind: "run", runId: resource.runId },
           operationKey: "budget-reconcile-call",
@@ -1619,7 +1539,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
-    it("rejects stale revisions and revoked authority", async () => {
+    it("rejects stale revisions", async () => {
       const resource = await fixture({ contextPhase: "runtime_running" });
       const db = openQualifiedDatabase(resource.databasePath);
       try {
@@ -1637,10 +1557,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         await expect(
           recovery.quarantine({ ...input, expectedLeaseRevision: 1 }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
-        db.prepare("UPDATE deployments SET fencing_token = fencing_token + 1").run();
-        await expect(recovery.quarantine(input)).rejects.toMatchObject({
-          code: "PORT_NOT_AUTHORITATIVE",
-        });
         expect(db.prepare("SELECT status FROM runs WHERE id = ?").get(resource.runId)).toEqual({
           status: "running",
         });

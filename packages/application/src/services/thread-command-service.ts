@@ -10,7 +10,6 @@ import {
   createTurnId,
   type MessageId,
   type OwnerId,
-  type ProductAuthorityFence,
   type ProductThread,
   type RunId,
   renameProductThread,
@@ -63,7 +62,6 @@ function fingerprintSuffix(value: unknown): string {
 export interface ThreadCommandServiceDependencies {
   readonly repository: ThreadRepositoryPort;
   readonly clock: ClockPort;
-  readonly authority: () => ProductAuthorityFence;
   readonly ownerInbox?: { readonly queued: () => void };
 }
 
@@ -109,7 +107,6 @@ export class ThreadCommandService {
         answerLocale: thread.answerLocale,
       }),
       resultRef: input.resultRef,
-      authority: this.dependencies.authority(),
     });
   }
 
@@ -244,7 +241,6 @@ export class ThreadCommandService {
         ...(input.moved ? { moved: input.moved } : {}),
       }),
       occurredAt,
-      authority: this.dependencies.authority(),
     });
     ownerInbox?.queued();
     return admitted;
@@ -288,7 +284,6 @@ export class ThreadCommandService {
         contentRef: input.contentRef,
       }),
       committedAt: input.committedAt ?? this.dependencies.clock.now(),
-      authority: this.dependencies.authority(),
     });
   }
 
@@ -318,15 +313,13 @@ export class ThreadCommandService {
         ...(input.role ? { role: input.role } : {}),
       }),
       committedAt: this.dependencies.clock.now(),
-      authority: this.dependencies.authority(),
     });
   }
 
   stopCallReading(
-    input: Omit<
-      StopCallReadingInput,
-      "idempotencyKey" | "semanticFingerprint" | "authority" | "stoppedAt"
-    > & { readonly idempotencyKey: string },
+    input: Omit<StopCallReadingInput, "idempotencyKey" | "semanticFingerprint" | "stoppedAt"> & {
+      readonly idempotencyKey: string;
+    },
   ) {
     return this.dependencies.repository.stopCallReading({
       ...input,
@@ -339,7 +332,6 @@ export class ThreadCommandService {
         lastWordsRef: input.lastWordsRef,
       }),
       stoppedAt: this.dependencies.clock.now(),
-      authority: this.dependencies.authority(),
     });
   }
 
@@ -422,7 +414,6 @@ export class ThreadCommandService {
       idempotencyKey,
       semanticFingerprint,
       resultRef: input.resultRef,
-      authority: this.dependencies.authority(),
     });
   }
 }

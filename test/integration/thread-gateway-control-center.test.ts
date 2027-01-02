@@ -13,7 +13,7 @@ import {
   createAgentId,
   createDeploymentId,
   createOwnerId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   type ThreadGatewayCommand,
@@ -29,7 +29,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const ownerId = createOwnerId("owner-thread-gateway");
 const agentId = createAgentId("agent-thread-gateway");
 const deploymentId = createDeploymentId("deployment-thread-gateway");
-const authority: ProductAuthorityFence = {
+const authority: ServiceStart = {
   deploymentId,
   authorityEpoch: 2,
   fencingToken: 4,
@@ -131,7 +131,6 @@ function adapter(repository: SqliteProductStateRepository, clock: ManualClock) {
   const commands = new ThreadCommandService({
     repository: threads,
     clock,
-    authority: () => authority,
   });
   return new ProductThreadGatewayAdapter({
     repository: threads,
@@ -140,7 +139,6 @@ function adapter(repository: SqliteProductStateRepository, clock: ManualClock) {
     deletion: new ThreadDeletionCoordinationService({
       repository: threads,
       clock,
-      authority: () => authority,
     }),
     clock,
     changes: repository.storedChanges(),

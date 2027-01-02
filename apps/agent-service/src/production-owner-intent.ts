@@ -1,6 +1,5 @@
 import type {
   AuditLedgerPort,
-  AuthorityFence,
   ClockPort,
   JudgmentPort,
   PayloadProtectorPort,
@@ -43,7 +42,6 @@ export interface ProductionOwnerIntentOptions {
   readonly now: () => string;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly audit: AuditLedgerPort;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
   readonly threads: Pick<
     ThreadRepositoryPort,
@@ -350,7 +348,6 @@ export function productionOwnerIntentGate(
     ownerWords: (source) => collectOwnerWords(words, source),
     state: options.state,
     audit: options.audit,
-    authority: options.authority,
     clock: options.clock,
   });
 }

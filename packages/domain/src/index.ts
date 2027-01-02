@@ -1,4 +1,3 @@
-export * from "./authority.ts";
 export * from "./call-proof.ts";
 export * from "./chat-apps.ts";
 export * from "./data-classification.ts";

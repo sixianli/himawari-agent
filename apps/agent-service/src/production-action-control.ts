@@ -6,7 +6,6 @@ import {
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
   ApplicationPortError,
-  type AuthorityFence,
   type ClockPort,
   type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
@@ -103,7 +102,6 @@ export class ProductionActionTryUndo {
 export function ownerActionHold(options: {
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
 }): ActionHoldSetting {
   const { state, configuration } = options;
@@ -122,7 +120,6 @@ export function ownerActionHold(options: {
         commandFingerprint: createHash("sha256")
           .update(JSON.stringify([record?.revision ?? 0, value]))
           .digest("hex"),
-        authority: options.authority(),
       },
       state: { key: ACTION_HOLD_SETTING_KEY, expectedRevision: record?.revision ?? null, value },
       events: [],

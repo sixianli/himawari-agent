@@ -14,11 +14,8 @@ import {
   type PortErrorCode,
   SessionTraceRecorder,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import {
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
   createRunId,
@@ -28,7 +25,6 @@ import {
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
-  type SqliteRecoveryAuthorityScope,
 } from "@himawari-agent/persistence-sqlite";
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
@@ -54,20 +50,9 @@ const SESSION_ID = createSessionId("session-conformance");
 const T0 = "2026-08-25T00:00:00.000Z";
 const T1 = "2026-08-25T00:00:01.000Z";
 const T2 = "2026-08-25T00:00:02.000Z";
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: createDeploymentId("deployment-conformance"),
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
 const LEASE = {
-  leaseId: createAuthorityLeaseId("lease-conformance"),
+  leaseId: "lease-conformance",
   fencingToken: 1,
-};
-const RECOVERY_SCOPE: SqliteRecoveryAuthorityScope = {
-  ownerId: OWNER_ID,
-  agentId: AGENT_ID,
-  authority: AUTHORITY,
-  authorityLease: LEASE,
 };
 
 interface RepositoryResource {
@@ -252,10 +237,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const adapters = createReferenceAdapterSet();
         const recorder = new SessionTraceRecorder({
           trace: resource.repository.traceStore(),
-          artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
-            product: AUTHORITY,
-            lease: LEASE,
-          }),
+          artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
           protector: adapters.payloadProtector,
           audit: resource.repository.auditLedger(),
           clock: { now: () => T1 },
@@ -730,9 +712,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         now: () => T1,
       });
       expect(await reopened.sessionDeletionState().get(record.id)).toEqual(record);
-      expect((await reopened.startupRecovery(RECOVERY_SCOPE)).pendingDeletionIds).toEqual([
-        record.id,
-      ]);
+      expect((await reopened.startupRecovery()).pendingDeletionIds).toEqual([record.id]);
       await reopened.close();
       await rm(resource.stateRoot, { recursive: true });
     });
@@ -770,11 +750,10 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           .prepare("SELECT publication_state, claim_id FROM reliable_events WHERE id = ?")
           .get("event-replay-01"),
       ).toEqual({ publication_state: "claimed", claim_id: "claim-before-crash" });
-      database.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
       database.close();
-      const recovery = await reopened.startupRecovery(RECOVERY_SCOPE);
+      const recovery = await reopened.startupRecovery();
       expect(recovery.recoveredExpiredClaimIds).toEqual(["event-replay-01"]);
-      expect((await reopened.startupRecovery(RECOVERY_SCOPE)).recoveredExpiredClaimIds).toEqual([]);
+      expect((await reopened.startupRecovery()).recoveredExpiredClaimIds).toEqual([]);
       const outbox = reopened.reliableEventOutbox();
       const secondClaim = await outbox.claim({
         ownerId: OWNER_ID,
@@ -809,85 +788,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         }),
       ).toBe(false);
       await reopened.close();
-      await rm(resource.stateRoot, { recursive: true });
-    });
-
-    it("rejects startup recovery without a current scoped authority lease", async () => {
-      const resource = await openRepository(T0);
-      const eventPort = resource.repository.reliableEventPort(OWNER_ID, AGENT_ID);
-      await eventPort.append({
-        id: "event-authority-recovery-01",
-        idempotencyKey: createIdempotencyKey("event-authority-recovery-01"),
-        topic: "run.changed",
-        payloadRef: "payload-event-01",
-        occurredAt: T0,
-      });
-      await resource.repository.reliableEventOutbox().claim({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        claimId: "claim-authority-recovery",
-        claimedAt: T0,
-        expiresAt: T1,
-        limit: 10,
-      });
-      await resource.repository.close();
-
-      const reopened = await SqliteProductStateRepository.open({
-        stateRoot: resource.stateRoot,
-        minimumFreeBytes: 0,
-        now: () => T2,
-      });
-      await expect(
-        reopened.startupRecovery({
-          ...RECOVERY_SCOPE,
-          authorityLease: {
-            leaseId: createAuthorityLeaseId("lease-missing"),
-            fencingToken: 1,
-          },
-        }),
-      ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-      await expect(
-        reopened.startupRecovery({
-          ...RECOVERY_SCOPE,
-          ownerId: createOwnerId("owner-other"),
-        }),
-      ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-      await expect(
-        reopened.startupRecovery({
-          ...RECOVERY_SCOPE,
-          authority: {
-            ...AUTHORITY,
-            fencingToken: 2,
-          },
-          authorityLease: {
-            ...LEASE,
-            fencingToken: 2,
-          },
-        }),
-      ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-      await reopened.close();
-
-      const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
-      database.prepare("UPDATE deployments SET fencing_token = fencing_token + 1").run();
-      database.close();
-
-      const superseded = await SqliteProductStateRepository.open({
-        stateRoot: resource.stateRoot,
-        minimumFreeBytes: 0,
-        now: () => T2,
-      });
-      await expect(superseded.startupRecovery(RECOVERY_SCOPE)).rejects.toMatchObject({
-        code: "PORT_NOT_AUTHORITATIVE",
-      });
-      await superseded.close();
-
-      const unchanged = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
-      expect(
-        unchanged
-          .prepare("SELECT publication_state, claim_id FROM reliable_events WHERE id = ?")
-          .get("event-authority-recovery-01"),
-      ).toEqual({ publication_state: "claimed", claim_id: "claim-authority-recovery" });
-      unchanged.close();
       await rm(resource.stateRoot, { recursive: true });
     });
 
@@ -969,7 +869,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         minimumFreeBytes: 0,
         now: () => T2,
       });
-      const recovery = await reopened.startupRecovery(RECOVERY_SCOPE);
+      const recovery = await reopened.startupRecovery();
       expect(recovery.unfinishedRunKeys).toContain(RUN_ID);
       expect(recovery.pendingApprovalRequestIds).toEqual(["approval-recovery-01"]);
       expect(recovery.retryableJobOccurrenceIds).toEqual(["occurrence-recovery-01"]);

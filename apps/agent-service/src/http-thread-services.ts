@@ -8,7 +8,6 @@ import {
 } from "@himawari-agent/application";
 import type { DeviceChatModelPort } from "@himawari-agent/platform-node";
 import type { HttpContext, InboxWakes } from "./http-context.js";
-import { authorityForConfiguration } from "./production-http-composition.js";
 import { ProductionMainThread } from "./production-main-thread.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
@@ -24,17 +23,7 @@ export function createThreadServices(
   http: HttpContext,
   { deviceModels, recentAuthentication }: ThreadServicesNeeds,
 ) {
-  const {
-    options,
-    ownerId,
-    agentId,
-    repository,
-    clock,
-    threads,
-    configuration,
-    payloadProtector,
-    authority,
-  } = http;
+  const { options, ownerId, agentId, repository, clock, threads, payloadProtector } = http;
   const cancelWithCards = options.cancelRun
     ? cancellingWithCards(
         { ownerId, agentId, approvals: repository.authorizationStore(), clock: { now: clock } },
@@ -45,7 +34,6 @@ export function createThreadServices(
   const threadCommands = new ThreadCommandService({
     repository: threads,
     clock: { now: clock },
-    authority: () => authorityForConfiguration(configuration, options.authority()),
     ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakes.inbox() } } : {}),
   });
   const answeringAgain = {
@@ -67,7 +55,6 @@ export function createThreadServices(
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
     clock: { now: clock },
-    authority: () => authorityForConfiguration(configuration, options.authority()),
     recentAuthentication,
   });
   const mainThread = new ProductionMainThread({
@@ -82,7 +69,7 @@ export function createThreadServices(
   const backgroundWork = options.inbox?.mainThread?.subthreads;
   const execution = new ThreadExecutionProjection({
     threads,
-    checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
+    checkpoints: repository.runCheckpointStore(ownerId, agentId),
     memories: repository.productMemoryState(),
     trace: repository.traceStore(),
     payloads: () => repository.payloadStore(ownerId, agentId),

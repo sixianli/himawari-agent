@@ -12,16 +12,7 @@ export function startReminderInbox(
   tenant: TenantContext,
   { reminderDueFormat, mainMessageExists }: ReminderInboxNeeds,
 ) {
-  const {
-    configuration,
-    repository,
-    payloads,
-    protector,
-    clock,
-    authorityLifecycle,
-    errorOutput,
-    lifecycle,
-  } = tenant;
+  const { configuration, repository, payloads, protector, clock, errorOutput, lifecycle } = tenant;
   const reminderInbox = new ProductionReminderInbox({
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
@@ -52,7 +43,6 @@ export function startReminderInbox(
     commands: new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => clock.now() },
-      authority: () => authorityLifecycle.authorityFence(),
     }),
     ledger: repository.decisionLedger(),
     push: { enqueue: (input) => repository.pushOutbox().enqueue(input) },

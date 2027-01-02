@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalPurchase,
-  type AuthorityFence,
   type ClockPort,
   type IdempotentAgentCommand,
   type JsonObject,
@@ -42,10 +41,9 @@ const purchaseKey = (site: string) => `purchase:${site}`;
 export function purchaseRecords(options: {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
 }): PurchaseRecords {
-  const { configuration, state, authority, clock } = options;
+  const { configuration, state, clock } = options;
   const { ownerId, agentId } = configuration;
   const stored = (site: string) => state.readScopedState(ownerId, agentId, purchaseKey(site));
   const commit = async (record: PurchaseRecord, expectedRevision: number | null) => {
@@ -59,7 +57,6 @@ export function purchaseRecords(options: {
         idempotencyKey:
           `purchase:${digest([key, expectedRevision, value])}` as IdempotentAgentCommand["idempotencyKey"],
         commandFingerprint: digest([expectedRevision, value]),
-        authority: authority(),
       },
       state: { key, expectedRevision, value },
       events: [],

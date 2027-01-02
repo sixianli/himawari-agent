@@ -1,9 +1,7 @@
 import {
   APPROVAL_WAIT_DEFAULT_MS,
-  type AuthorityFence,
   type JudgmentPort,
   judgmentMoment,
-  type ProductAuthorityFence,
   type StandingRequestConfirmation,
   type StandingRequestQuestion,
   ThreadCommandService,
@@ -34,10 +32,6 @@ import type { TenantContext } from "./tenant-runtime-parts.js";
 
 export interface OwnerChoicesNeeds {
   readonly judge: JudgmentPort | undefined;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
   readonly automaticModelRef: string;
   readonly mainModel: MainModel;
   readonly toolActions: ToolActionRegistry;
@@ -53,7 +47,6 @@ export function startOwnerChoices(
   tenant: TenantContext,
   {
     judge,
-    invocationAuthority,
     automaticModelRef,
     mainModel,
     toolActions,
@@ -71,7 +64,6 @@ export function startOwnerChoices(
     protector,
     parts,
     payloads,
-    authorityLifecycle,
     ids,
     errorOutput,
   } = tenant;
@@ -81,7 +73,6 @@ export function startOwnerChoices(
     now: () => judgmentMoment(clock.now(), ownerTimeZone.current()),
     state: repository,
     audit: repository.auditLedger(),
-    authority: () => invocationAuthority().lease,
     clock,
     threads: repository.threadRepository(),
     payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
@@ -142,13 +133,11 @@ export function startOwnerChoices(
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
     state: repository,
-    authority: () => invocationAuthority().lease,
     registry: toolActions,
     threads: repository.threadRepository(),
     commands: new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => clock.now() },
-      authority: () => authorityLifecycle.authorityFence(),
     }),
     payloads,
     protector,
@@ -171,7 +160,6 @@ export function startOwnerChoices(
     configuration,
     state: repository,
     store: repository.authorizationStore(),
-    authority: () => invocationAuthority().lease,
     clock,
   });
   const ownerScope = new OwnerScopeAuthorization({
@@ -182,7 +170,6 @@ export function startOwnerChoices(
     store: repository.authorizationStore(),
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => invocationAuthority().lease,
     source: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
     registry: toolActions,
     ledger: announcingHolds(repository.actionLedger(), (threadId) => threadSignals.held(threadId)),

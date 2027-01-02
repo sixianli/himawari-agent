@@ -64,15 +64,6 @@ afterEach(async () => {
   if (listener) request("close");
   await rm(directory, { recursive: true, force: true });
 });
-const recovery = () => ({
-  scope: {
-    ownerId: "owner",
-    agentId: "agent",
-    authority: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
-    authorityLease: { leaseId: "lease", fencingToken: 1 },
-  },
-  now: "2026-09-14T00:00:00.000Z",
-});
 function requestTogether(...requests: readonly (readonly [operation: string, payload: unknown])[]) {
   if (!listener) throw new Error("Worker message listener is unavailable");
   const [first, ...queued] = requests.map(([operation, payload]) => ({
@@ -100,18 +91,25 @@ async function commitsInLog() {
     if (log.subarray(at + 8, at + 16).equals(salt) && log.readUInt32BE(at + 4) !== 0) commits += 1;
   return commits;
 }
-const LEASE = { id: "lease", ownerId: "owner", agentId: "agent", holderId: "holder" };
-const minutes = (count: number) => `2026-09-14T00:${String(count).padStart(2, "0")}:00.000Z`;
-function change(value: Record<string, unknown>, field: string, replacement: unknown) {
-  const copy = structuredClone(value);
-  const keys = field.split(".");
-  const last = keys.pop();
-  if (!last) throw new Error("Expected fixture field");
-  let parent = copy;
-  for (const key of keys) parent = parent[key] as Record<string, unknown>;
-  parent[last] = replacement;
-  return copy;
-}
+const ORDER = ["first", "second", "third", "refused"] as const;
+const add = (id: (typeof ORDER)[number], revision = 0) =>
+  [
+    "deployment.save",
+    {
+      deployment: {
+        id,
+        ownerId: "owner",
+        agentId: "agent",
+        revision,
+        status: "inactive_ready",
+        authorityEpoch: 2 + ORDER.indexOf(id),
+        fencingToken: 0,
+        transferId: null,
+      },
+      expectedRevision: 0,
+    },
+  ] as const;
+const ADDED = "SELECT id FROM deployments WHERE status = 'inactive_ready' ORDER BY id";
 
 const AUTHORITY_TABLES = [
   "grants",
@@ -176,62 +174,6 @@ describe("SQLite Worker request and failure protocol", () => {
       value: { storageMode: "normal", busyTimeoutMs: 1, outboxPending: 0 },
     });
   });
-  it.each([null, [], "payload"])("rejects malformed recovery envelope %j", (payload) => {
-    expect(request("recovery.run", payload)).toMatchObject({
-      ok: false,
-      error: {
-        kind: "application",
-        code: "PORT_NOT_AUTHORITATIVE",
-        message: expect.stringContaining("payload"),
-      },
-    });
-  });
-  it.each([
-    ["scope", null, "scope"],
-    ["scope.authority", [], "authority"],
-    ["scope.authorityLease", null, "authorityLease"],
-    ["scope.authority.fencingToken", 0, "fencingToken"],
-    ["scope.authorityLease.fencingToken", 1.5, "fencingToken"],
-    ["scope.authorityLease.fencingToken", 2, "fences do not match"],
-    ["scope.ownerId", "", "ownerId"],
-    ["scope.agentId", 1, "agentId"],
-    ["scope.authority.deploymentId", "", "deploymentId"],
-    ["scope.authority.authorityEpoch", 0, "authorityEpoch"],
-    ["scope.authorityLease.leaseId", "", "leaseId"],
-    ["now", "", "now"],
-    ["now", "invalid", "timestamp"],
-  ])(
-    "rejects incomplete recovery identity %s without modifying persisted state",
-    (field, value, message) => {
-      expect(request("recovery.run", change(recovery(), field as string, value))).toMatchObject({
-        ok: false,
-        error: {
-          kind: "application",
-          code: "PORT_NOT_AUTHORITATIVE",
-          message: expect.stringContaining(message as string),
-        },
-      });
-      const database = new Database(ipc.configuration.databasePath, { readonly: true });
-      try {
-        expect(
-          database.prepare("SELECT revision FROM deployments WHERE id='deployment'").get(),
-        ).toEqual({ revision: 0 });
-      } finally {
-        database.close();
-      }
-    },
-  );
-  it("reports stale deployment fences using the application error protocol", () => {
-    expect(
-      request("deployment.assertCurrent", {
-        fence: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 2 },
-      }),
-    ).toMatchObject({ ok: false, error: { kind: "application", code: "PORT_NOT_AUTHORITATIVE" } });
-    expect(request("deployment.read", { deploymentId: "deployment" })).toMatchObject({
-      ok: true,
-      value: { fencingToken: 1, revision: 0 },
-    });
-  });
   it("reports malformed operation payloads as persistence errors without killing the channel", () => {
     expect(request("read", null)).toMatchObject({
       ok: false,
@@ -280,24 +222,17 @@ describe("SQLite Worker request and failure protocol", () => {
 describe("writes that arrive together", () => {
   it("share one trip to the disk, run in order, and are answered one by one", async () => {
     const before = await commitsInLog();
-    const answers = requestTogether(
-      ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
-      ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(1) }],
-      ["authority.renew", { leaseId: "another", durationMs: 60_000, now: minutes(2) }],
-      ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(3) }],
-    );
+    const answers = requestTogether(add("first"), add("second"), add("refused", 1), add("third"));
     expect(answers).toMatchObject([
-      { ok: true, value: { expiresAt: minutes(1) } },
-      { ok: true, value: { expiresAt: minutes(2) } },
-      { ok: false, error: { kind: "application", code: "PORT_NOT_FOUND" } },
-      { ok: true, value: { expiresAt: minutes(4) } },
+      { ok: true, value: { id: "first" } },
+      { ok: true, value: { id: "second" } },
+      { ok: false, error: { kind: "application", code: "PORT_CONFLICT" } },
+      { ok: true, value: { id: "third" } },
     ]);
     expect((await commitsInLog()) - before).toBe(1);
     const outside = new Database(ipc.configuration.databasePath, { readonly: true });
     try {
-      expect(outside.prepare("SELECT expires_at FROM authority_leases").pluck().all()).toEqual([
-        minutes(4),
-      ]);
+      expect(outside.prepare(ADDED).pluck().all()).toEqual(["first", "second", "third"]);
     } finally {
       outside.close();
     }
@@ -307,18 +242,18 @@ describe("writes that arrive together", () => {
     const seen: unknown[] = [];
     const outside = new Database(ipc.configuration.databasePath, { readonly: true });
     ipc.postMessage.mockImplementation(() => {
-      seen.push(outside.prepare("SELECT expires_at FROM authority_leases").pluck().all());
+      seen.push(outside.prepare(ADDED).pluck().all());
     });
     try {
-      requestTogether(
-        ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
-        ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(1) }],
-      );
+      requestTogether(add("first"), add("second"));
     } finally {
       ipc.postMessage.mockReset();
       outside.close();
     }
-    expect(seen).toEqual([[minutes(2)], [minutes(2)]]);
+    expect(seen).toEqual([
+      ["first", "second"],
+      ["first", "second"],
+    ]);
   });
 
   it("each report a busy database when nothing could be stored, and store nothing", () => {
@@ -326,10 +261,7 @@ describe("writes that arrive together", () => {
     holder.exec("BEGIN IMMEDIATE");
     let answers: unknown[];
     try {
-      answers = requestTogether(
-        ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
-        ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
-      );
+      answers = requestTogether(add("first"), add("second"));
     } finally {
       holder.exec("ROLLBACK");
       holder.close();
@@ -339,7 +271,7 @@ describe("writes that arrive together", () => {
       error: { code: "PORT_CONFLICT", details: { sqliteCode: "SQLITE_BUSY" } },
     };
     expect(answers).toMatchObject([busy, busy]);
-    expect(request("authority.current", { agentId: "agent", now: minutes(0) })).toMatchObject({
+    expect(request("deployment.read", { deploymentId: "first" })).toMatchObject({
       ok: true,
       value: undefined,
     });
@@ -348,14 +280,15 @@ describe("writes that arrive together", () => {
   it("keep an opened transaction scope to its own writes", async () => {
     const before = await commitsInLog();
     const answers = requestTogether(
-      ["authority.claim", { lease: LEASE, durationMs: 60_000, now: minutes(0) }],
+      add("first"),
       ["transaction.begin", {}],
-      ["authority.renew", { leaseId: "lease", durationMs: 60_000, now: minutes(1) }],
+      add("second"),
       ["transaction.rollback", {}],
-      ["authority.current", { agentId: "agent", now: minutes(0) }],
+      ["deployment.read", { deploymentId: "first" }],
+      ["deployment.read", { deploymentId: "second" }],
     );
-    expect(answers.map(({ ok }) => ok)).toEqual([true, true, true, true, true]);
-    expect(answers.at(-1)).toMatchObject({ value: { expiresAt: minutes(1) } });
+    expect(answers.map(({ ok }) => ok)).toEqual([true, true, true, true, true, true]);
+    expect(answers.slice(-2)).toMatchObject([{ value: { id: "first" } }, { value: undefined }]);
     expect((await commitsInLog()) - before).toBe(1);
   });
 });

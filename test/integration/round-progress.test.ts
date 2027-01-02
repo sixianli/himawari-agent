@@ -12,7 +12,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
@@ -42,7 +41,7 @@ const ownerId = createOwnerId("owner-round");
 const agentId = createAgentId("agent-round");
 const deploymentId = createDeploymentId("deployment-round");
 const authority = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-round"), fencingToken: 1 };
+const lease = { leaseId: "lease-round", fencingToken: 1 };
 const START = "2026-12-23T06:58:00.000Z";
 const NEVER = "2026-12-24T06:58:00.000Z";
 const atSecond = (seconds: number) => new Date(Date.parse(START) + seconds * 1_000).toISOString();
@@ -97,7 +96,7 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
     });
     const payloads = repository.payloadStore(ownerId, agentId);
     const threads = repository.threadRepository();
-    const dispatch = repository.runDispatch(ownerId, agentId, authority, lease, "round-progress");
+    const dispatch = repository.runDispatch(ownerId, agentId, "round-progress");
     const trace = repository.traceStore();
     let written = 0;
     const put = async (value: unknown) => {
@@ -119,7 +118,6 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
     });
     const result = await put("ok");
     const created = await commands.create({
@@ -262,7 +260,6 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         deletion: new ThreadDeletionCoordinationService({
           repository: threads,
           clock,
-          authority: () => authority,
         }),
         clock,
         execution,

@@ -11,7 +11,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
@@ -38,7 +37,7 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-prompt-bundle");
 const AGENT_ID = createAgentId("agent-prompt-bundle");
 const DEPLOYMENT_ID = createDeploymentId("deployment-prompt-bundle");
-const LEASE_ID = createAuthorityLeaseId("lease-prompt-bundle");
+const LEASE_ID = "lease-prompt-bundle";
 const THREAD_ID = createThreadId("thread-prompt-bundle");
 const NOW = "2026-11-04T00:00:00.000Z";
 const AUTHORITY = {
@@ -139,7 +138,7 @@ async function fixture() {
   const service = new ThreadPromptBundleService({
     store: repository.threadPromptBundles(),
     payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
-    artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+    artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
     protector: protector(),
     clock: { now: () => NOW },
     ids: {
@@ -457,7 +456,7 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
         new ThreadPromptBundleService({
           store: resource.repository.threadPromptBundles(),
           payloads: resource.repository.payloadStore(OWNER_ID, AGENT_ID),
-          artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
           protector: relabeled(dataClassification),
           clock: { now: () => NOW },
           ids: { next: (namespace) => `${namespace}-${dataClassification}` },

@@ -60,7 +60,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 4. 公网入口（`docs/runbooks/production-web-entry-runbook.md` 第 55 行）：“`himawari.siyi.win` 经隧道 `himawari-prod` … 转到生产机 `http://127.0.0.1:8400`”。服务停着时这个端口没人监听。
 5. App 断线超过 3 秒才显示“正在重连”（`clients/apple/Sources/HimawariCore/OfflineNotice.swift` 第 5 行 `graceSeconds: TimeInterval = 3`）。
 6. App 已经认得“服务端让你换线”：收到 `device.reconnect` 事件就当计划内断开，立即重连、不报断线（`clients/apple/Sources/HimawariCore/DeviceEvents.swift` 第 231 行 `if event.event == "device.reconnect" { return .reconnect(.serverRotated) }`，第 192 行 `if reason.planned { continue }`）。服务端现在只在连接到最长时限时发它（`packages/platform-node/src/device-api-routes.ts` 第 881 行 `reasonCode: "CONNECTION_MAX_LIFETIME"`）。重连时带断点补发（`DeviceEvents.swift` 的 `CursorStore`）。
-7. 写权是 30 秒租约（`apps/agent-service/src/service-main.ts` 第 325 行 `AUTHORITY_LEASE_DURATION_MS = 30_000`）；被强杀的旧版本留下没释放的租约时，备份那一步要等它到期（[ADR 0293](0293-how-production-deploys-work.md#failure) “占用标记还没到期就等到它到期”）。
+7. 写这份方案时，写权是 30 秒租约（2027-01 起改成一把系统锁，没有租约了，见 [ADR 0448](0448-one-machine-one-lock-decides-who-writes.md)）；被强杀的旧版本留下没释放的租约时，备份那一步要等它到期（[ADR 0293](0293-how-production-deploys-work.md#failure) “占用标记还没到期就等到它到期”）。
 8. 服务已经能监听 Unix 套接字（只在本机用的通信文件）而不是端口（`service-main.ts` 第 679 行 `{ readonly kind: "unix"; readonly path: string }`）。
 9. 服务在输出中途重启，半截文字丢掉、由模型重新生成（[ADR 0325](0325-run-progress-is-kept-in-memory-and-only-steps-are-stored.md) 第 73 行“服务器在输出中途重启，这一步已经写出的半截文字找不回来，要等模型重新生成”）。所以现在每次停服还会打断正在写的回答。
 10. SQLite 的 WAL 模式（改动先写进旁边的日志文件）允许同一台机器上多个进程同时读、一个写（<https://sqlite.org/wal.html>）。`sqlite3_rsync` 可以在库正在使用时同步，结果是“a fully-consistent snapshot of ORIGIN at an instant in time”，相近的两份库只传极少数据（<https://sqlite.org/rsync.html>）。
@@ -105,7 +105,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 已做 | `scripts/operations/door/test_door.py`「test_requests_sent_while_no_release_listens_wait_and_reach_the_release_that_starts」；`scripts/operations/door/test_door.py`「test_the_door_waits_as_long_as_cloudflare_waits_for_the_origin_minus_the_margin」 | |
-| 2 | 已做 | `test/tooling/pair-supervisor-handover.test.mjs`「starts the new pair beside the running one, then retires the old pair and keeps serving」；`apps/agent-service/test/service-orchestration.unit.test.ts`「[ADR 0351] stands by while the running release holds the state root, then takes over and claims authority once it lets go」 | |
+| 2 | 已做 | `test/tooling/pair-supervisor-handover.test.mjs`「starts the new pair beside the running one, then retires the old pair and keeps serving」；`apps/agent-service/test/service-orchestration.unit.test.ts`「[ADR 0351] stands by while the running release holds the state root, then takes over once it lets go」 | |
 | 3 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[ADR-0351] stops before the next tool when the service hands over, and the next service runs it once」；`test/integration/sqlite-run-dispatch-lease.test.ts`「[ADR-0351] resumes a Run paused for handover instead of reconciling it, until it moves on」；`packages/platform-node/test/http-gateway-server.contract.test.ts`「[ADR 0351] tells every open stream to reconnect before the service closes, so the app hands over without showing a disconnect」；`test/tooling/himawari-backup-replica.test.mjs`「[ADR-0351] brings the replica up to this moment without uploading, as the handover's fallback point」；`scripts/delivery-mode/test_make_packet.py`「test_a_new_release_that_stops_answering_while_the_old_one_is_warm_is_handed_back」 | |
 | 4 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after」；`scripts/delivery-mode/test_make_packet.py`「test_a_running_release_that_cannot_open_the_migrated_copy_stops_the_deploy」；`scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_takes_something_away_stops_the_deploy_and_says_to_split_it」；`npm run check:migration-conflicts` | |
 | 5 | 已做 | `scripts/delivery-mode/test_handoff_probe.py`「test_the_report_blocks_a_deploy_the_app_would_notice_and_passes_one_it_would_not」；`scripts/delivery-mode/test_handoff_probe.py`「test_the_threshold_is_the_apps_own_grace_before_it_shows_reconnecting」；`scripts/delivery-mode/test_handoff_probe.py`「test_every_deploy_runs_the_probe_around_the_switch_and_reports_it_whether_it_passed_or_failed」 | |
@@ -134,6 +134,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 
 ## 实现说明
 
+- 决定 3 说的“写权”和“授权编号”，[ADR 0448](0448-one-machine-one-lock-decides-who-writes.md)（Andy 2027-01-01 同意）换成了一把系统锁和一个启动编号：新版本拿到锁就能写，启动编号只用来查是谁写的。交接的次序不变。
 - **生产的交接现在由 `scripts/deploy/handover.py` 做。** 2027-01-02 起上线换成[一个版本一个文件夹](0447-deploy-is-one-folder-and-one-pointer.md#decisions)，交接的规矩不变；下面几条里点名的旧脚本留到切回期结束。
 - **等租约到期在回退脚本里。** 决定 6 写的“等租约到期保留给回退脚本”由 `scripts/delivery-mode/rollback-remote.py` 的 `wait_out_unreleased_lease` 做：启动旧版本之前读 `authority_leases`，没释放的租约等到它到期，最多 60 秒。停服步骤里原来那个函数还会把 `-wal` 并回主文件，回退不需要：旧版本打开数据库时 SQLite 自己会并。
 - **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原。上线只剩 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER`；正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。

@@ -1,10 +1,4 @@
-import type {
-  AgentId,
-  OwnerId,
-  ProductAuthorityFence,
-  RunId,
-  ThreadId,
-} from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RunId, ServiceStart, ThreadId } from "@himawari-agent/domain";
 
 export type CanonicalSliceKind =
   | "adapter"
@@ -26,7 +20,7 @@ export interface CanonicalScope {
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly traceId: string;
-  readonly authority: ProductAuthorityFence;
+  readonly authority: ServiceStart;
 }
 
 export interface CanonicalSliceRecord {
@@ -38,7 +32,7 @@ export interface CanonicalSliceRecord {
   readonly runId: RunId;
   readonly traceId: string;
   readonly authorityWriter: "product" | "adapter" | "browser" | "calendar" | "worker";
-  readonly authority: ProductAuthorityFence;
+  readonly authority: ServiceStart;
   readonly browserSessionId?: string;
   readonly providerRowId?: string;
   readonly adapterLocalId?: string;
@@ -67,8 +61,8 @@ export interface ExternalEffectContract {
 export interface ExecutionHandleContract {
   readonly handleRef: string;
   readonly status: "active" | "consumed" | "expired" | "revoked";
-  readonly authority: ProductAuthorityFence;
-  readonly expectedAuthority: ProductAuthorityFence;
+  readonly authority: ServiceStart;
+  readonly expectedAuthority: ServiceStart;
   readonly remainingUses: number;
   readonly deadlineAt: string;
   readonly now: string;

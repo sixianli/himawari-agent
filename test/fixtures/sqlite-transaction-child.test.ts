@@ -1,10 +1,5 @@
 import type { CommitStateAndEventsInput } from "@himawari-agent/application";
-import {
-  createAgentId,
-  createAuthorityLeaseId,
-  createIdempotencyKey,
-  createOwnerId,
-} from "@himawari-agent/domain";
+import { createAgentId, createIdempotencyKey, createOwnerId } from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { describe, it } from "vitest";
 
@@ -39,10 +34,6 @@ describe("SQLite transaction crash fixture", () => {
         idempotencyKey: createIdempotencyKey("command-sqlite-crash"),
         commandType: "run.transition",
         commandFingerprint: "run.transition:crash-matrix",
-        authority: {
-          leaseId: createAuthorityLeaseId("lease-sqlite-crash"),
-          fencingToken: 1,
-        },
       },
       state: {
         key: "run:sqlite-crash",

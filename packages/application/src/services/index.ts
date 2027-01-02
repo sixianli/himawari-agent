@@ -8,7 +8,6 @@ export * from "./approval-display.js";
 export * from "./approval-service.js";
 export * from "./attachment-tags.js";
 export * from "./automatic-action-review.js";
-export * from "./carried-run-authority.js";
 export * from "./chat-deletion-copies.js";
 export * from "./chat-deletion-files.js";
 export * from "./chat-deletion-memories.js";

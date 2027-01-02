@@ -100,6 +100,57 @@ describe("repo hygiene check (ADR 0276)", () => {
     expect(result.output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE bytes=2700 limit=2500");
   });
 
+  it("counts only the lines written into an old text file, not the whole file, so a wide small edit and a large deletion pass", () => {
+    const root = repository({ config: oneKbConfig });
+    const lines = (marker) =>
+      Array.from({ length: 90 }, (_, index) => `${marker}${index}`.padEnd(9, ".")).join("\n");
+    const files = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    commit(root, Object.fromEntries(files.map((file) => [file, `${lines("x")}\n`])));
+    git(root, "branch", "-f", "base");
+    commit(root, {
+      "a.ts": `${lines("x").replace("x5.......", "y5.......")}\n`,
+      "b.ts": `${lines("x")}\n++ b\n`,
+      "c.ts": `${lines("x").slice(100)}\n`,
+      "d.ts": `${lines("x").slice(300)}\n`,
+    });
+    const result = run(root);
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("changed=4 bytes=15 ");
+  });
+
+  it("still fails when the lines written into old text files add up past the change limit", () => {
+    const root = repository({ config: oneKbConfig });
+    const files = ["a.ts", "b.ts", "c.ts"];
+    commit(root, Object.fromEntries(files.map((file) => [file, "old\n"])));
+    git(root, "branch", "-f", "base");
+    commit(root, Object.fromEntries(files.map((file) => [file, `old\n${"n".repeat(899)}\n`])));
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE bytes=2700 limit=2500");
+  });
+
+  it("counts a changed picture or other binary file whole, because it is stored whole again", () => {
+    const root = repository({ config: oneKbConfig });
+    const picture = (first) => Buffer.concat([Buffer.from([0, first]), bytes(898)]);
+    const files = ["a.png", "b.png", "c.png"];
+    commit(root, Object.fromEntries(files.map((file) => [file, picture(1)])));
+    git(root, "branch", "-f", "base");
+    commit(root, Object.fromEntries(files.map((file) => [file, picture(2)])));
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE bytes=2700 limit=2500");
+  });
+
+  it("still fails an old text file that grew past the single-file limit, whatever was written into it", () => {
+    const root = repository({ config: oneKbConfig });
+    commit(root, { "a.ts": `${"a".repeat(98)}\n`.repeat(10) });
+    git(root, "branch", "-f", "base");
+    commit(root, { "a.ts": `${"a".repeat(98)}\n`.repeat(11) });
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("REPO_HYGIENE_FILE_TOO_LARGE a.ts bytes=1089 limit=1000");
+  });
+
   it("judges a merge-queue candidate per PR: two PRs each under the change limit pass together (candidates 49986181650, 50012454356, 50018655296)", () => {
     const root = repository({ config: oneKbConfig });
     const pr = (name, files) => {

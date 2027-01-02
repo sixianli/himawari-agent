@@ -8,7 +8,7 @@ import type {
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ProactiveSealPort,
-  ThreadCreateInput,
+  ServiceStart,
   ThreadGatewayInboundMessage,
   ThreadSkillNoticesPort,
   ThreadSoulNoticesPort,
@@ -179,7 +179,6 @@ export {
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
-type ProductAuthorityFence = ThreadCreateInput["authority"];
 
 export interface ProductionHttpCompositionSecretSources {
   readonly provider: HostProviderSecretSource;
@@ -381,8 +380,7 @@ export interface ProductionHttpCompositionOptions {
   readonly decisionEmail?: ProductionDecisionEmail;
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
-  readonly authority: () => ProductAuthorityFence;
-  readonly executionAuthority?: () => import("@himawari-agent/application").AuthorityFence;
+  readonly authority: () => ServiceStart;
   readonly secretSources: ProductionHttpCompositionSecretSources;
   readonly now?: () => Date;
 }
@@ -628,8 +626,8 @@ function sha256(value: string | Uint8Array): string {
 
 export function authorityForConfiguration(
   configuration: ProductConfiguration,
-  authority: ProductAuthorityFence,
-): ProductAuthorityFence {
+  authority: ServiceStart,
+): ServiceStart {
   if (
     authority.deploymentId !== configuration.deploymentId ||
     !Number.isSafeInteger(authority.authorityEpoch) ||

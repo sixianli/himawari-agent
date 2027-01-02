@@ -60,6 +60,12 @@ describe("[ADR-0416] each step says in one sentence how it came out", () => {
       .run(agentId, ownerId);
     database
       .prepare(
+        `INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch,
+          fencing_token) VALUES ('deployment-01', ?, ?, 0, 'active', 1, 1)`,
+      )
+      .run(ownerId, agentId);
+    database
+      .prepare(
         `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
          VALUES (?, ?, ?, 1, 'open', ?, ?)`,
       )

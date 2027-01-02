@@ -49,18 +49,7 @@ export function createChatRuntime(
     room,
   }: ChatRuntimeNeeds,
 ): PiAgentRuntimeAdapter {
-  const {
-    options,
-    ids,
-    fence,
-    lease,
-    clock,
-    timings,
-    configuration,
-    repository,
-    ownerId,
-    agentId,
-  } = running;
+  const { options, ids, clock, timings, configuration, repository, ownerId, agentId } = running;
   return new PiAgentRuntimeAdapter({
     egress: options.egress,
     ...observedEvents,
@@ -82,7 +71,6 @@ export function createChatRuntime(
                   invocationId: ids.next("ask-ahead"),
                   purpose: "ask-ahead",
                   executionLease,
-                  authority: { fence, lease },
                   now: () => clock.now(),
                 }),
               };

@@ -14,7 +14,6 @@ import {
 } from "@himawari-agent/domain";
 import type {
   AgentRuntimePort,
-  AuthorityFence,
   ClockPort,
   PayloadRef,
   RunBackgroundHold,
@@ -64,7 +63,6 @@ export interface ExecuteCoordinatedRunInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
-  readonly authority: AuthorityFence;
   readonly executionLease: RunExecutionLeaseClaim;
   readonly roundMs?: number;
   readonly context: ContextFormationRequest;
@@ -86,7 +84,6 @@ export interface CancelCoordinatedRunInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
-  readonly authority: AuthorityFence;
   readonly command: RunTransitionCommand;
   readonly reasonCode: string;
   readonly leavesNoWords?: true;
@@ -188,14 +185,6 @@ interface ExecutionAttempt {
   runtimeActive: boolean;
   runtimeCancellationIssued: boolean;
   pausedForHandover: boolean;
-}
-
-function executionAuthority(lease: ExecuteCoordinatedRunInput["executionLease"]) {
-  return {
-    deploymentId: lease.deploymentId,
-    authorityEpoch: lease.authorityEpoch,
-    fencingToken: lease.fencingToken,
-  };
 }
 
 function withoutHandoverPause(checkpoint: RunCheckpoint): RunCheckpoint {
@@ -708,7 +697,6 @@ export class RunCoordinator {
         ownerId: input.ownerId,
         agentId: input.agentId,
         runId: input.runId,
-        authority: input.authority,
         expectedRevision: latest.revision,
         output,
         dataClassification,
@@ -819,7 +807,6 @@ export class RunCoordinator {
       ownerId: input.ownerId,
       agentId: input.agentId,
       runId: input.runId,
-      authority: input.authority,
       expectedRevision: existing.revision,
       idempotencyKey: input.command.idempotencyKey,
       commandFingerprint: input.command.commandFingerprint,
@@ -967,7 +954,6 @@ export class RunCoordinator {
               toolCallId: event.toolCallId,
               traceEventId,
               pausedAt: event.occurredAt,
-              authority: executionAuthority(input.executionLease),
             },
           });
           break;
@@ -985,7 +971,6 @@ export class RunCoordinator {
               version: "runtime-suspension.v1",
               continuationRef: event.continuationRef,
               approval: event.approval,
-              authority: executionAuthority(input.executionLease),
               suspendedAt: new Date(this.executionNow()).toISOString(),
               pausedMs: approvalPauseMs(
                 storedCheckpoint.checkpoint,
@@ -1068,15 +1053,10 @@ export class RunCoordinator {
   }
 
   private assertScope(input: ExecuteCoordinatedRunInput): void {
-    const executionLeaseMatchesAuthority =
-      Object.isFrozen(input.executionLease) &&
-      input.executionLease.authorityLeaseId === input.authority.leaseId &&
-      input.executionLease.authorityFencingToken === input.authority.fencingToken &&
-      input.executionLease.fencingToken === input.authority.fencingToken;
-    if (!executionLeaseMatchesAuthority) {
+    if (!Object.isFrozen(input.executionLease)) {
       throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-        "Execution lease claim does not match the active authority fence",
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "Execution lease claim must not change while the run is executing",
         { runId: input.runId },
       );
     }
@@ -1146,7 +1126,6 @@ export class RunCoordinator {
     return this.transitionWithCommand(
       input.ownerId,
       input.agentId,
-      input.authority,
       stored,
       nextStatus,
       command,
@@ -1158,7 +1137,6 @@ export class RunCoordinator {
   private async transitionWithCommand(
     ownerId: OwnerId,
     agentId: AgentId,
-    authority: AuthorityFence,
     stored: StoredRun,
     nextStatus: Exclude<RunStatus, "accepted">,
     command: RunTransitionCommand,
@@ -1176,7 +1154,6 @@ export class RunCoordinator {
       nextStatus,
       idempotencyKey: command.idempotencyKey,
       commandFingerprint: command.commandFingerprint,
-      authority,
       payloadRef: command.payloadRef,
       executionLease,
       ...(stoppedAnswerRef ? { stoppedAnswerRef } : {}),

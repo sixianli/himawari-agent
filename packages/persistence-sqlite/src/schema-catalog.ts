@@ -134,7 +134,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "authority_leases",
-    "AuthorityLeasePort",
+    "startService",
     "active to released or expired",
     "metadata_only",
     "retain fence history",

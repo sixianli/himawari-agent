@@ -17,11 +17,7 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgent,
-  createAgentAuthorityLease,
   createAgentId,
-  createAuthorityHolderId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createIdempotencyKey,
   createOwner,
   createOwnerId,
@@ -84,24 +80,9 @@ async function fixture(
   const run = createRun({ id: createRunId(`run-${suffix}`), session, trigger });
   const clock = new ManualClock(T0);
   const adapters = createReferenceAdapterSet({ clock });
-  const lease = createAgentAuthorityLease({
-    id: createAuthorityLeaseId(`lease-${suffix}`),
-    agent,
-    holderId: createAuthorityHolderId(`coordinator-${suffix}`),
-  });
-  const authorityRecord = await adapters.authority.claim(lease, 60_000);
-  const authority = {
-    leaseId: lease.id,
-    fencingToken: authorityRecord.fencingToken,
-  };
   const executionLease = Object.freeze({
     executionLeaseId: createRunExecutionLeaseId(`execution-${suffix}`),
     expectedLeaseRevision: 1,
-    authorityLeaseId: lease.id,
-    authorityFencingToken: authorityRecord.fencingToken,
-    deploymentId: createDeploymentId(`deployment-${suffix}`),
-    authorityEpoch: 1,
-    fencingToken: authorityRecord.fencingToken,
     consumerId: `coordinator-${suffix}`,
   }) satisfies RunExecutionLeaseClaim;
   const runs = new InMemoryRunLifecycle(adapters.productState, clock);
@@ -109,7 +90,6 @@ async function fixture(
     run,
     idempotencyKey: createIdempotencyKey(`admit-${suffix}`),
     commandFingerprint: `admit:${suffix}:v1`,
-    authority,
     payloadRef: `payload-admit-${suffix}`,
   });
   const trace = new SessionTraceRecorder({
@@ -144,7 +124,6 @@ async function fixture(
     ownerId: owner.id,
     agentId: agent.id,
     runId: run.id,
-    authority,
     executionLease,
     context: {
       ownerId: owner.id,
@@ -193,7 +172,7 @@ async function fixture(
     },
     commands: runCommands(suffix),
   };
-  return { adapters, coordinator, input, run, runs, trace, context, authority, clock };
+  return { adapters, coordinator, input, run, runs, trace, context, clock };
 }
 
 describe("Task 13 Run Coordinator", () => {
@@ -309,7 +288,6 @@ describe("Task 13 Run Coordinator", () => {
       ownerId: setup.input.ownerId,
       agentId: setup.input.agentId,
       runId,
-      authority: setup.input.authority,
       command: setup.input.commands.cancelled,
       reasonCode: "OWNER_CANCELLED",
     });
@@ -354,7 +332,6 @@ describe("Task 13 Run Coordinator", () => {
       ownerId: setup.input.ownerId,
       agentId: setup.input.agentId,
       runId,
-      authority: setup.input.authority,
       command: setup.input.commands.cancelled,
       reasonCode: "OWNER_CANCELLED",
     });
@@ -535,7 +512,6 @@ describe("Task 13 Run Coordinator", () => {
           ownerId: setup.input.ownerId,
           agentId: setup.input.agentId,
           runId,
-          authority: setup.input.authority,
           command: setup.input.commands.cancelled,
           reasonCode: "OWNER_CANCELLED",
         });
@@ -664,22 +640,6 @@ describe("Task 13 Run Coordinator", () => {
     expect(Object.isFrozen(observed?.executionLease)).toBe(true);
   });
 
-  it("rejects a lease claim that does not match the active authority fence", async () => {
-    const suffix = "task-13-runtime-lease-mismatch";
-    const runtime = new ScriptedAgentRuntime(() => T0, []);
-    const setup = await fixture(suffix, runtime);
-    const mismatchedClaim = Object.freeze({
-      ...setup.input.executionLease,
-      authorityFencingToken: setup.authority.fencingToken + 1,
-      fencingToken: setup.authority.fencingToken + 1,
-    });
-
-    await expect(
-      setup.coordinator.execute({ ...setup.input, executionLease: mismatchedClaim }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-    expect(runtime.observedRequests()).toHaveLength(0);
-  });
-
   it("rejects an unfrozen lease claim before runtime admission", async () => {
     const suffix = "task-13-runtime-lease-unfrozen";
     const runtime = new ScriptedAgentRuntime(() => T0, []);
@@ -688,7 +648,7 @@ describe("Task 13 Run Coordinator", () => {
 
     await expect(
       setup.coordinator.execute({ ...setup.input, executionLease: mutableClaim }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
+    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.INVALID_OPERATION });
     expect(runtime.observedRequests()).toHaveLength(0);
   });
 
@@ -1063,7 +1023,6 @@ describe("Task 13 Run Coordinator", () => {
       ownerId: setup.input.ownerId,
       agentId: setup.input.agentId,
       runId,
-      authority: setup.authority,
       command: setup.input.commands.cancelled,
       reasonCode: "OWNER_REQUESTED",
     });
@@ -1128,7 +1087,6 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
       ownerId: f.input.ownerId,
       agentId: f.input.agentId,
       runId: f.input.runId,
-      authority: f.authority,
       command: f.input.commands.cancelled,
       reasonCode: "OWNER_REQUESTED",
     });
@@ -1149,7 +1107,6 @@ describe("[I-261223-74o2] a Run that ends without an answer keeps what it alread
       ownerId: f.input.ownerId,
       agentId: f.input.agentId,
       runId: f.input.runId,
-      authority: f.authority,
       command: f.input.commands.cancelled,
       reasonCode: "OWNER_REQUESTED",
       leavesNoWords: true,
@@ -1210,7 +1167,6 @@ it("answers another stop of a cancelled Run without restarting it or cancelling 
     ownerId: f.input.ownerId,
     agentId: f.input.agentId,
     runId: f.input.runId,
-    authority: f.authority,
     command: f.input.commands.cancelled,
     reasonCode: "OWNER_REQUESTED",
   };
@@ -1238,7 +1194,6 @@ it.each(["reject", "throw"] as const)(
         ownerId: f.input.ownerId,
         agentId: f.input.agentId,
         runId: f.input.runId,
-        authority: f.authority,
         command: f.input.commands.cancelled,
         reasonCode: "OWNER_REQUESTED",
       })
@@ -1261,7 +1216,6 @@ it("marks the Run cancelled while runtime cancellation is still pending", async 
     ownerId: f.input.ownerId,
     agentId: f.input.agentId,
     runId: f.input.runId,
-    authority: f.authority,
     command: f.input.commands.cancelled,
     reasonCode: "OWNER_REQUESTED",
   });
@@ -1306,7 +1260,6 @@ it("retries a failed cancellation of a still-active runtime on a repeated Stop",
     ownerId: f.input.ownerId,
     agentId: f.input.agentId,
     runId: f.input.runId,
-    authority: f.authority,
     command: f.input.commands.cancelled,
     reasonCode: "OWNER_REQUESTED",
   };
@@ -1342,7 +1295,6 @@ it("bounds a pending runtime cancellation without pretending cleanup finished", 
       ownerId: f.input.ownerId,
       agentId: f.input.agentId,
       runId: f.input.runId,
-      authority: f.authority,
       command: f.input.commands.cancelled,
       reasonCode: "OWNER_REQUESTED",
     })

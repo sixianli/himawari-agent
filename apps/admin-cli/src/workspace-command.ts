@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import {
-  createApplicationServiceIdentityFactory,
   DurableHostWorkspaceStateAdapter,
   FileOperationService,
   hostDirectoryGrantStateKey,
@@ -72,8 +71,6 @@ export async function runWorkspaceCommand(args: readonly string[]): Promise<unkn
     databasePath: path.join(stateRoot, "data", "product.sqlite"),
   });
   const clock = { now: () => new Date().toISOString() };
-  const authorityPort = repo.authorityLeasePort(clock);
-  let claimed: Awaited<ReturnType<typeof authorityPort.claim>> | undefined;
   try {
     const deployment = await repo.deploymentAuthorityPort().read(configuration.deploymentId);
     if (
@@ -91,16 +88,6 @@ export async function runWorkspaceCommand(args: readonly string[]): Promise<unkn
       )
     )
       throw new Error("ADMIN_WORKSPACE_ALREADY_EXISTS");
-    claimed = await authorityPort.claim(
-      createApplicationServiceIdentityFactory().createAuthorityLease({
-        ownerId: configuration.ownerId,
-        agentId: configuration.agentId,
-        leaseId: `workspace-admin:${randomUUID()}`,
-        holderId: `workspace-admin:${process.pid}`,
-      }),
-      60000,
-    );
-    const lease = claimed;
     const hash = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
     const store: StateStorePort = {
       read: (key) => repo.readScopedState(configuration.ownerId, configuration.agentId, key),
@@ -115,7 +102,6 @@ export async function runWorkspaceCommand(args: readonly string[]): Promise<unkn
               `workspace-admin:${fingerprint}` as IdempotentAgentCommand["idempotencyKey"],
             commandType: "owner.workspace.grant",
             commandFingerprint: fingerprint,
-            authority: { leaseId: lease.lease.id, fencingToken: lease.fencingToken },
           },
           state: input,
           events: [],
@@ -165,7 +151,6 @@ export async function runWorkspaceCommand(args: readonly string[]): Promise<unkn
       expiresAt: grant.expiresAt,
     };
   } finally {
-    if (claimed) await authorityPort.release(claimed.lease.id);
     await repo.close();
   }
 }

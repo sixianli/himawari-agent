@@ -15,7 +15,7 @@ export const RUN_COMPLETION_RECOVERY_SQL = `
 const LIVE_MODEL_INVOCATION_SQL = `
   SELECT 1 FROM model_invocation_identities live
   WHERE live.owner_id=r.owner_id AND live.agent_id=r.agent_id AND live.run_id=r.id
-    AND live.status IN ('reserved','started') AND live.authority_lease_id=@authorityLeaseId`;
+    AND live.status IN ('reserved','started') AND live.authority_lease_id=@startId`;
 
 export const RUN_EXPIRED_RECONCILIATION_SQL = `
   r.status='reconciling_external_result'

@@ -19,6 +19,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { expect, it } from "vitest";
 import { runAdminCli } from "../src/index.js";
 
@@ -172,3 +173,37 @@ it("upgrades an existing database with a private verified pre-migration snapshot
     await rm(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+it("[ADR-0448] marks a machine Himawari moved away from, and nothing there writes its database again", async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-moved-away-cli-")));
+  try {
+    const { input, stateRoot, databasePath } = await deployment(root);
+    (await openMigratedDatabase(databasePath)).close();
+    const leave = ["state", "moved-away", "--config", input];
+
+    expect(await cli(...leave)).toMatchObject({ code: 1, error: "ADMIN_CONFIRMATION_REQUIRED" });
+    expect((await cli("db", "open-check", "--config", input)).error).toBe(
+      "ADMIN_DEPLOYMENT_MISSING",
+    );
+
+    const running = await acquireStateRootLock(stateRoot);
+    expect(await cli(...leave, "--confirm", "MOVED_AWAY")).toMatchObject({
+      code: 1,
+      error: "ADMIN_TARGET_NOT_STOPPED",
+    });
+    await running.release();
+
+    expect(await cli(...leave, "--confirm", "MOVED_AWAY")).toMatchObject({
+      code: 0,
+      result: { command: "state.moved-away" },
+    });
+    expect((await cli("db", "open-check", "--config", input)).error).toBe(
+      "SQLITE_STATE_ROOT_MOVED_AWAY",
+    );
+    await expect(acquireStateRootLock(stateRoot)).rejects.toMatchObject({
+      code: "SQLITE_STATE_ROOT_MOVED_AWAY",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

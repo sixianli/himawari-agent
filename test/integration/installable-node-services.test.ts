@@ -99,12 +99,6 @@ function configuration(publicMode = false) {
         purpose: "backup-encryption",
         scope: "agent",
       },
-      {
-        ref: "transfer-recipient",
-        version: "v1",
-        purpose: "transfer-recipient",
-        scope: "agent",
-      },
     ],
     concurrency: { totalRuns: 2, foregroundReserved: 1, perCategory: {} },
     deadlines: { runMs: 30_000, workerRequestMs: 2_000, providerRequestMs: 2_000 },
@@ -177,9 +171,6 @@ beforeAll(async () => {
     mode: 0o600,
   });
   await writeFile(path.join(secretDirectory, "backup-kek.v1"), "44".repeat(32), {
-    mode: 0o600,
-  });
-  await writeFile(path.join(secretDirectory, "transfer-recipient.v1"), "55".repeat(32), {
     mode: 0o600,
   });
   await chmod(configurationPath, 0o600);
@@ -345,10 +336,6 @@ function runInstalled(name: string, arguments_: readonly string[]) {
     encoding: "utf8",
     env: { ...process.env, NODE_PATH: "", NODE_OPTIONS: "" },
   });
-}
-
-function lastJson(output: string): Record<string, unknown> & { readonly packageRef?: unknown } {
-  return JSON.parse(output.trim().split("\n").at(-1) ?? "{}") as Record<string, unknown>;
 }
 
 describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
@@ -643,149 +630,5 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
     expect(wrongKey.status).toBe(1);
     expect(wrongKey.stderr).toContain("DRILL_FAILED");
     expect(wrongKey.stdout).not.toContain("DRILL_PASSED");
-  });
-
-  it("executes a stopped authority transfer through the installed himawari CLI", async () => {
-    const targetStateRoot = path.join(testRoot, "transfer-target");
-    await mkdir(targetStateRoot, { mode: 0o700 });
-    const targetConfigurationPath = path.join(testRoot, "transfer-target-configuration.json");
-    const targetConfiguration = {
-      ...configuration(),
-      deploymentId: "deployment-service-integration-hermes",
-      stateRoot: targetStateRoot,
-      runtimeDirectory: path.join(targetStateRoot, "runtime"),
-      cacheDirectory: path.join(targetStateRoot, "cache"),
-      memory: {
-        ...configuration().memory,
-        storagePath: path.join(targetStateRoot, "data", "memory"),
-      },
-      secretReferences: [
-        {
-          ref: "target-payload-kek",
-          version: "v1",
-          purpose: "payload-encryption",
-          scope: "agent",
-        },
-        {
-          ref: "transfer-recipient",
-          version: "v1",
-          purpose: "transfer-recipient",
-          scope: "agent",
-        },
-      ],
-    };
-    await writeFile(targetConfigurationPath, JSON.stringify(targetConfiguration), { mode: 0o600 });
-    const targetSecrets = path.join(testRoot, "transfer-target-secrets");
-    await mkdir(targetSecrets, { mode: 0o700 });
-    await writeFile(path.join(targetSecrets, "target-payload-kek.v1"), "66".repeat(32), {
-      mode: 0o600,
-    });
-    await writeFile(path.join(targetSecrets, "transfer-recipient.v1"), "55".repeat(32), {
-      mode: 0o600,
-    });
-    const packageRoot = path.join(testRoot, "transfer-packages");
-    const exported = runInstalled("himawari", [
-      "transfer",
-      "export",
-      "--config",
-      configurationPath,
-      "--secret-dir",
-      secretDirectory,
-      "--transfer-id",
-      "transfer-installed-drill",
-      "--target-deployment",
-      "deployment-service-integration-hermes",
-      "--package-root",
-      packageRoot,
-      "--confirm",
-      "EXPORT_transfer-installed-drill",
-    ]);
-    expect(exported.status, exported.stderr).toBe(0);
-    const packageRef = lastJson(exported.stdout).packageRef as string;
-    expect(packageRef).toBe(path.join(packageRoot, "transfer-installed-drill"));
-
-    const inspected = runInstalled("himawari", [
-      "transfer",
-      "inspect",
-      "--config",
-      targetConfigurationPath,
-      "--secret-dir",
-      targetSecrets,
-      "--package",
-      packageRef,
-    ]);
-    expect(inspected.status).toBe(0);
-    expect(lastJson(inspected.stdout)).toMatchObject({
-      command: "transfer.inspect",
-      transferId: "transfer-installed-drill",
-      authorityEpoch: 2,
-    });
-
-    const imported = runInstalled("himawari", [
-      "transfer",
-      "import",
-      "--config",
-      targetConfigurationPath,
-      "--secret-dir",
-      targetSecrets,
-      "--package",
-      packageRef,
-      "--confirm",
-      "IMPORT_transfer-installed-drill",
-    ]);
-    expect(imported.status).toBe(0);
-    expect(lastJson(imported.stdout)).toMatchObject({
-      command: "transfer.import",
-      status: "inactive_ready",
-    });
-
-    const preflightPath = path.join(testRoot, "transfer-installed-preflight.json");
-    await writeFile(
-      preflightPath,
-      JSON.stringify({
-        schemaVersion: 1,
-        transferId: "transfer-installed-drill",
-        deploymentId: "deployment-service-integration-hermes",
-        authorityEpoch: 2,
-        secretReferencesReady: true,
-        doctorReady: true,
-        publicIngressReady: true,
-        evidenceRef: "installed-cli:transfer-drill",
-      }),
-      { mode: 0o600 },
-    );
-    const activated = runInstalled("himawari", [
-      "transfer",
-      "activate",
-      "--config",
-      targetConfigurationPath,
-      "--secret-dir",
-      targetSecrets,
-      "--transfer-id",
-      "transfer-installed-drill",
-      "--preflight",
-      preflightPath,
-      "--confirm",
-      "ACTIVATE_transfer-installed-drill",
-    ]);
-    expect(activated.status).toBe(0);
-    expect(lastJson(activated.stdout)).toMatchObject({
-      command: "transfer.activate",
-      status: "activated",
-      authorityEpoch: 2,
-    });
-    const targetDatabase = openQualifiedDatabase(
-      path.join(targetStateRoot, "data", "product.sqlite"),
-    );
-    try {
-      expect(
-        targetDatabase
-          .prepare("SELECT COUNT(*) FROM deployments WHERE status = 'active'")
-          .pluck()
-          .get(),
-      ).toBe(1);
-    } finally {
-      targetDatabase.close();
-    }
   });
 });

@@ -25,13 +25,13 @@ import {
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { ProductionAuthorityLifecycle } from "../../apps/agent-service/src/production-authority-lifecycle.js";
 import { ProductionBackgroundCommands } from "../../apps/agent-service/src/production-background-commands.js";
 import { ProductionBackgroundRuns } from "../../apps/agent-service/src/production-background-runs.js";
 import { FailureIsolation } from "../../apps/agent-service/src/production-failure-isolation.js";
 import { ProductionRunDispatchLoop } from "../../apps/agent-service/src/production-run-dispatch-loop.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -43,7 +43,6 @@ const LEASE_MS = 30_000;
 const NEVER_DURING_THE_TEST_MS = LEASE_MS - 1;
 
 type Ending = "answers" | "answers and leaves a command running";
-type Outlived = "the job's lease" | "every lease";
 
 const roots: string[] = [];
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -78,7 +77,6 @@ function gate() {
 }
 
 async function service(options: {
-  readonly outlived: Outlived;
   readonly renewEveryMs: number;
   readonly scanEveryMs?: number;
   readonly ending?: Ending;
@@ -114,27 +112,17 @@ async function service(options: {
     now: () => clock.now(),
   });
   cleanups.push(() => repository.close());
-  const takeAuthority = async () => {
-    const authority = new ProductionAuthorityLifecycle({
+  const running = new RunningService(
+    await repository.startService({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       deploymentId: DEPLOYMENT_ID,
-      deployment: repository.deploymentAuthorityPort(),
-      leases: repository.authorityLeasePort(clock),
-      clock,
-      leaseDurationMs: options.outlived === "every lease" ? LEASE_MS : 2 * LEASE_MS,
-    });
-    await authority.start();
-    return authority;
-  };
-  const authority = await takeAuthority();
-  const fence = authority.authorityFence();
-  const held = authority.authorityLease();
-  const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, fence, held, "service-stall");
+    }),
+  );
+  const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, "service-stall");
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock,
-    authority: () => fence,
   });
 
   const started: ExecuteCoordinatedRunInput[] = [];
@@ -146,13 +134,13 @@ async function service(options: {
   const refused: string[] = [];
   const finish = new Map<string, () => void>();
   const isolation = new FailureIsolation({
-    sharedResourcesHealthy: () => authority.assertActive(),
+    sharedResourcesHealthy: () => running.assertActive(),
     maximumFailures: 20,
     windowMs: 60_000,
     nowMs: () => Date.parse(clock.now()),
   });
   cleanups.push(async () => isolation.stop());
-  const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, fence);
+  const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID);
   const command = async (input: ExecuteCoordinatedRunInput, name: string) => {
     const stored = await lifecycle.readRun(input.runId);
     if (!stored) throw new Error("The Run is missing");
@@ -164,7 +152,6 @@ async function service(options: {
       idempotencyKey: createIdempotencyKey(`${name}:${input.runId}`),
       commandFingerprint: `${name}:${input.runId}`,
       payloadRef: PAYLOAD_REF,
-      authority: held,
       executionLease: input.executionLease,
     };
   };
@@ -249,8 +236,7 @@ async function service(options: {
         writer.close();
       }
     },
-    authority: () => held,
-    assertActive: () => authority.assertActive(),
+    assertActive: () => running.assertActive(),
     clock,
     onFailure: (runId, error) => backgroundFailures.push(`${runId} ${String(error)}`),
     renewalIntervalMs: NEVER_DURING_THE_TEST_MS,
@@ -263,12 +249,12 @@ async function service(options: {
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       runs: lifecycle,
-      recovery: repository.runReconciliation(OWNER_ID, AGENT_ID, fence, held, consumer),
+      recovery: repository.runReconciliation(OWNER_ID, AGENT_ID, consumer),
       clock,
     });
   const reconcile = reconcilerFor("service-stall");
   const dispatcher = new ProductionRunDispatcher({
-    authority,
+    runningService: running,
     dispatch: {
       ...dispatch,
       renew: async (input) => {
@@ -286,7 +272,7 @@ async function service(options: {
         started.push(input);
         await move(input, "building_context");
         await move(input, "running");
-        await repository.runCheckpointStore(OWNER_ID, AGENT_ID, fence).compareAndSet({
+        await repository.runCheckpointStore(OWNER_ID, AGENT_ID).compareAndSet({
           runId: input.runId,
           expectedRevision: null,
           checkpoint: {
@@ -328,7 +314,6 @@ async function service(options: {
         ownerId: candidate.ownerId,
         agentId: candidate.agentId,
         runId: candidate.runId,
-        authority: { leaseId: lease.authorityLeaseId, fencingToken: lease.fencingToken },
         executionLease: claimFromRunExecutionLease(lease),
         context: {},
         runtime: {},
@@ -369,12 +354,11 @@ async function service(options: {
     endCommand();
     await loop.stop(5000);
     await background.drain();
-    await authority.stop();
+    running.stop();
   });
 
   let asked = 0;
   return {
-    authority,
     backgroundFailures,
     clock,
     commandHeld: (runId: RunId) => background.holding(runId),
@@ -389,7 +373,6 @@ async function service(options: {
     refused,
     started,
     status: async (runId: RunId) => (await lifecycle.readRun(runId))?.run.status,
-    takeAuthority,
     holdRenewals() {
       let resume = () => {};
       renewalsMayRun = new Promise<void>((resolve) => {
@@ -404,7 +387,7 @@ async function service(options: {
     },
     async collectElsewhere(runId: RunId) {
       const abandoned = await repository
-        .runDispatch(OWNER_ID, AGENT_ID, fence, held, "another-consumer")
+        .runDispatch(OWNER_ID, AGENT_ID, "another-consumer")
         .listReconciliationRequired({ now: clock.now(), limit: 10 });
       const candidate = abandoned.find((each) => each.runId === runId);
       if (!candidate) throw new Error("The other consumer found nothing to collect");
@@ -462,62 +445,55 @@ async function service(options: {
 describe("work that is running when the whole server stops for longer than its lease", () => {
   useSqliteContractExecution("worker");
 
-  it.each(["the job's lease", "every lease"] as const)(
-    "[%s] keeps the job when the renewal is the first thing to run after the stall",
-    async (outlived) => {
-      const himawari = await service({ outlived, renewEveryMs: 20 });
-      const runId = await himawari.ask();
-      await himawari.loop.start();
-      await until("the job to start", () => himawari.finish.has(runId));
-      const before = himawari.lease(runId);
+  it("keeps the job when the renewal is the first thing to run after the stall", async () => {
+    const himawari = await service({ renewEveryMs: 20 });
+    const runId = await himawari.ask();
+    await himawari.loop.start();
+    await until("the job to start", () => himawari.finish.has(runId));
+    const before = himawari.lease(runId);
 
-      himawari.stall();
-      await until("the renewal", () => himawari.lease(runId).expiresAt > himawari.clock.now());
-      himawari.finish.get(runId)?.();
-      await until("the job to end", () => himawari.lease(runId).releasedAt !== null);
+    himawari.stall();
+    await until("the renewal", () => himawari.lease(runId).expiresAt > himawari.clock.now());
+    himawari.finish.get(runId)?.();
+    await until("the job to end", () => himawari.lease(runId).releasedAt !== null);
 
-      expect(himawari.interrupted).toEqual([]);
-      expect(himawari.reconciled).toEqual([]);
-      expect(himawari.failures).toEqual([]);
-      expect(himawari.lease(runId)).toMatchObject({ id: before.id, revision: before.revision + 1 });
-      expect(himawari.started).toHaveLength(1);
-      expect(await himawari.status(runId)).toBe("completed");
-    },
-  );
+    expect(himawari.interrupted).toEqual([]);
+    expect(himawari.reconciled).toEqual([]);
+    expect(himawari.failures).toEqual([]);
+    expect(himawari.lease(runId)).toMatchObject({ id: before.id, revision: before.revision + 1 });
+    expect(himawari.started).toHaveLength(1);
+    expect(await himawari.status(runId)).toBe("completed");
+  });
 
-  it.each(["the job's lease", "every lease"] as const)(
-    "[%s] does not collect its own running job as abandoned when the scan runs before the renewal",
-    async (outlived) => {
-      const himawari = await service({ outlived, renewEveryMs: NEVER_DURING_THE_TEST_MS });
-      const runId = await himawari.ask();
-      await himawari.loop.start();
-      await until("the job to start", () => himawari.finish.has(runId));
+  it("does not collect its own running job as abandoned when the scan runs before the renewal", async () => {
+    const himawari = await service({ renewEveryMs: NEVER_DURING_THE_TEST_MS });
+    const runId = await himawari.ask();
+    await himawari.loop.start();
+    await until("the job to start", () => himawari.finish.has(runId));
 
-      himawari.stall();
-      const next = await himawari.ask();
-      himawari.loop.wakeup();
-      await until("the next job to start", () => himawari.finish.has(next));
-      himawari.finish.get(runId)?.();
-      himawari.finish.get(next)?.();
-      await until(
-        "both jobs to end",
-        () => himawari.lease(runId).releasedAt !== null && himawari.lease(next).releasedAt !== null,
-      );
+    himawari.stall();
+    const next = await himawari.ask();
+    himawari.loop.wakeup();
+    await until("the next job to start", () => himawari.finish.has(next));
+    himawari.finish.get(runId)?.();
+    himawari.finish.get(next)?.();
+    await until(
+      "both jobs to end",
+      () => himawari.lease(runId).releasedAt !== null && himawari.lease(next).releasedAt !== null,
+    );
 
-      expect(himawari.reconciled).toEqual([]);
-      expect(himawari.interrupted).toEqual([]);
-      expect(himawari.failures).toEqual([]);
-      expect(himawari.loop.state).toBe("running");
-      expect(himawari.started.map((input) => input.runId)).toEqual([runId, next]);
-      expect(await himawari.status(runId)).toBe("completed");
-    },
-  );
+    expect(himawari.reconciled).toEqual([]);
+    expect(himawari.interrupted).toEqual([]);
+    expect(himawari.failures).toEqual([]);
+    expect(himawari.loop.state).toBe("running");
+    expect(himawari.started.map((input) => input.runId)).toEqual([runId, next]);
+    expect(await himawari.status(runId)).toBe("completed");
+  });
 
   it.each(["answers", "answers and leaves a command running"] as const)(
     "does not collect a job that %s while the scan that listed it is still coming back",
     async (ending) => {
       const himawari = await service({
-        outlived: "the job's lease",
         renewEveryMs: NEVER_DURING_THE_TEST_MS,
         ending,
       });
@@ -549,7 +525,6 @@ describe("work that is running when the whole server stops for longer than its l
 
   it("does not finish a command twice when it ended while the list that named it was still coming back", async () => {
     const himawari = await service({
-      outlived: "the job's lease",
       renewEveryMs: NEVER_DURING_THE_TEST_MS,
       ending: "answers and leaves a command running",
     });
@@ -577,7 +552,6 @@ describe("work that is running when the whole server stops for longer than its l
 
   it("does not report a command as interrupted before the job that started it has handed it over", async () => {
     const himawari = await service({
-      outlived: "the job's lease",
       renewEveryMs: NEVER_DURING_THE_TEST_MS,
       ending: "answers and leaves a command running",
     });
@@ -605,7 +579,6 @@ describe("work that is running when the whole server stops for longer than its l
 
   it("records the answer when the job ends before anything has renewed", async () => {
     const himawari = await service({
-      outlived: "every lease",
       renewEveryMs: NEVER_DURING_THE_TEST_MS,
       scanEveryMs: NEVER_DURING_THE_TEST_MS,
     });
@@ -622,7 +595,7 @@ describe("work that is running when the whole server stops for longer than its l
   });
 
   it("gives the job up when another consumer collected it during the stall, and keeps taking new work", async () => {
-    const himawari = await service({ outlived: "the job's lease", renewEveryMs: 20 });
+    const himawari = await service({ renewEveryMs: 20 });
     const runId = await himawari.ask();
     await himawari.loop.start();
     await until("the job to start", () => himawari.finish.has(runId));
@@ -644,28 +617,5 @@ describe("work that is running when the whole server stops for longer than its l
     expect(himawari.started.map((input) => input.runId)).toEqual([runId, next]);
     expect(himawari.failures).toEqual([]);
     expect(himawari.loop.state).toBe("running");
-  });
-
-  it("stops the whole service when another service took over during the stall", async () => {
-    const himawari = await service({
-      outlived: "every lease",
-      renewEveryMs: NEVER_DURING_THE_TEST_MS,
-      scanEveryMs: NEVER_DURING_THE_TEST_MS,
-    });
-    const runId = await himawari.ask();
-    await himawari.loop.start();
-    await until("the job to start", () => himawari.finish.has(runId));
-
-    himawari.stall();
-    const successor = await himawari.takeAuthority();
-    himawari.finish.get(runId)?.();
-    await until("its late answer to be refused", () => himawari.refused.length > 0);
-    himawari.loop.wakeup();
-    await until("the old service to stop", () => himawari.loop.state === "failed");
-
-    expect(himawari.authority.state).toBe("lost");
-    await expect(successor.assertActive()).resolves.toBeUndefined();
-    expect(await himawari.status(runId)).toBe("running");
-    expect(himawari.started).toHaveLength(1);
   });
 });

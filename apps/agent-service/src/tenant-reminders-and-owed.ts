@@ -73,7 +73,6 @@ export function startRemindersAndOwed(
     clock,
     ownerTimeZone,
     configuration,
-    authorityLifecycle,
     errorOutput,
     parts,
     lifecycle,
@@ -129,7 +128,6 @@ export function startRemindersAndOwed(
     commands: new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => clock.now() },
-      authority: () => authorityLifecycle.authorityFence(),
     }),
     payloads,
     protector,

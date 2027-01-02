@@ -177,13 +177,24 @@ Litestream 用的是官方源码加两处修改。第一处（`scripts/operation
 2. 列快照，选一个：`python3 -I /usr/local/sbin/himawari-backup status`。新机器先按[安装](#install)装好，并把 Andy 保存的 restic 密码写进 `/etc/himawari-backup/restic-password`。
 3. 下载（快照号从第 2 步取，选 `hourly`、`pre-deploy` 或 `manual` 中想要的时间点）：`RCLONE_CONFIG=/etc/himawari-backup/rclone.conf RESTIC_PASSWORD_FILE=/etc/himawari-backup/restic-password RESTIC_REPOSITORY=$(python3 -c 'import json;print(json.load(open("/etc/himawari-backup/settings.json"))["repository"])') restic restore <快照号> --target /var/lib/himawari-restore`。
 下载出来的目录按原来的完整路径排。`/etc/himawari/config.json` 平时只是一个指向现用版本文件夹的链接，配置的内容另存在 `/var/lib/himawari-restore/var/lib/himawari-backup/replica/configuration.json`：下载里的那个文件是链接时，先用这一份换掉它。
-4. 新机器时：把 `/var/lib/himawari-restore/etc/` 下 himawari 开头的目录放回 `/etc/`；把 `/var/lib/himawari-restore/<stateRoot>` 里除 `data/` 以外的内容放回 `<stateRoot>`（2027-01 以前的快照里带着 `.himawari-state-root.lock`，它记着旧机器正在用，不放回去，不然 Himawari 拒绝启动）；`/var/lib/himawari-restore/var/lib/himawari/workspace` 放回原处。restic 会照原来的属主编号和权限写出文件；新机器上服务账号的编号不同时，用 `chown -R <服务账号>:` 改过来。
+4. 新机器时：把 `/var/lib/himawari-restore/etc/` 下 himawari 开头的目录放回 `/etc/`；把 `/var/lib/himawari-restore/<stateRoot>` 里除 `data/` 以外的内容放回 `<stateRoot>`；`/var/lib/himawari-restore/var/lib/himawari/workspace` 放回原处。restic 会照原来的属主编号和权限写出文件；新机器上服务账号的编号不同时，用 `chown -R <服务账号>:` 改过来。
 5. 数据库副本在 `/var/lib/himawari-restore/var/lib/himawari-backup/replica/state/data/product.sqlite`。先核对：`python3 -c 'import sqlite3;c=sqlite3.connect("file:<副本路径>?immutable=1",uri=True);print(c.execute("PRAGMA integrity_check").fetchone())'` 打印 `('ok',)` 才继续。
 6. 把当前数据挪开（不删）：`mv <stateRoot>/data <stateRoot>/data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)`，把 `/var/lib/himawari-restore/<stateRoot>/data` 整个复制成 `<stateRoot>/data`，再把第 5 步的副本复制成 `<stateRoot>/data/product.sqlite`。属主改成服务账号（`chown -R <服务账号>: <stateRoot>/data`），目录 700、文件 600。
 7. 放回最新的删除名单，免得旧备份把 Andy 删掉的聊天带回来：用第 3 步的三个环境变量运行 `restic dump latest --tag chat-deletions /var/lib/himawari-backup/chat-deletions/chat-deletions.json > <stateRoot>/data/chat-deletions.json`，属主改成服务账号、权限 600。`status` 里 `deletionListAt` 是 `null` 说明从来没删过聊天，跳过这一步。服务启动时照这份名单把已经删掉的再删一遍，然后才开始服务。
 8. 其他小数据库：`…/replica/live-databases/` 下每个文件的路径就是它原来的路径，用它盖掉第 4、6 步复制回去的那一份，旁边有 `-wal` 的一起复制；没有的，删掉目标旁边旧的 `-wal` 和 `-shm`。
 9. 恢复电脑（只丢了电脑文件时，只做第 1～3 步和这一步）：停 `himawari-computers.service`，对下载目录里 `var/lib/himawari-computers/computers/` 下的每一台电脑，新建一块空硬盘并挂上（大小取 `scripts/operations/computers/settings.json` 的 `computer.disk.sizeBytes`）：`truncate -s <大小> disk.img && mkfs.ext4 -q -F -m 0 disk.img && mount -o loop,nosuid,nodev disk.img home`，再用 `cp -a` 把下载的 `home/.` 复制进去，照第 8 步盖上小数据库。`projects/` 直接复制回去。原来的 `disk.img` 改名留着，确认无误后再删。
 10. 启动服务，读回 `/health/ready`，再跑一次 `himawari-backup drill`。确认无误、Andy 同意后再删第 6 步挪开的旧目录和 `/var/lib/himawari-restore`。
+
+<a id="move-to-another-server"></a>
+### 换服务器（要 Andy 同意，中间停服）
+
+两台机器不同时服务：旧的停下、最后备份一次、新的恢复、启动（[ADR 0448](../adr/0448-one-machine-one-lock-decides-who-writes.md) 决定 6）。
+
+1. 在旧机器上停掉服务和所有定时任务：`systemctl stop himawari-prod.service 'himawari-*.timer'`。
+2. 在旧机器上做最后一次备份：`python3 -I /usr/local/sbin/himawari-backup run --reason manual`，打印 `BACKUP_PASSED` 才继续，记下快照号。
+3. 在旧机器上取消所有 Himawari 程序的开机自启并停掉：`systemctl disable --now $(systemctl list-unit-files 'himawari-*' --state=enabled --no-legend | cut -d" " -f1)`。再以服务账号留下“已搬走”的标记：`himawari state moved-away --config /etc/himawari/config.json --confirm MOVED_AWAY`。有了它，旧机器上的 Himawari 和维护命令都拒绝打开数据库，报 `SQLITE_STATE_ROOT_MOVED_AWAY`，免得两个 Himawari 同时办事。要放着不搬、回到旧机器时，先停掉新机器，再删掉 `<stateRoot>/.himawari-moved-away`，重新启用第 3 步取消的那些程序。
+4. 在新机器上照[恢复到生产](#restore-to-production)第 2～10 步做，快照用第 2 步那一份。
+5. 把域名隧道改到新机器，`/health/ready` 正常、手机连上以后才算搬完。旧机器留着不删，要删先问 Andy。
 
 <a id="restore-v1"></a>
 旧格式快照（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）的第 5、6 步换成：把 state/recovery-points/<恢复点号> 复制进 `<stateRoot>/recovery-points/`，属主改成服务账号，然后以服务账号运行 `himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRoot>/secrets --backup <恢复点号> --target <stateRoot> --confirm RESTORE_<恢复点号>`。恢复后内置账号要重新登录。

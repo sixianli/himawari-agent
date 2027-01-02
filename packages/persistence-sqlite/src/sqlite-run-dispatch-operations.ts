@@ -8,15 +8,12 @@ import type {
 import {
   type AgentId,
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
   OWNER_MESSAGE_INBOX_KIND,
   type OwnerId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -35,17 +32,13 @@ import {
   listSetAside,
 } from "./sqlite-run-set-aside.ts";
 import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
+import { latestServiceStart, type ServiceStartRow } from "./sqlite-service-start.ts";
 
 type Failure = (code: string, message: string, details?: Readonly<Record<string, string>>) => never;
 
 interface DispatchScope {
   readonly ownerId: string;
   readonly agentId: string;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: {
-    readonly leaseId: string;
-    readonly fencingToken: number;
-  };
   readonly consumerId: string;
 }
 
@@ -69,10 +62,6 @@ interface LeaseRow {
   readonly agentId: string;
   readonly runId: string;
   readonly revision: number;
-  readonly authorityLeaseId: string;
-  readonly deploymentId: string;
-  readonly authorityEpoch: number;
-  readonly fencingToken: number;
   readonly consumerId: string;
   readonly executionLeaseId: string;
   readonly claimedAt: string;
@@ -188,15 +177,6 @@ export class SqliteRunDispatchOperations {
     this.scope = {
       ownerId: createOwnerId(scope.ownerId),
       agentId: createAgentId(scope.agentId),
-      authority: {
-        deploymentId: createDeploymentId(scope.authority.deploymentId),
-        authorityEpoch: safeInteger(scope.authority.authorityEpoch, "authorityEpoch", 1),
-        fencingToken: safeInteger(scope.authority.fencingToken, "fencingToken", 1),
-      },
-      authorityLease: {
-        leaseId: createAuthorityLeaseId(scope.authorityLease.leaseId),
-        fencingToken: safeInteger(scope.authorityLease.fencingToken, "lease.fencingToken", 1),
-      },
       consumerId: machineText(scope.consumerId, "consumerId"),
     };
     this.fail = fail;
@@ -274,7 +254,6 @@ export class SqliteRunDispatchOperations {
   private listClaimableSync(input: Parameters<RunDispatchPort["listClaimable"]>[0]) {
     const now = instant(input.now, "now");
     const limit = safeInteger(input.limit, "limit", 1);
-    this.assertCurrentAuthority();
     const rows = this.database
       .prepare(
         `SELECT r.id, r.owner_id, r.agent_id, r.session_id, r.trigger_id, r.thread_id,
@@ -393,7 +372,6 @@ export class SqliteRunDispatchOperations {
   ) {
     const now = instant(input.now, "now");
     const limit = safeInteger(input.limit, "limit", 1);
-    this.assertCurrentAuthority();
     const afterRunId = input.afterRunId === undefined ? null : createRunId(input.afterRunId);
     const throughRunId = input.throughRunId === undefined ? null : createRunId(input.throughRunId);
     const rows = this.database
@@ -453,7 +431,7 @@ export class SqliteRunDispatchOperations {
         ownerId: this.scope.ownerId,
         agentId: this.scope.agentId,
         resourceNow: now,
-        authorityLeaseId: this.scope.authorityLease.leaseId,
+        startId: this.start().id,
         limit,
         afterRunId,
         throughRunId,
@@ -491,7 +469,6 @@ export class SqliteRunDispatchOperations {
     const frozenInputDigest = machineText(input.frozenInputDigest, "frozenInputDigest");
     return this.database
       .transaction(() => {
-        this.assertCurrentAuthority();
         const run = this.readRun(runId);
         if (!run)
           return this.fail("PORT_NOT_AUTHORITATIVE", "Expired Run is outside the bound scope");
@@ -524,7 +501,7 @@ export class SqliteRunDispatchOperations {
             checkpointRevision,
             deadlineAt,
             resourceNow: at,
-            authorityLeaseId: this.scope.authorityLease.leaseId,
+            startId: this.start().id,
             frozenInputRef,
             frozenInputDigest,
           });
@@ -542,15 +519,11 @@ export class SqliteRunDispatchOperations {
           {
             ownerId: createOwnerId(this.scope.ownerId),
             agentId: createAgentId(this.scope.agentId),
-            authority: this.scope.authority,
-            authorityLease: {
-              leaseId: createAuthorityLeaseId(this.scope.authorityLease.leaseId),
-              fencingToken: this.scope.authorityLease.fencingToken,
-            },
           },
           runId,
           at,
         );
+        const start = this.start();
         this.database
           .prepare(`INSERT INTO run_execution_leases (
         owner_id,agent_id,run_id,revision,authority_lease_id,deployment_id,authority_epoch,
@@ -567,10 +540,10 @@ export class SqliteRunDispatchOperations {
             this.scope.agentId,
             runId,
             leaseRevision + 1,
-            this.scope.authorityLease.leaseId,
-            this.scope.authority.deploymentId,
-            this.scope.authority.authorityEpoch,
-            this.scope.authority.fencingToken,
+            start.id,
+            start.deploymentId,
+            start.epoch,
+            start.startNumber,
             this.scope.consumerId,
             executionLeaseId,
             at,
@@ -633,12 +606,8 @@ export class SqliteRunDispatchOperations {
             idempotencyKey: createIdempotencyKey(`run-expiry:${settlementIdentity}`),
             commandFingerprint: `run-expiry:v1:${frozenInputDigest}`,
             payloadRef: frozenInputRef,
-            authority: {
-              leaseId: createAuthorityLeaseId(this.scope.authorityLease.leaseId),
-              fencingToken: this.scope.authorityLease.fencingToken,
-            },
           },
-          this.scope.authority,
+          this.start(),
           at,
           runRevision + 1,
         );
@@ -659,7 +628,6 @@ export class SqliteRunDispatchOperations {
     const reasonCode = machineText(input.reasonCode, "reasonCode");
     this.database
       .transaction(() => {
-        this.assertCurrentAuthority();
         const run = this.readRun(runId);
         if (!run) return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope");
         if (run.revision !== revision || run.leaseRevision !== leaseRevision)
@@ -673,7 +641,7 @@ export class SqliteRunDispatchOperations {
           return this.fail("PORT_CONFLICT", "Run is not eligible for reconciliation", { runId });
         const lease = this.readLease(runId);
         if (lease && lease.releasedAt === null && isAfter(lease.expiresAt, at)) {
-          this.assertLeaseScope(lease, true);
+          this.assertSameConsumer(lease);
           if (lease.executionLeaseId !== input.executionLeaseId)
             return this.fail("PORT_CONFLICT", "Cannot interrupt another live execution", { runId });
         }
@@ -736,7 +704,6 @@ export class SqliteRunDispatchOperations {
     const reasonCode = machineText(input.reasonCode, "reasonCode");
     return this.database
       .transaction((): { readonly settled: boolean } => {
-        this.assertCurrentAuthority();
         const run = this.readRun(runId);
         if (!run) return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope");
         if (["completed", "failed", "cancelled"].includes(run.status)) return { settled: false };
@@ -750,7 +717,7 @@ export class SqliteRunDispatchOperations {
           return this.fail("PORT_CONFLICT", "Run is not eligible to fail unstarted", { runId });
         const lease = this.readLease(runId);
         if (lease && lease.releasedAt === null && isAfter(lease.expiresAt, at)) {
-          this.assertLeaseScope(lease, true);
+          this.assertSameConsumer(lease);
           if (lease.executionLeaseId !== input.executionLeaseId)
             return this.fail("PORT_CONFLICT", "Cannot fail another live execution", { runId });
         }
@@ -805,12 +772,8 @@ export class SqliteRunDispatchOperations {
             idempotencyKey: createIdempotencyKey(`run-unstarted-failure:${identity}`),
             commandFingerprint: `run-unstarted-failure:v1:${reasonCode}`,
             payloadRef,
-            authority: {
-              leaseId: createAuthorityLeaseId(this.scope.authorityLease.leaseId),
-              fencingToken: this.scope.authorityLease.fencingToken,
-            },
           },
-          this.scope.authority,
+          this.start(),
           at,
           revision + 1,
         );
@@ -847,14 +810,13 @@ export class SqliteRunDispatchOperations {
     assertTimeOrder(claimedAt, expiresAt, "expiresAt");
 
     const claim = this.database.transaction(() => {
-      this.assertCurrentAuthority();
       const run = this.readRun(runId);
       if (!run)
         return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope", { runId });
       const current = this.readLease(runId);
       if (current) {
         if (current.releasedAt === null && isAfter(current.expiresAt, claimedAt)) {
-          this.assertLeaseScope(current, true);
+          this.assertSameConsumer(current);
         }
         if (current.executionLeaseId === executionLeaseId && current.releasedAt !== null) {
           return this.fail("PORT_CONFLICT", "Execution lease identity has already ended", {
@@ -897,6 +859,7 @@ export class SqliteRunDispatchOperations {
       }
       this.assertDispatchable(run, claimedAt);
       const revision = expectedLeaseRevision + 1;
+      const start = this.start();
       this.database
         .prepare(
           `INSERT INTO run_execution_leases (
@@ -922,10 +885,10 @@ export class SqliteRunDispatchOperations {
           this.scope.agentId,
           runId,
           revision,
-          this.scope.authorityLease.leaseId,
-          this.scope.authority.deploymentId,
-          this.scope.authority.authorityEpoch,
-          this.scope.authority.fencingToken,
+          start.id,
+          start.deploymentId,
+          start.epoch,
+          start.startNumber,
           this.scope.consumerId,
           executionLeaseId,
           claimedAt,
@@ -965,7 +928,6 @@ export class SqliteRunDispatchOperations {
     const expiresAt = instant(input.expiresAt, "expiresAt");
     assertTimeOrder(renewedAt, expiresAt, "expiresAt");
     const renew = this.database.transaction(() => {
-      this.assertCurrentAuthority();
       const current = this.readLease(runId);
       if (
         !current ||
@@ -985,7 +947,7 @@ export class SqliteRunDispatchOperations {
           runId,
         });
       }
-      this.assertLeaseScope(current, true);
+      this.assertSameConsumer(current);
       const replayed = expiresAt === current.expiresAt;
       if (!replayed) {
         this.database
@@ -1032,12 +994,11 @@ export class SqliteRunDispatchOperations {
     const executionLeaseId = machineText(input.executionLeaseId, "executionLeaseId");
     const releasedAt = instant(input.releasedAt, "releasedAt");
     const release = this.database.transaction(() => {
-      this.assertCurrentAuthority();
       const current = this.readLease(runId);
       if (!current || current.executionLeaseId !== executionLeaseId) {
         return this.fail("PORT_CONFLICT", "Run execution lease is not releasable", { runId });
       }
-      this.assertLeaseScope(current, true);
+      this.assertSameConsumer(current);
       if (current.revision !== expectedLeaseRevision || current.releasedAt !== null) {
         return this.fail("PORT_CONFLICT", "Run execution lease is not releasable", { runId });
       }
@@ -1097,10 +1058,9 @@ export class SqliteRunDispatchOperations {
 
   private currentExecutionLeaseSync(input: { readonly runId: string }) {
     const runId = createRunId(machineText(input.runId, "runId"));
-    this.assertCurrentAuthority();
     const current = this.readLease(runId);
     if (!current || current.releasedAt !== null) return undefined;
-    this.assertLeaseScope(current, true);
+    this.assertSameConsumer(current);
     return this.toLease(current);
   }
 
@@ -1130,7 +1090,6 @@ export class SqliteRunDispatchOperations {
     }
     const runId = createRunId(machineText(input.runId, "runId"));
     const at = instant(input.at, "at");
-    this.assertCurrentAuthority();
     const run = this.readRun(runId);
     if (!run)
       return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope", { runId });
@@ -1167,7 +1126,6 @@ export class SqliteRunDispatchOperations {
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: string;
   }) {
-    this.assertCurrentAuthority();
     const current = this.readLease(input.runId);
     if (
       !current ||
@@ -1179,7 +1137,7 @@ export class SqliteRunDispatchOperations {
         runId: input.runId,
       });
     }
-    this.assertLeaseScope(current, true);
+    this.assertSameConsumer(current);
     const run = this.readRun(input.runId);
     if (!run)
       return this.fail("PORT_NOT_AUTHORITATIVE", "Run is outside the bound scope", {
@@ -1310,10 +1268,6 @@ export class SqliteRunDispatchOperations {
       agentId: text(row["agent_id"], "agent_id"),
       runId: text(row["run_id"], "run_id"),
       revision: numberValue(row, "revision"),
-      authorityLeaseId: text(row["authority_lease_id"], "authority_lease_id"),
-      deploymentId: text(row["deployment_id"], "deployment_id"),
-      authorityEpoch: safeInteger(row["authority_epoch"], "authority_epoch", 1),
-      fencingToken: safeInteger(row["fencing_token"], "fencing_token", 1),
       consumerId: text(row["consumer_id"], "consumer_id"),
       executionLeaseId: text(row["execution_lease_id"], "execution_lease_id"),
       claimedAt: text(row["claimed_at"], "claimed_at"),
@@ -1328,10 +1282,6 @@ export class SqliteRunDispatchOperations {
       ownerId: createOwnerId(row.ownerId),
       agentId: createAgentId(row.agentId),
       runId: createRunId(row.runId),
-      authorityLeaseId: createAuthorityLeaseId(row.authorityLeaseId),
-      deploymentId: createDeploymentId(row.deploymentId),
-      authorityEpoch: row.authorityEpoch,
-      fencingToken: row.fencingToken,
       consumerId: row.consumerId,
       executionLeaseId: createRunExecutionLeaseId(row.executionLeaseId),
       revision: row.revision,
@@ -1436,58 +1386,14 @@ export class SqliteRunDispatchOperations {
     }
   }
 
-  private assertLeaseScope(row: LeaseRow, includeConsumer: boolean): void {
-    if (
-      row.authorityLeaseId !== this.scope.authorityLease.leaseId ||
-      row.deploymentId !== this.scope.authority.deploymentId ||
-      row.authorityEpoch !== this.scope.authority.authorityEpoch ||
-      row.fencingToken !== this.scope.authority.fencingToken ||
-      row.fencingToken !== this.scope.authorityLease.fencingToken
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Execution lease authority is stale", {
-        runId: row.runId,
-      });
-    }
-    if (includeConsumer && row.consumerId !== this.scope.consumerId) {
-      this.fail("PORT_CONFLICT", "Execution lease belongs to another consumer", {
-        runId: row.runId,
-      });
-    }
+  private start(): ServiceStartRow {
+    return latestServiceStart(this.database, this.scope, this.fail);
   }
 
-  private assertCurrentAuthority(): void {
-    const rowValue = this.database
-      .prepare(
-        `SELECT l.id, l.owner_id, l.agent_id, l.deployment_id, l.authority_epoch,
-          l.fencing_token, l.released_at,
-          d.status, d.authority_epoch AS deployment_epoch,
-          d.fencing_token AS deployment_fencing_token
-         FROM authority_leases l
-         JOIN deployments d ON d.id = l.deployment_id
-           AND d.owner_id = l.owner_id AND d.agent_id = l.agent_id
-         WHERE l.id = ? AND l.owner_id = ? AND l.agent_id = ?`,
-      )
-      .get(this.scope.authorityLease.leaseId, this.scope.ownerId, this.scope.agentId);
-    if (rowValue === undefined) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Authority lease is outside the bound scope");
-    }
-    const row = record(rowValue);
-    const currentEpoch = numberValue(row, "authority_epoch");
-    const currentToken = numberValue(row, "fencing_token");
-    const deploymentEpoch = numberValue(row, "deployment_epoch");
-    const deploymentToken = numberValue(row, "deployment_fencing_token");
-    if (
-      row["status"] !== "active" ||
-      row["released_at"] !== null ||
-      text(row["deployment_id"], "deployment_id") !== this.scope.authority.deploymentId ||
-      currentEpoch !== this.scope.authority.authorityEpoch ||
-      currentEpoch !== deploymentEpoch ||
-      currentToken !== this.scope.authority.fencingToken ||
-      currentToken !== this.scope.authorityLease.fencingToken ||
-      deploymentToken !== this.scope.authority.fencingToken
-    ) {
-      this.fail("PORT_NOT_AUTHORITATIVE", "Authority fence is stale", {
-        deploymentId: this.scope.authority.deploymentId,
+  private assertSameConsumer(row: LeaseRow): void {
+    if (row.consumerId !== this.scope.consumerId) {
+      this.fail("PORT_CONFLICT", "Execution lease belongs to another consumer", {
+        runId: row.runId,
       });
     }
   }

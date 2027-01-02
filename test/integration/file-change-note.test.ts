@@ -28,7 +28,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
@@ -175,7 +174,6 @@ async function setup(outsideEvent: boolean, answer?: (asked: AskedJudgment) => u
   const commands = new ThreadCommandService({
     repository: threads,
     clock: { now: () => now },
-    authority: () => SERVICE_AUTHORITY.product,
   });
   const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
   const failures: unknown[] = [];

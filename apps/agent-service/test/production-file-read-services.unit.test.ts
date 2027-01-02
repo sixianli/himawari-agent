@@ -61,7 +61,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
   };
   const store = new InMemoryAuthorizationStore();
   const clock = { now: () => now };
-  const authority = base.options.authority();
   const call = {
     ...invocation,
     capabilityRef: `${ROUTE.capabilityRef}.read`,
@@ -73,9 +72,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
       executionLease: {
         executionLeaseId: "execution:test" as Context["executionLease"]["executionLeaseId"],
         expectedLeaseRevision: 1,
-        authorityLeaseId: authority.lease.leaseId,
-        authorityFencingToken: authority.lease.fencingToken,
-        ...authority.product,
         consumerId: "consumer:test",
       },
     },
@@ -106,7 +102,6 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
       runExecutionSource: () => ({ read: readSource }),
       runDispatch: () => ({ assertHeld }),
     } as unknown as Repository,
-    authority: base.options.authority,
     clock,
     ids: base.options.ids,
     threadTitle: async () => "周五去大阪",
@@ -127,7 +122,7 @@ async function fixture(automaticReview?: AutomaticActionReviewPort) {
         ownerId,
         agentId,
         now: clock.now,
-        authorityFence: () => authority.lease.fencingToken,
+        start: base.options.start,
         assertActive: async () => {},
         load: async (key) => saved.get(key),
         save: async (key, value) => {
@@ -198,26 +193,6 @@ describe("binding a coding tool call to the current owner authority", () => {
     f.setGrant({ hostId: "mac:other" });
     expect(await f.services.binding(f.call)).toBeUndefined();
   });
-
-  it.each(["deploymentId", "authorityLeaseId", "authorityFencingToken"] as const)(
-    "does not bind a run whose %s is no longer the active authority",
-    async (field) => {
-      const f = await fixture();
-      const lease = f.call.context.executionLease;
-      const stale = typeof lease[field] === "number" ? 99 : "stale";
-
-      expect(
-        await f.services.binding({
-          ...f.call,
-          context: {
-            ...f.call.context,
-            executionLease: { ...lease, [field]: stale } as typeof lease,
-          },
-        }),
-      ).toBeUndefined();
-      expect(f.assertHeld).not.toHaveBeenCalled();
-    },
-  );
 
   it("propagates a lost execution lease instead of binding", async () => {
     const f = await fixture();

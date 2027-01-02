@@ -9,11 +9,9 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -29,13 +27,12 @@ import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawa
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FailureIsolation } from "../../apps/agent-service/src/production-failure-isolation.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
 
 const ownerId = createOwnerId("owner-failure-isolation");
 const agentId = createAgentId("agent-failure-isolation");
 const deploymentId = createDeploymentId("deployment-failure-isolation");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-failure-isolation"), fencingToken: 1 };
 const RUN_MS = 300_000;
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -72,11 +69,6 @@ async function service(options: {
     (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token)
     VALUES (?, ?, ?, 0, 'active', 1, 1)`)
     .run(deploymentId, ownerId, agentId);
-  database
-    .prepare(`INSERT INTO authority_leases
-    (id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at, expires_at)
-    VALUES (?, ?, ?, ?, 'holder-failure-isolation', 1, 1, ?, '2026-12-07T00:00:00.000Z')`)
-    .run(lease.leaseId, ownerId, agentId, deploymentId, clock.now());
   database.close();
   const repository = await SqliteProductStateRepository.open({
     stateRoot,
@@ -85,6 +77,7 @@ async function service(options: {
     now: () => clock.now(),
   });
   cleanups.push(() => repository.close());
+  await repository.startService({ ownerId, agentId, deploymentId });
   const protector = new EnvelopePayloadProtector({
     keys: new InMemoryDevelopmentSecretSource({
       "isolation-key@v1": new Uint8Array(32).fill(23),
@@ -108,7 +101,6 @@ async function service(options: {
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock,
-    authority: () => authority,
   });
   const adapters = createReferenceAdapterSet({ clock });
   const model = await createFauxModelFixture("好的。");
@@ -119,7 +111,7 @@ async function service(options: {
     sharedResourcesHealthy:
       options.sharedResourcesHealthy ??
       (async () => {
-        await repository.deploymentAuthorityPort().assertCurrent(authority);
+        await repository.deploymentAuthorityPort().read(deploymentId);
       }),
     maximumFailures: options.maximumFailures ?? 2,
     windowMs: RUN_MS,
@@ -128,6 +120,7 @@ async function service(options: {
   });
   cleanups.push(async () => isolation.stop());
   const composed = createProductionRunComposition({
+    runningService: new RunningService({ deploymentId, authorityEpoch: 1, fencingToken: 1 }),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -137,14 +130,6 @@ async function service(options: {
       deadlines: { runMs: RUN_MS, workerRequestMs: 10_000, providerRequestMs: 10_000 },
     },
     repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => lease,
-      assertActive: async () => {
-        await repository.deploymentAuthorityPort().assertCurrent(authority);
-      },
-      isAccepting: () => true,
-    },
     models: model.models,
     modelRegistry: [model.descriptor],
     protector,
@@ -208,8 +193,8 @@ async function service(options: {
     if (!admitted.message.runId) throw new Error("ISOLATION_RUN_MISSING");
     return admitted.message.runId;
   };
-  const runs = repository.runLifecycle(ownerId, agentId, authority);
-  const checkpoints = repository.runCheckpointStore(ownerId, agentId, authority);
+  const runs = repository.runLifecycle(ownerId, agentId);
+  const checkpoints = repository.runCheckpointStore(ownerId, agentId);
   const status = async (runId: RunId) => (await runs.readRun(runId))?.run.status;
   const diagnostic = async (runId: RunId) =>
     (await checkpoints.read(runId))?.checkpoint.diagnosticCode;

@@ -2009,14 +2009,14 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 - 11:53:15 停服，11:53:16 用新配置启动，11:54:18 服务报“就绪”，但网页端口没有打开，外面打不开。
 - 脚本等了 3 分钟没等到网页，11:56:38 自动回滚：停服，换回旧配置和改动前的数据库备份，再启动。
-- 回滚后的启动在 11:57:12 报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH` 退出，systemd（Linux 的服务管理程序）自动重启三次都是同样的错。我手动停住它，查清原因后修好，12:02:08 服务恢复，登录方式仍是原来的自带登录。
+- 回滚后的启动在 11:57:12 报 [PRODUCTION_AUTHORITY_MIRROR_MISMATCH](https://github.com/sixianli/himawari-agent/blob/889313d05c1e5d4960b88ef5611d547a92c09818/apps/agent-service/src/production-authority-lifecycle.ts#L22) 退出，systemd（Linux 的服务管理程序）自动重启三次都是同样的错。我手动停住它，查清原因后修好，12:02:08 服务恢复，登录方式仍是原来的自带登录。
 
 从停服到恢复共 8 分 53 秒，这段时间 Himawari 完全不能用。
 
 **根因**
 
 1. **网页没接上：配置少改了一项。** `apps/agent-service/src/service-main.ts` 只在两种情况下打开网页端口：`publicMode`（“对公网开放”开关）为真，或者身份方式是 `built-in`（自带登录）。生产配置的 `publicMode` 一直是 `false`，以前靠 `built-in` 满足条件；身份一改成 `cloudflare-access`，两个条件都不满足，服务就不开网页端口。它不报错，照样报“就绪”，只是就绪日志里少了 `listenPort` 一项（改前那次启动的日志里有 `"listenPort":8400`）。证据是代码和两次就绪日志的对比；没有在测试机上复现。
-2. **回滚卡住：只换回了一半状态。** 服务每次启动都会领一个新的授权编号（fencing token，一个只增不减的数字，用来保证同一时间只有一个服务进程在写数据），并写到两个地方：数据库的 `deployments` 表，和一个镜像文件 `/var/lib/himawari/state/authority.json`。用新配置启动的那次把编号从 38 领到 39，两处都写成了 39。回滚时脚本把整个数据库换回改动前的备份（38），镜像文件却还是 39。启动检查（`apps/agent-service/src/production-authority-lifecycle.ts` 的 `assertMirror`）发现镜像里的编号比数据库大，就判为状态不一致、拒绝启动。这个检查本身是对的：它防的正是“数据库被换回旧版本而没人知道”。我当场读出了两处的值（文件 39/39，数据库 38/38），对上了这个判断。
+2. **回滚卡住：只换回了一半状态。** 服务每次启动都会领一个新的授权编号（fencing token，一个只增不减的数字，用来保证同一时间只有一个服务进程在写数据），并写到两个地方：数据库的 `deployments` 表，和一个镜像文件 `/var/lib/himawari/state/authority.json`。用新配置启动的那次把编号从 38 领到 39，两处都写成了 39。回滚时脚本把整个数据库换回改动前的备份（38），镜像文件却还是 39。启动检查（[production-authority-lifecycle.ts](https://github.com/sixianli/himawari-agent/blob/d32670d553fbbbc8e277a9ff1f5b0837c8a691cb/apps/agent-service/src/production-authority-lifecycle.ts) 里核对两处编号的那一步）发现镜像里的编号比数据库大，就判为状态不一致、拒绝启动。这个检查本身是对的：它防的正是“数据库被换回旧版本而没人知道”。我当场读出了两处的值（文件 39/39，数据库 38/38），对上了这个判断。
 3. **为什么会写出这样的脚本：** 这次没有走上线工具，而是手写了一段“停服、备份、改配置、改绑定、启动、等待、失败就整体换回”的脚本。它没有先在 Hermes 测试机上用同样的配置试一遍，也没有在停服前用程序自己的启动规则检查新配置；回滚的写法是“整份换回数据库”，而不是“只撤回刚才改的那一行”。
 
 **我们的方案**
@@ -2032,7 +2032,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 | --- | --- | --- |
 | 当场把 `publicMode` 也改成 `true`，再切一次 | 可能几分钟就能让 Andy 只用邮箱验证码 | 已经停过一次服，`publicMode` 还会打开别的启动检查，没在测试机试过；再失败又是一次停服 |
 | 回滚时把旧的镜像文件也一起换回 | 状态一致，回滚能直接成功 | 当时没有备份镜像文件；事后看，正确做法是只把绑定那一行改回原值，根本不动数据库的其他内容 |
-| 放宽 `assertMirror`，允许镜像编号大于数据库 | 回滚不会被拦 | 这条检查正是用来发现“数据库被换回旧版本”的，放宽它等于把这类事故藏起来 |
+| 放宽启动检查，允许镜像编号大于数据库 | 回滚不会被拦 | 这条检查正是用来发现“数据库被换回旧版本”的，放宽它等于把这类事故藏起来 |
 | 先不改登录，只告诉 Andy 正确的用户名 | 不用停服 | 事后看这是当时最稳的做法；我为了少让他登一次就直接上了生产 |
 
 放弃了什么：Andy 暂时还要登两次（先 Access 邮箱验证码，再 Himawari 密码和验证器），直到切换在测试机上试通。
@@ -2049,7 +2049,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 **结果数据**
 
 - 停服 8 分 53 秒（11:53:15 停服，12:02:08 就绪，来自生产机 `journalctl -u himawari-prod.service`）。
-- 新配置下就绪日志没有 `listenPort`；回滚后启动四次都报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`（11:57:12、11:57:55、11:58:35、11:59:20）。
+- 新配置下就绪日志没有 `listenPort`；回滚后启动四次都报 [PRODUCTION_AUTHORITY_MIRROR_MISMATCH](https://github.com/sixianli/himawari-agent/blob/889313d05c1e5d4960b88ef5611d547a92c09818/apps/agent-service/src/production-authority-lifecycle.ts#L22)（11:57:12、11:57:55、11:58:35、11:59:20）。
 - 修复前镜像文件编号 39、数据库 38；修复后两处一致，服务领到 39 并就绪。
 - 数据：11:53:16 到 11:56:38 之间的数据库写入随回滚丢弃。这段时间网页端口没开，Andy 没有写入；后台任务有没有写入没有核对（未测量）。
 - 备份留在生产机：改动前的配置在 `/root/config-backups/`，数据库在 `/root/db-backups/before-cfaccess-20261027T025315Z/`，修复前的镜像文件在 `/root/db-backups/`。

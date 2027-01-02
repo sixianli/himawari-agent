@@ -213,7 +213,7 @@ describe("SQLite model budget reservation release", () => {
     },
   );
 
-  it("rejects a different authority scope before changing the reservation", async () => {
+  it("rejects another owner before changing the reservation", async () => {
     const resource = await fixture();
     try {
       expect(() =>
@@ -221,7 +221,7 @@ describe("SQLite model budget reservation release", () => {
           "modelBudget.releaseReserved",
           request({ ownerId: "owner-other-model-budget-release", agentId: AGENT_ID }),
         ),
-      ).toThrow(expect.objectContaining({ code: "PORT_NOT_AUTHORITATIVE" }));
+      ).toThrow(expect.objectContaining({ code: "PORT_NOT_FOUND" }));
       expect(
         resource.database
           .prepare(

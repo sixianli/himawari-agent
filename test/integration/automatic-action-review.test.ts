@@ -25,7 +25,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -63,13 +62,7 @@ async function fixture() {
     finalRisk: "LOW",
   };
   db.prepare("UPDATE runs SET status='accepted' WHERE id=?").run(RUN_ID);
-  const dispatcher = repository.runDispatch(
-    OWNER_ID,
-    AGENT_ID,
-    SERVICE_AUTHORITY.product,
-    SERVICE_AUTHORITY.lease,
-    "automatic-review-test",
-  );
+  const dispatcher = repository.runDispatch(OWNER_ID, AGENT_ID, "automatic-review-test");
   const lease = claimFromRunExecutionLease(
     await dispatcher.claim({
       runId: RUN_ID,
@@ -493,14 +486,7 @@ it.each(["approve", "deny", "cancelled", "cancelled-with-usage"] as const)(
       runId: RUN_ID,
       executionLease: f.lease,
       dispatch: f.dispatcher,
-      invocations: f
-        .repository()
-        .modelInvocationIdentityPort(
-          OWNER_ID,
-          AGENT_ID,
-          SERVICE_AUTHORITY.product,
-          SERVICE_AUTHORITY.lease,
-        ),
+      invocations: f.repository().modelInvocationIdentityPort(OWNER_ID, AGENT_ID),
       clock: { now: () => new Date().toISOString() },
       registry: [{ ...descriptor, pricing, estimatedCostMicros: 100 }],
     });
@@ -596,7 +582,7 @@ it.each(["approve", "deny", "cancelled", "cancelled-with-usage"] as const)(
     await f.reopen();
     const snapshot = await f
       .repository()
-      .modelBudgetPort(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY.product, SERVICE_AUTHORITY.lease)
+      .modelBudgetPort(OWNER_ID, AGENT_ID)
       .read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
     if (mode === "approve" || mode === "deny" || mode === "cancelled-with-usage") {
       expect(snapshot?.account.spentCostMicros).toBe(17);

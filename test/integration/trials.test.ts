@@ -5,11 +5,9 @@ import path from "node:path";
 import { fixedTimeZone, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -42,14 +40,9 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-trials");
 const AGENT_ID = createAgentId("agent-trials");
 const DEPLOYMENT_ID = createDeploymentId("deployment-trials");
-const LEASE_ID = createAuthorityLeaseId("lease-trials");
+const LEASE_ID = "lease-trials";
 const START = "2026-12-22T00:00:00.000Z";
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
-const authority: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
 const bytes = (value: string) => new TextEncoder().encode(value);
 const SKILL_TEXT = `---
 name: expense-report
@@ -145,7 +138,6 @@ describe("[ADR-0369] 试跑", () => {
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
     });
     const mainThread = new ProductionMainThread({
       ...scope,
@@ -160,7 +152,6 @@ describe("[ADR-0369] 试跑", () => {
       configuration: scope,
       state: repository,
       source: runSources,
-      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }),
       clock,
     });
     const store = repository.subthreads();
@@ -214,7 +205,7 @@ describe("[ADR-0369] 试跑", () => {
         mainThread,
         threads,
         commands,
-        runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
+        runs: repository.runLifecycle(OWNER_ID, AGENT_ID),
         ledger: repository.decisionLedger(),
         externalContent,
         registry: new InboxRunRegistry(),
@@ -225,7 +216,7 @@ describe("[ADR-0369] 试跑", () => {
         subthreads,
         searchTexts: new Map(),
         wakeRuns: () => undefined,
-        checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
+        checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID),
       }),
     });
     const draftFiles = new Map<string, Uint8Array | null>();

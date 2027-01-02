@@ -6,24 +6,14 @@ import type {
   RunExecutionLease,
   RunExecutionLeaseReceipt,
 } from "@himawari-agent/application";
-import {
-  claimFromRunExecutionLease,
-  createApplicationServiceIdentityFactory,
-} from "@himawari-agent/application";
+import { claimFromRunExecutionLease } from "@himawari-agent/application";
 import { createV02Fixture, RUN_IDENTITIES } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 import type { RunRoom } from "../src/production-background-room.js";
 import { ProductionRunDispatcher } from "../src/production-run-dispatcher.js";
+import { RunningService } from "../src/running-service.js";
 import { fixedRunRoom } from "./fixed-run-room.js";
 
-const IDENTITY = createApplicationServiceIdentityFactory();
-const DEPLOYMENT_ID = createV02Fixture().scope.authority.deploymentId;
-const AUTHORITY_LEASE_ID = IDENTITY.createAuthorityLease({
-  ownerId: RUN_IDENTITIES.ownerId,
-  agentId: RUN_IDENTITIES.agentId,
-  leaseId: "authority-dispatch-concurrency",
-  holderId: "holder-dispatch-concurrency",
-}).id;
 const NOW = "2026-09-05T00:00:00.000Z";
 
 function candidateFor(name: string, runRevision = 1): RunDispatchCandidate {
@@ -84,10 +74,6 @@ class QueueDispatch implements RunDispatchPort {
       ownerId: RUN_IDENTITIES.ownerId,
       agentId: RUN_IDENTITIES.agentId,
       runId: input.runId,
-      authorityLeaseId: AUTHORITY_LEASE_ID,
-      deploymentId: DEPLOYMENT_ID,
-      authorityEpoch: 3,
-      fencingToken: 9,
       consumerId: "consumer-dispatch-concurrency",
       executionLeaseId: input.executionLeaseId,
       revision: 1,
@@ -164,7 +150,7 @@ function build(
   onCapacityFreed?: () => void,
 ) {
   return new ProductionRunDispatcher({
-    authority: { assertActive: async () => undefined, isAccepting: () => true },
+    runningService: new RunningService(createV02Fixture().scope.authority),
     dispatch,
     coordinator: {
       execute,
@@ -177,7 +163,6 @@ function build(
       ownerId: candidate.ownerId,
       agentId: candidate.agentId,
       runId: candidate.runId,
-      authority: { leaseId: lease.authorityLeaseId, fencingToken: lease.fencingToken },
       executionLease: claimFromRunExecutionLease(lease),
       context: {} as ExecuteCoordinatedRunInput["context"],
       runtime: {} as ExecuteCoordinatedRunInput["runtime"],

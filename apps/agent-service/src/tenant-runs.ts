@@ -219,7 +219,7 @@ export async function startRuns(tenant: TenantContext, needs: RunsNeeds) {
     configuration,
     repository,
     ownerTimeZone,
-    authorityLifecycle,
+    runningService,
     parts,
     protector,
     clock,
@@ -258,7 +258,7 @@ export async function startRuns(tenant: TenantContext, needs: RunsNeeds) {
     ...memoryOptions,
     configuration,
     repository,
-    authority: authorityLifecycle,
+    runningService,
     models: modelComposition.composition.piModels,
     get modelRegistry() {
       return [

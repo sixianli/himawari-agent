@@ -7,15 +7,12 @@ import type {
   AppConnectionStorePort,
   ApplePushStorePort,
   AuditLedgerPort,
-  AuthorityFence,
-  AuthorityLeasePort,
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
   CacheKeepaliveStorePort,
   ChatAppStorePort,
   ChatDeletionStorePort,
-  ClockPort,
   CommandResultLookup,
   CommandResultRecord,
   CommitStateAndEventsInput,
@@ -79,7 +76,6 @@ import type {
   RunExecutionSourcePort,
   RunLifecyclePort,
   RunLogRetentionPort,
-  RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
   RunReconciliationPort,
   SchedulerPort,
@@ -110,17 +106,14 @@ import type { DeveloperMetricsPort } from "@himawari-agent/application/developer
 import type { RunObservationStorePort } from "@himawari-agent/application/run-observations";
 import type { StepResultStorePort } from "@himawari-agent/application/step-results";
 import type {
-  AgentAuthorityLease,
   AgentId,
-  AuthorityLeaseId,
   DeploymentAuthorityState,
   DeploymentId,
   OwnerId,
-  ProductAuthorityFence,
+  ServiceStart,
 } from "@himawari-agent/domain";
 import {
   SqliteDurableAdapters,
-  type SqliteRecoveryAuthorityScope,
   type SqliteReliableEventConsumerDeduplicator,
   type SqliteReliableEventOutbox,
   type SqliteStartupRecovery,
@@ -145,6 +138,7 @@ import {
   type SqliteTimedOperation,
   type SqliteWorkerConfiguration,
 } from "./sqlite-execution-context.js";
+import type { ServiceStartInput } from "./sqlite-service-start.ts";
 import {
   acquireStateRootLock,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -514,28 +508,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.writeRequest("commit", { input });
   }
 
-  authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
-    return Object.freeze({
-      claim: (lease: AgentAuthorityLease, durationMs: number) =>
-        this.writeRequest("authority.claim", {
-          lease,
-          durationMs,
-          now: clock.now(),
-        }),
-      current: (agentId: AgentId) =>
-        this.readRequest("authority.current", {
-          agentId,
-          now: clock.now(),
-        }),
-      renew: (leaseId: AuthorityLeaseId, durationMs: number) =>
-        this.writeRequest("authority.renew", {
-          leaseId,
-          durationMs,
-          now: clock.now(),
-        }),
-      release: (leaseId: AuthorityLeaseId) =>
-        this.writeRequest("authority.release", { leaseId, now: clock.now() }),
-    });
+  startService(input: ServiceStartInput): Promise<ServiceStart> {
+    return this.writeRequest("service.start", { input, now: this.now() });
   }
 
   deploymentAuthorityPort(): DeploymentAuthorityStatePort {
@@ -549,8 +523,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
           deployment,
           expectedRevision,
         }),
-      assertCurrent: (fence: ProductAuthorityFence) =>
-        this.readRequest("deployment.assertCurrent", { fence }),
     });
   }
 
@@ -558,50 +530,24 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.reliableEventPort(ownerId, agentId);
   }
 
-  runCheckpointStore(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-  ): RunCheckpointStore {
-    return this.durable.runCheckpointStore(ownerId, agentId, authority, this.now);
+  runCheckpointStore(ownerId: OwnerId, agentId: AgentId): RunCheckpointStore {
+    return this.durable.runCheckpointStore(ownerId, agentId, this.now);
   }
 
-  runReconciliation(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: AuthorityFence,
-    consumerId: string,
-  ): RunReconciliationPort {
-    return this.durable.runReconciliation(ownerId, agentId, authority, authorityLease, consumerId);
+  runReconciliation(ownerId: OwnerId, agentId: AgentId, consumerId: string): RunReconciliationPort {
+    return this.durable.runReconciliation(ownerId, agentId, consumerId);
   }
 
-  runDispatch(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: { readonly leaseId: AuthorityLeaseId; readonly fencingToken: number },
-    consumerId: string,
-  ): RunDispatchPort {
-    return this.durable.runDispatch(ownerId, agentId, authority, authorityLease, consumerId);
+  runDispatch(ownerId: OwnerId, agentId: AgentId, consumerId: string): RunDispatchPort {
+    return this.durable.runDispatch(ownerId, agentId, consumerId);
   }
 
-  modelBudgetPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: { readonly leaseId: AuthorityLeaseId; readonly fencingToken: number },
-  ): ModelBudgetPort {
-    return this.durable.modelBudgetPort(ownerId, agentId, authority, authorityLease);
+  modelBudgetPort(ownerId: OwnerId, agentId: AgentId): ModelBudgetPort {
+    return this.durable.modelBudgetPort(ownerId, agentId);
   }
 
-  modelInvocationIdentityPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-    authorityLease: { readonly leaseId: AuthorityLeaseId; readonly fencingToken: number },
-  ): ModelInvocationIdentityPort {
-    return this.durable.modelInvocationIdentityPort(ownerId, agentId, authority, authorityLease);
+  modelInvocationIdentityPort(ownerId: OwnerId, agentId: AgentId): ModelInvocationIdentityPort {
+    return this.durable.modelInvocationIdentityPort(ownerId, agentId);
   }
 
   reliableEventOutbox(): SqliteReliableEventOutbox {
@@ -624,12 +570,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.payloadBatch(ownerId, agentId);
   }
 
-  runPayloadArtifactPort(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: RunPayloadArtifactAuthority,
-  ): RunPayloadArtifactPort {
-    return this.durable.runPayloadArtifactPort(ownerId, agentId, authority, this.now);
+  runPayloadArtifactPort(ownerId: OwnerId, agentId: AgentId): RunPayloadArtifactPort {
+    return this.durable.runPayloadArtifactPort(ownerId, agentId, this.now);
   }
 
   auditLedger(): AuditLedgerPort {
@@ -943,12 +885,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     });
   }
 
-  runLifecycle(
-    ownerId: OwnerId,
-    agentId: AgentId,
-    authority: ProductAuthorityFence,
-  ): RunLifecyclePort {
-    return this.durable.runLifecycle(ownerId, agentId, authority, this.now);
+  runLifecycle(ownerId: OwnerId, agentId: AgentId): RunLifecyclePort {
+    return this.durable.runLifecycle(ownerId, agentId, this.now);
   }
 
   recoverySnapshot(): Promise<SqliteStartupRecovery> {
@@ -956,9 +894,9 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.recoverySnapshot();
   }
 
-  startupRecovery(scope: SqliteRecoveryAuthorityScope): Promise<SqliteStartupRecovery> {
+  startupRecovery(): Promise<SqliteStartupRecovery> {
     this.assertOpen();
-    return this.durable.startupRecovery(scope, this.now());
+    return this.durable.startupRecovery(this.now());
   }
 
   checkpoint(): Promise<SqliteCheckpointResult> {

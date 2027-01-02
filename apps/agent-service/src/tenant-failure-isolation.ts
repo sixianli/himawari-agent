@@ -1,8 +1,9 @@
 import type { ProductConfiguration } from "@himawari-agent/application";
+import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { writeServiceDiagnostic } from "@himawari-agent/platform-node";
-import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import type { ProductionServiceLifecycle } from "./production-service-lifecycle.js";
+import type { RunningService } from "./running-service.js";
 import type { TenantParts } from "./tenant-runtime-parts.js";
 import { AGENT_SERVICE_ERROR_CODES, productionClock } from "./tenant-runtime-support.js";
 
@@ -19,7 +20,8 @@ export function isolatedFailureBudget(
 export interface FailureIsolationNeeds {
   readonly configuration: ProductConfiguration;
   readonly parts: TenantParts;
-  readonly authorityLifecycle: ProductionAuthorityLifecycle;
+  readonly runningService: RunningService;
+  readonly repository: Pick<SqliteProductStateRepository, "deploymentAuthorityPort">;
   readonly errorOutput: NodeJS.WritableStream;
   readonly lifecycle: ProductionServiceLifecycle;
 }
@@ -27,16 +29,18 @@ export interface FailureIsolationNeeds {
 export function startFailureIsolation({
   configuration,
   parts,
-  authorityLifecycle,
+  runningService,
+  repository,
   errorOutput,
   lifecycle,
 }: FailureIsolationNeeds) {
   const failureBudget = isolatedFailureBudget(configuration);
   const failureIsolation = new FailureIsolation({
     sharedResourcesHealthy: async () => {
-      if (parts.authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-      await authorityLifecycle.assertActive();
-      if (parts.authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
+      if (parts.failed) throw new Error(AGENT_SERVICE_ERROR_CODES.RUNTIME_FAILED);
+      await runningService.assertActive();
+      await repository.deploymentAuthorityPort().read(configuration.deploymentId);
+      if (parts.failed) throw new Error(AGENT_SERVICE_ERROR_CODES.RUNTIME_FAILED);
     },
     ...failureBudget,
     mostRunsAtOnce: () => parts.runs?.room.mostAtOnce() ?? 0,

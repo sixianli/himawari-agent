@@ -88,15 +88,7 @@ export class SqliteAutomaticActionReview {
     )
       this.fail("PORT_NOT_AUTHORITATIVE", "Automatic review delegation revoked or changed");
     const original = start.executionLease;
-    for (const key of [
-      "executionLeaseId",
-      "authorityLeaseId",
-      "authorityFencingToken",
-      "deploymentId",
-      "authorityEpoch",
-      "fencingToken",
-      "consumerId",
-    ] as const)
+    for (const key of ["executionLeaseId", "consumerId"] as const)
       if (lease[key] !== original[key])
         this.fail("PORT_NOT_AUTHORITATIVE", "Automatic review execution authority changed");
     new SqliteRunDispatchOperations(
@@ -104,15 +96,6 @@ export class SqliteAutomaticActionReview {
       {
         ownerId: intent.ownerId,
         agentId: intent.agentId,
-        authority: {
-          deploymentId: lease.deploymentId,
-          authorityEpoch: lease.authorityEpoch,
-          fencingToken: lease.fencingToken,
-        },
-        authorityLease: {
-          leaseId: lease.authorityLeaseId,
-          fencingToken: lease.authorityFencingToken,
-        },
         consumerId: lease.consumerId,
       },
       this.fail,

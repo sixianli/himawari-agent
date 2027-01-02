@@ -45,11 +45,6 @@ function sameExecutionLeaseClaim(
   return (
     left.executionLeaseId === right.executionLeaseId &&
     left.expectedLeaseRevision === right.expectedLeaseRevision &&
-    left.authorityLeaseId === right.authorityLeaseId &&
-    left.authorityFencingToken === right.authorityFencingToken &&
-    left.deploymentId === right.deploymentId &&
-    left.authorityEpoch === right.authorityEpoch &&
-    left.fencingToken === right.fencingToken &&
     left.consumerId === right.consumerId
   );
 }

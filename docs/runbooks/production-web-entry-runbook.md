@@ -61,7 +61,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
   - 域名 `siyi.win` 的整域设置（2026-10-28 读回）：最低 TLS 版本（TLS 是 HTTPS 用的加密协议）`1.2`，TLS 1.3 开，SSL 模式 `full`，自动 HTTPS 改写开，“始终用 HTTPS”（Always Use HTTPS，http 请求自动跳到 https）开。
 - **改 Cloudflare 账号设置要用户在对话里明确同意**（改策略、改隧道、删 Access 应用），Claude 的自动权限检查也会拦。
 - **服务按 Host 头核对来源**：只认 `publicOrigin` 的主机名。这条检查在收到请求时就做，不分 GET、POST 还是 WebSocket 升级：主机名不是 `publicOrigin` 的请求一律 403（`HTTP_GATEWAY_ORIGIN_REJECTED`），不进任何业务处理；例外只有 `/health/*`。所以 Mac 上的 ssh 隧道 `127.0.0.1:8400` 在浏览器里不能用，生产机上 `curl http://127.0.0.1:8400/`（经门口）也会得到 403；本机检查要带 `-H "Host: himawari.siyi.win"`。回滚脚本 `scripts/delivery-mode/rollback-remote.py` 查 `/health/ready` 时也按这个 Host 发请求（网页删除后首页是 404，所以回滚和首装都改看 `/health/ready`）。
-- **授权编号要两处一致**：服务每次启动都把授权编号（fencing token，只增不减）写进数据库 `deployments` 表和 `/var/lib/himawari/state/authority.json`。只换回数据库而不换镜像文件，启动会报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`。回退时要么只撤回改过的那一行，要么把同一时刻的数据库和 `authority.json` 一起换回。
+- **启动编号只用来查“哪次启动写的”**：服务每次启动都把编号加一，写进数据库 `deployments` 表，再抄一份到 `/var/lib/himawari/state/authority.json`。只换回数据库也能启动；数据库里的编号比那份旧时，日志里会有一行 `startup.older_database`，说明数据库被换回过旧的（[ADR 0448](../adr/0448-one-machine-one-lock-decides-who-writes.md)）。
 
 [返回导航](#阅读导航)
 
@@ -140,7 +140,6 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ## Stop Conditions
 
 - 同步脚本以 `CONFLICTING_APPLICATION` 或 `RETIRE_UNCOVERED_PATH` 停下：不手改控制台，按清单的 `retireApplications` 处理。
-- 启动报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`：停服，不要放宽检查，把同一时刻的数据库和 `authority.json` 一起换回。
 - 要改 Cloudflare 账号设置而用户没在对话里同意：停下问。
 - “Cloudflare mail” 的 `check` 报账号有付费订阅或价钱不是 0：不打开收信，先告诉用户。
 

@@ -1,5 +1,4 @@
 import type {
-  AuthorityLeasePort,
   CommandResultLookup,
   CommandResultRecord,
   CommitStateAndEventsInput,
@@ -10,7 +9,7 @@ import type {
   ReliableEventRecord,
   StateRecord,
 } from "@himawari-agent/application";
-import { PORT_ERROR_CODES, ApplicationPortError } from "@himawari-agent/application";
+import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy, valuesEqual } from "./helpers.js";
 
@@ -22,11 +21,9 @@ export class InMemoryProductStateRepository implements ProductStateRepositoryPor
   private readonly states = new Map<string, StateRecord>();
   private readonly events = new Map<string, ReliableEventRecord>();
   private readonly commandCommits = new Map<string, CommitStateAndEventsResult>();
-  private readonly authority: AuthorityLeasePort;
   private readonly failures: FailureScheduler;
 
-  constructor(authority: AuthorityLeasePort, failures: FailureScheduler = NO_FAILURES) {
-    this.authority = authority;
+  constructor(failures: FailureScheduler = NO_FAILURES) {
     this.failures = failures;
   }
 
@@ -106,7 +103,6 @@ export class InMemoryProductStateRepository implements ProductStateRepositoryPor
     const existingCommit = this.replayExistingCommit(key, input);
     if (existingCommit) return existingCommit;
 
-    await this.assertAuthority(input);
     const concurrentCommit = this.replayExistingCommit(key, input);
     if (concurrentCommit) return concurrentCommit;
     const current = this.states.get(input.state.key);
@@ -179,26 +175,6 @@ export class InMemoryProductStateRepository implements ProductStateRepositoryPor
       `Idempotency key ${input.command.idempotencyKey} was already used by another command`,
       { idempotencyKey: input.command.idempotencyKey },
     );
-  }
-
-  private async assertAuthority(input: CommitStateAndEventsInput): Promise<void> {
-    const current = await this.authority.current(input.command.agentId);
-    if (
-      !current ||
-      current.lease.ownerId !== input.command.ownerId ||
-      current.lease.id !== input.command.authority.leaseId ||
-      current.fencingToken !== input.command.authority.fencingToken
-    ) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-        `Command does not hold the current authority fence for Agent ${input.command.agentId}`,
-        {
-          agentId: input.command.agentId,
-          leaseId: input.command.authority.leaseId,
-          fencingToken: String(input.command.authority.fencingToken),
-        },
-      );
-    }
   }
 
   private assertEventsCanAppend(input: CommitStateAndEventsInput): void {

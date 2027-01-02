@@ -27,14 +27,11 @@ export function createProductionRunExpiry(options: {
     threadId: NonNullable<RuntimeRequest["threadId"]>,
   ) => Promise<PayloadRef | null>;
 }) {
-  const [ownerId, agentId, authority] = options.scope;
+  const [ownerId, agentId] = options.scope;
   const identities = createApplicationServiceIdentityFactory();
-  const artifacts = options.repository.runPayloadArtifactPort(ownerId, agentId, {
-    product: authority,
-    lease: options.scope[3],
-  });
+  const artifacts = options.repository.runPayloadArtifactPort(ownerId, agentId);
   const payloads = options.repository.payloadStore(ownerId, agentId);
-  const checkpoints = options.repository.runCheckpointStore(ownerId, agentId, authority);
+  const checkpoints = options.repository.runCheckpointStore(ownerId, agentId);
   const recovery = options.repository.runReconciliation(...options.scope);
   return async (candidate: RunReconciliationCandidate): Promise<boolean> => {
     if (candidate.ownerId !== ownerId || candidate.agentId !== agentId)

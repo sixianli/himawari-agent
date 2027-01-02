@@ -7,10 +7,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
-  AuthorityFence,
   PairedDeviceScope,
   ProductConfiguration,
-  ThreadCreateInput,
+  ServiceStart,
 } from "@himawari-agent/application";
 import {
   actionIntentFingerprint,
@@ -69,7 +68,6 @@ const FULL_COMPOSITION_TIMEOUT_MS = 20_000;
 const OWNER_ID = "owner-production-http";
 const AGENT_ID = "agent-production-http";
 const DEPLOYMENT_ID = "deployment-production-http";
-type ProductAuthorityFence = ThreadCreateInput["authority"];
 const AUTHORITY = {
   deploymentId: DEPLOYMENT_ID,
   authorityEpoch: 2,
@@ -198,7 +196,7 @@ function secretSources(): ProductionHttpCompositionSecretSources {
   return { provider, keys };
 }
 
-function authority(configurationValue: ProductConfiguration): ProductAuthorityFence {
+function authority(configurationValue: ProductConfiguration): ServiceStart {
   return {
     deploymentId: configurationValue.deploymentId,
     authorityEpoch: AUTHORITY.authorityEpoch,
@@ -641,10 +639,6 @@ describe("production HTTP composition", () => {
       authority: () => authority(config),
       secretSources: secretSources(),
       now: () => new Date(NOW),
-      executionAuthority: () => ({
-        leaseId: "lease-mcp-connections" as AuthorityFence["leaseId"],
-        fencingToken: AUTHORITY.fencingToken,
-      }),
       mcpRead: { read: mcpRead, authorization, onAuthorizationFailure: () => undefined },
     });
     const host = { host: "agent.example.test" };
@@ -1035,10 +1029,6 @@ describe("production HTTP composition", () => {
         authority: () => authority(config),
         secretSources: secretSources(),
         now: () => new Date(NOW),
-        executionAuthority: () => ({
-          leaseId: "lease-settings" as AuthorityFence["leaseId"],
-          fencingToken: AUTHORITY.fencingToken,
-        }),
       });
       return { repository, composition };
     };
@@ -1312,10 +1302,6 @@ describe("production HTTP composition", () => {
         authority: () => authority(config),
         secretSources: secretSources(),
         now: () => new Date(NOW),
-        executionAuthority: () => ({
-          leaseId: "lease-developer" as AuthorityFence["leaseId"],
-          fencingToken: AUTHORITY.fencingToken,
-        }),
       });
       return { repository, composition };
     };
@@ -1640,7 +1626,7 @@ describe("production HTTP startup rejection contracts", () => {
   async function rejectedConfiguration(
     change: (value: ProductConfiguration) => ProductConfiguration,
     expected: string,
-    fenceChange?: (value: ProductAuthorityFence) => ProductAuthorityFence,
+    fenceChange?: (value: ServiceStart) => ServiceStart,
   ) {
     const paths = await fixture();
     const original = configuration(paths);
@@ -2085,10 +2071,6 @@ describe("[P1-1] device management through gateway v2", () => {
       authority: () => authority(config),
       secretSources: secretSources(),
       now: () => new Date(NOW),
-      executionAuthority: () => ({
-        leaseId: "lease-devices" as AuthorityFence["leaseId"],
-        fencingToken: AUTHORITY.fencingToken,
-      }),
     });
     try {
       const app = composition.app;
@@ -2277,10 +2259,6 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
       authority: () => authority(config),
       secretSources: secretSources(),
       now: () => new Date(NOW),
-      executionAuthority: () => ({
-        leaseId: "lease-built-in" as AuthorityFence["leaseId"],
-        fencingToken: AUTHORITY.fencingToken,
-      }),
     });
     return {
       composition,
@@ -2365,10 +2343,6 @@ describe("[I-73] memory import duplicates wiring", () => {
       authority: () => authority(config),
       secretSources: secretSources(),
       now: () => new Date(NOW),
-      executionAuthority: () => ({
-        leaseId: "lease-import" as AuthorityFence["leaseId"],
-        fencingToken: AUTHORITY.fencingToken,
-      }),
       memory: {
         service: {} as never,
         importDuplicates: {

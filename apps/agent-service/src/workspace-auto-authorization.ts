@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  type AuthorityFence,
   type ClockPort,
   type GovernedActionIntent,
   type HostDirectoryGrant,
@@ -119,7 +118,7 @@ export class WorkspaceAutoAuthorization {
     return repository.readScopedState(configuration.ownerId, configuration.agentId, this.key);
   }
 
-  async sync(authority: AuthorityFence): Promise<void> {
+  async sync(): Promise<void> {
     const { configuration, repository, clock } = this.options;
     const binding = this.binding();
     const enabled = this.enabledFromConfiguration();
@@ -143,7 +142,6 @@ export class WorkspaceAutoAuthorization {
         commandType: "workspace.authorization.sync",
         idempotencyKey,
         commandFingerprint: digest({ enabled, bindingDigest }),
-        authority,
       },
       state: {
         key: this.key,

@@ -1,9 +1,7 @@
 import type {
   ApprovalRequest,
-  AuthorityFence,
   DeviceActionService,
   ModelEgress,
-  ProductAuthorityFence,
 } from "@himawari-agent/application";
 import {
   type DeviceActionHub,
@@ -51,10 +49,6 @@ export interface HttpWorkOptionsNeeds {
   readonly deviceActionFiles: ProductionDeviceActionFiles;
   readonly modelComposition: ProductionConfiguredModelComposition;
   readonly availability: ModelAvailability;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
   readonly deviceLateReads: ProductionDeviceLateReads;
   readonly computer: ProductionComputerTools | undefined;
   readonly fileReadServices: ProductionFileReadServices;
@@ -78,7 +72,6 @@ export function httpWorkOptions(
     deviceActionFiles,
     modelComposition,
     availability,
-    invocationAuthority,
     deviceLateReads,
     computer,
     fileReadServices,
@@ -132,7 +125,6 @@ export function httpWorkOptions(
               configuration,
               usable: (ref) => availability.unavailable(ref) === undefined,
               state: repository,
-              authority: () => invocationAuthority().lease,
               clock,
               onFailure: (error) =>
                 writeServiceDiagnostic(errorOutput, {

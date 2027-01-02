@@ -4,7 +4,7 @@ import {
   createOwnerId,
   createRunId,
   createThreadId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import type { CanonicalScope, CanonicalSliceRecord } from "./v02-canonical-contract.js";
 
@@ -60,7 +60,7 @@ export function createV02Fixture(): V02Fixture {
   const agentId = createAgentId("agent-v02-fixture");
   const threadId = createThreadId("thread-v02-fixture");
   const runId = createRunId("run-v02-fixture");
-  const authority: ProductAuthorityFence = {
+  const authority: ServiceStart = {
     deploymentId: createDeploymentId("deployment-v02-fixture"),
     authorityEpoch: 4,
     fencingToken: 9,

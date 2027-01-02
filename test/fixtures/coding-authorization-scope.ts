@@ -22,7 +22,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
   T1,
   T2,
 } from "./sqlite-capability-invocation-fixture.ts";
@@ -117,16 +116,13 @@ export async function codingAuthorizationScope(operation: "read" | "write") {
       executionLease: {
         executionLeaseId: createRunExecutionLeaseId(EXECUTION_LEASE_ID),
         expectedLeaseRevision: 1,
-        authorityLeaseId: SERVICE_AUTHORITY.lease.leaseId,
-        authorityFencingToken: SERVICE_AUTHORITY.lease.fencingToken,
-        ...SERVICE_AUTHORITY.product,
         consumerId: EXECUTION_CONSUMER_ID,
       },
     },
   };
   let payloads = 0;
   const persist = async (operationKey: string, value: unknown) =>
-    repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY).commit({
+    repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID).commit({
       runId: RUN_ID,
       purpose: "trace",
       operationKey: operationKey as RunArtifactKey,

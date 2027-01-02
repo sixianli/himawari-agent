@@ -1,10 +1,8 @@
 import type {
   AgentId,
-  AuthorityFence,
   JudgmentPort,
   OwnerId,
   OwnerScreenBook,
-  ProductAuthorityFence,
   RuntimeToolInvocation,
   VaultService,
 } from "@himawari-agent/application";
@@ -43,11 +41,6 @@ import type { TenantContext } from "./tenant-runtime-parts.js";
 export interface BrowserAndComputerNeeds {
   readonly judge: JudgmentPort | undefined;
   readonly stopRun: CancelRun;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
-  readonly authority: ProductAuthorityFence;
   readonly vault: VaultService;
   readonly perceptionScope: { ownerId: OwnerId; agentId: AgentId };
   readonly macWaits: MacChromeWaits;
@@ -69,8 +62,6 @@ export async function startBrowserAndComputer(
   {
     judge,
     stopRun,
-    invocationAuthority,
-    authority,
     vault,
     perceptionScope,
     macWaits,
@@ -144,19 +135,17 @@ export async function startBrowserAndComputer(
     purchases: purchaseRecords({
       configuration,
       state: repository,
-      authority: () => invocationAuthority().lease,
       clock,
     }),
     runFinished: async (runId) => {
       const stored = await repository
-        .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+        .runLifecycle(configuration.ownerId, configuration.agentId)
         .readRun(runId as RuntimeToolInvocation["runId"]);
       return !stored || ["completed", "failed", "cancelled"].includes(stored.run.status);
     },
     memory: new DurableBrowserMemory({
       configuration,
       state: repository,
-      authority: () => invocationAuthority().lease,
       clock,
     }),
     ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),

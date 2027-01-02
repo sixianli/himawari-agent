@@ -91,6 +91,14 @@
       }
     },
     {
+      "path": "/var/lib/himawari/state/.himawari-moved-away",
+      "reason": "说明这台机器已经搬走、别再启动。带到新机器上，新机器就启动不了。",
+      "madeBy": {
+        "file": "packages/persistence-sqlite/src/state-root-lock.ts",
+        "text": "\".himawari-moved-away\""
+      }
+    },
+    {
       "path": "/var/lib/himawari/state/cache",
       "reason": "缓存，丢了会重新算出来。",
       "madeBy": {

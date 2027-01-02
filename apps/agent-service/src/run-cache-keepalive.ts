@@ -25,19 +25,8 @@ export function createCacheKeepalive(
   running: RunContext,
   { leaseOutsideARun, chat, resolvedProjection, cacheKeepaliveFailure }: CacheKeepaliveNeeds,
 ): ProductionCacheKeepalive {
-  const {
-    ownerId,
-    agentId,
-    repository,
-    payloads,
-    protector,
-    ids,
-    clock,
-    authority,
-    fence,
-    lease,
-    options,
-  } = running;
+  const { ownerId, agentId, repository, payloads, protector, ids, clock, runningService, options } =
+    running;
   return new ProductionCacheKeepalive({
     ownerId,
     agentId,
@@ -46,8 +35,7 @@ export function createCacheKeepalive(
     protector,
     ids,
     now: () => clock.now(),
-    assertActive: () => authority.assertActive(),
-    authority: () => ({ fence, lease }),
+    assertActive: () => runningService.assertActive(),
     executionLease: (threadId) => leaseOutsideARun("cache-keepalive", threadId),
     warm: (input): Promise<CacheWarmOutcome> => chat().warmCache(input),
     idleCompaction: {

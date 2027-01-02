@@ -1,5 +1,4 @@
 export * from "@himawari-agent/application";
-export * from "./production-authority-lifecycle.js";
 export { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 export * from "./production-http-composition.js";
 export * from "./production-memory-composition.js";

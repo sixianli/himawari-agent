@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   type AuditLedgerPort,
-  type AuthorityFence,
   type ClockPort,
   type GovernedActionIntent,
   type IdempotentAgentCommand,
@@ -65,7 +64,6 @@ export interface OwnerIntentGateOptions {
   readonly ownerWords: (source: RunExecutionSource) => Promise<readonly string[]>;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly audit: AuditLedgerPort;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
 }
 
@@ -222,7 +220,6 @@ export class OwnerIntentGate {
           commandType: "authorization.owner_intent.checked",
           idempotencyKey: key as IdempotentAgentCommand["idempotencyKey"],
           commandFingerprint: digest(value),
-          authority: this.#options.authority(),
         },
         state: { key, expectedRevision: null, value },
         events: [],

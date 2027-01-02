@@ -27,11 +27,12 @@ import {
 } from "../../apps/agent-service/src/production-owner-messages.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionSaidWhileWorking } from "../../apps/agent-service/src/production-said-while-working.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import {
   createScriptedModelFixture,
   type ScriptedReply,
 } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { agentId, authority, authorityLease, type Harness, ownerId } from "./device-api-harness.ts";
+import { agentId, authority, type Harness, ownerId } from "./device-api-harness.ts";
 import { runsWithTestModel, SYSTEM_TEXT } from "./production-run-harness.ts";
 import { endingsReview } from "./run-endings.ts";
 import { type VoiceCallServerOptions, voiceCallServer } from "./voice-call-server.ts";
@@ -210,14 +211,13 @@ export async function answeredCall(
     ownerId,
     agentId,
     threads: h.repository.threadRepository(),
-    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    runs: h.repository.runLifecycle(ownerId, agentId),
     calls: liveCalls,
     cancelRun: async (input) => {
       await runs?.coordinator.cancel({
         ...input,
         ownerId,
         agentId,
-        authority: authorityLease as never,
         reasonCode: "OWNER_REQUESTED_STOP",
       });
     },
@@ -250,6 +250,7 @@ export async function answeredCall(
         : { goOn: null, showReply: false },
   };
   runs = runsWithTestModel({
+    runningService: new RunningService(authority),
     ownerId,
     agentId,
     model,
@@ -293,12 +294,6 @@ export async function answeredCall(
     ...(options.recall ?? {}),
     ...(endings ? { endings } : {}),
     repository: h.repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => authorityLease,
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
     protector: h.protector,
     memory: adapters.memory,
     clock: h.clock,

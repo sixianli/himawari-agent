@@ -41,7 +41,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 import { newProtector } from "./data-export-fixture.ts";
@@ -134,7 +134,6 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
     configuration: scope,
     state: repository,
     source,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   await externalContent.markRunSource(RUN_ID);
@@ -149,7 +148,6 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     source,
     registry,
     ledger,
@@ -262,7 +260,7 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
       context: {
         threadId: THREAD_ID,
         modelRef: "model:test",
-        executionLease: SERVICE_AUTHORITY.product,
+        executionLease: SERVICE_START,
         continuationRef: null,
       } as never,
     });
@@ -289,8 +287,7 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
   const gateway = createProductionApprovalGateway({
     configuration: scope,
     repository,
-    authority: () => SERVICE_AUTHORITY.product,
-    executionAuthority: () => SERVICE_AUTHORITY.lease,
+    authority: () => SERVICE_START,
     clock,
     access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
     recentAuthentication: {
@@ -313,7 +310,7 @@ async function setup(answer: StandingRequestConfirmation = "confirmed") {
       dataClassification: "private",
       risk: kind === "command" ? "high" : "low",
       authorizationRef: kind === "command" ? "authorization-soul" : null,
-      authority: SERVICE_AUTHORITY.product,
+      authority: SERVICE_START,
       actor: { actorType: "owner", actorId: OWNER_ID },
       scope,
       ...(kind === "command" ? { idempotencyKey: `soul-key-${requests}` } : {}),

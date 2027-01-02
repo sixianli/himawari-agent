@@ -8,7 +8,6 @@ import type {
   RunLogArtifactRule,
   RunLogPurgeRule,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -16,8 +15,6 @@ const MAXIMUM_RUNS = 200;
 const MAXIMUM_RULES = 500;
 const MAXIMUM_THREAD_EVENTS = 1_000;
 const PURPOSES = new Set(["trace", "runtime_history", "context", "final_answer", "worker_result"]);
-
-type FenceCheck = (ownerId: string, agentId: string, fence: ProductAuthorityFence) => void;
 
 interface ArtifactRow {
   readonly purpose: string;
@@ -96,16 +93,10 @@ function foreignKeyRefusal(error: unknown): boolean {
 export class SqliteRunLogRetentionOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
-  private readonly assertFence: FenceCheck;
 
-  constructor(
-    database: Database.Database,
-    fail: SqliteApplicationFailure,
-    assertFence: FenceCheck,
-  ) {
+  constructor(database: Database.Database, fail: SqliteApplicationFailure) {
     this.database = database;
     this.fail = fail;
-    this.assertFence = assertFence;
   }
 
   readonly operations = {
@@ -130,7 +121,6 @@ export class SqliteRunLogRetentionOperations {
     )
       this.fail("PORT_INVALID_OPERATION", "Run log expiry input is invalid");
     return this.database.transaction(() => {
-      this.assertFence(input.ownerId, input.agentId, input.authority);
       const runIds = this.database
         .prepare(
           `SELECT r.id FROM runs r
@@ -187,7 +177,6 @@ export class SqliteRunLogRetentionOperations {
     )
       this.fail("PORT_INVALID_OPERATION", "Thread event expiry input is invalid");
     return this.database.transaction(() => {
-      this.assertFence(input.ownerId, input.agentId, input.authority);
       const oldest = this.database
         .prepare(
           `SELECT cursor_sequence AS sequence, occurred_at AS occurredAt
@@ -286,7 +275,6 @@ export class SqliteRunLogRetentionOperations {
     )
       this.fail("PORT_INVALID_OPERATION", "Legacy run artifact purge input is invalid");
     return this.database.transaction(() => {
-      this.assertFence(input.ownerId, input.agentId, input.authority);
       const matches = input.rules
         .map(() => "(a.purpose = ? AND substr(a.operation_key, 1, ?) = ?)")
         .join(" OR ");

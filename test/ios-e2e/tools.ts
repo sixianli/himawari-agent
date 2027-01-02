@@ -81,13 +81,7 @@ import {
   freePort,
   liveOnThisMachine,
 } from "../fixtures/browser-tool-harness.ts";
-import {
-  agentId,
-  authority,
-  authorityLease,
-  type Harness,
-  ownerId,
-} from "../fixtures/device-api-harness.ts";
+import { agentId, type Harness, ownerId } from "../fixtures/device-api-harness.ts";
 import { startSignInSite } from "../fixtures/sign-in-site.ts";
 import { SIGN_UP_SITE_HOST, startSignUpSite } from "../fixtures/sign-up-site.ts";
 import {
@@ -440,7 +434,6 @@ export function e2eTools(input: {
     configuration: { ownerId, agentId },
     state: h.repository,
     source: h.repository.runExecutionSource(ownerId, agentId),
-    authority: () => authorityLease as never,
     clock,
   });
   const ownerIntent = new OwnerIntentGate({
@@ -459,7 +452,6 @@ export function e2eTools(input: {
       ),
     state: h.repository,
     audit: h.repository.auditLedger(),
-    authority: () => authorityLease as never,
     clock,
   });
   const scopeOptions = {
@@ -469,7 +461,6 @@ export function e2eTools(input: {
     store: h.repository.authorizationStore(),
     audit: h.repository.auditLedger(),
     state: h.repository,
-    authority: () => authorityLease as never,
     source: h.repository.runExecutionSource(ownerId, agentId),
     registry,
     clock,
@@ -479,7 +470,6 @@ export function e2eTools(input: {
       configuration: { ownerId, agentId },
       state: h.repository,
       store: h.repository.authorizationStore(),
-      authority: () => authorityLease as never,
       clock,
     }),
   };
@@ -577,10 +567,7 @@ export function e2eTools(input: {
         ownerId,
         agentId,
         protector: h.protector,
-        artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId, {
-          product: authority,
-          lease: authorityLease,
-        }),
+        artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId),
         ids,
         clock,
       },

@@ -171,7 +171,7 @@ export class StagedCalls {
       judge: undefined,
       store: parts.repository.voiceCalls(),
       threads: parts.repository.threadRepository(),
-      runs: parts.repository.runLifecycle(ownerId, agentId, authority),
+      runs: parts.repository.runLifecycle(ownerId, agentId),
       commands: parts.commands,
       approvals: parts.repository.authorizationStore(),
       gateway: parts.threadGateway,

@@ -15,7 +15,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
   T2,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
@@ -50,7 +50,7 @@ it.each(["directory", "private"] as const)(
     const ui = {
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
-      ...SERVICE_AUTHORITY.product,
+      ...SERVICE_START,
       actorId: OWNER_ID,
       csrfToken: "test",
       authorizationRef: "owner-authorization",
@@ -61,7 +61,6 @@ it.each(["directory", "private"] as const)(
       repository: resource.repository,
       clock: { now: () => T1 },
       ids: { next: (prefix) => `${prefix}:${++sequence}` },
-      authority: () => SERVICE_AUTHORITY.lease,
     });
     const query = () => service.query(queryMessage(ui, "search.authorization.read", {}));
     const change = (enabled: boolean, revision: number, key: string) =>
@@ -72,7 +71,6 @@ it.each(["directory", "private"] as const)(
           { enabled, expectedRevision: revision, recipients: ["https://mcp.exa.ai"] },
           { authorizationRef: ui.authorizationRef, idempotencyKey: key, risk: "high" },
         ),
-        SERVICE_AUTHORITY.lease,
       );
     const model = configuration.modelDescriptors.find((item) => item.role === "primary");
     if (!model) throw new Error("fixture model required");
@@ -248,7 +246,7 @@ it("covers page reading under the same owner switch, keeps it through limit chan
   const ui = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    ...SERVICE_AUTHORITY.product,
+    ...SERVICE_START,
     actorId: OWNER_ID,
     csrfToken: "test",
     authorizationRef: "owner-authorization",
@@ -324,7 +322,6 @@ it("covers page reading under the same owner switch, keeps it through limit chan
         { enabled: true, expectedRevision: 0, recipients },
         { authorizationRef: ui.authorizationRef, idempotencyKey: key, risk: "high" },
       ),
-      SERVICE_AUTHORITY.lease,
     );
   try {
     const exaOnly = service();
@@ -403,7 +400,7 @@ it("keeps web search on by default and through model changes, and turns it off w
   const ui = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    ...SERVICE_AUTHORITY.product,
+    ...SERVICE_START,
     actorId: OWNER_ID,
     csrfToken: "test",
     authorizationRef: "owner-authorization",
@@ -427,7 +424,6 @@ it("keeps web search on by default and through model changes, and turns it off w
       repository: resource.repository,
       clock: { now: () => T1 },
       ids: { next: (prefix) => `${prefix}:${++sequence}` },
-      authority: () => SERVICE_AUTHORITY.lease,
     });
   const intent = (id: string, model: typeof primary): GovernedActionIntent => ({
     contractVersion: "authorization.v2",
@@ -514,7 +510,6 @@ it("keeps web search on by default and through model changes, and turns it off w
         },
         { authorizationRef: ui.authorizationRef, idempotencyKey: "owner-off", risk: "high" },
       ),
-      SERVICE_AUTHORITY.lease,
     );
     expect(await read(widened)).toMatchObject({
       payload: { enabled: false, providersChanged: false, revision: 2 },

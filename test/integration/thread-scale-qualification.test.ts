@@ -9,7 +9,6 @@ import {
   createOwnerId,
   createSessionId,
   createThreadId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
@@ -22,11 +21,6 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../.
 const OWNER_ID = createOwnerId("owner-thread-scale");
 const AGENT_ID = createAgentId("agent-thread-scale");
 const DEPLOYMENT_ID = createDeploymentId("deployment-thread-scale");
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
 const SESSION_ID = createSessionId("session-thread-scale");
 const CREATED_AT = "2026-08-28T00:00:00.000Z";
 const TARGET = Object.freeze({
@@ -244,7 +238,6 @@ async function qualifyThreadScale() {
     const commands = new ThreadCommandService({
       repository: threadRepository,
       clock,
-      authority: () => AUTHORITY,
     });
     const localeTiming = await measure(20, async (index) => {
       const id = threadId(3 + index * 10);

@@ -86,7 +86,7 @@ describe("a round that stopped to wait for the owner survives a new version taki
   );
 
   it(
-    "records which version stopped, and still continues a card that an older release left without that record",
+    "[ADR 0448] continues a card on which the release before this one noted who stopped",
     async () => {
       const tracker = issueTracker();
       const service = await open({
@@ -96,11 +96,9 @@ describe("a round that stopped to wait for the owner survives a new version taki
       });
       const runId = await service.ownerSays();
       await service.pump();
-      const stoppedBy = service.process().authority;
-      expect((await service.checkpointOf(runId))?.suspension?.authority).toEqual(stoppedBy);
-      expect(await service.forgetWhoStopped(runId)).toBe(1);
+      expect(await service.noteWhoStoppedAsTheReleaseBeforeDid(runId)).toBe(1);
       await service.restart();
-      expect((await service.checkpointOf(runId))?.suspension?.authority).toBeUndefined();
+      expect((await service.checkpointOf(runId))?.suspension).not.toHaveProperty("authority");
       await service.answer((await service.waitingCards())[0], true);
       await service.pump();
       expect(await service.statusOf(runId)).toBe("completed");
@@ -303,30 +301,7 @@ describe("a round that stopped to wait for the owner survives a new version taki
   );
 });
 
-describe("a version that was replaced never acts again", () => {
-  it(
-    "leaves the approved action to the new version",
-    async () => {
-      const tracker = issueTracker();
-      const service = await open({
-        toolBatches: [[createIssue("call-1", "first")]],
-        answers: ["办好了"],
-        tools: tracker.tools,
-      });
-      const runId = await service.ownerSays();
-      await service.pump();
-      const replaced = await service.takeOver();
-      await service.answer((await service.waitingCards())[0], true);
-      await replaced.composed.dispatcher.pump().catch(() => undefined);
-      expect(tracker.sent).toEqual([]);
-      expect(await service.statusOf(runId)).toBe("awaiting_approval");
-      await service.pump();
-      expect(await service.statusOf(runId)).toBe("completed");
-      expect(tracker.sent).toEqual(["first"]);
-    },
-    TEST_MS,
-  );
-
+describe("a version that died halfway", () => {
   it(
     "does not send an approved action again when the version that was sending it died halfway",
     async () => {

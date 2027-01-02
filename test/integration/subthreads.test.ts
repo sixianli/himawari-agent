@@ -17,13 +17,12 @@ import {
 import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
   createRunId,
   createSessionId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   gatewayV2MessageSchema,
@@ -81,10 +80,10 @@ import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.
 const OWNER_ID = createOwnerId("owner-subthreads");
 const AGENT_ID = createAgentId("agent-subthreads");
 const DEPLOYMENT_ID = createDeploymentId("deployment-subthreads");
-const LEASE_ID = createAuthorityLeaseId("lease-subthreads");
+const LEASE_ID = "lease-subthreads";
 const START = "2026-11-25T00:00:00.000Z";
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
-const authority: ProductAuthorityFence = {
+const authority: ServiceStart = {
   deploymentId: DEPLOYMENT_ID,
   authorityEpoch: 1,
   fencingToken: 1,
@@ -190,7 +189,6 @@ describe("subthreads opened by the main conversation", () => {
     const commands = new ThreadCommandService({
       repository: threads,
       clock: { now },
-      authority: () => authority,
     });
     const mainThread = new ProductionMainThread({
       ownerId: OWNER_ID,
@@ -206,7 +204,6 @@ describe("subthreads opened by the main conversation", () => {
       configuration: scope,
       state: repository,
       source: runSources,
-      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }),
       clock: { now },
     });
     const store = repository.subthreads();
@@ -283,7 +280,7 @@ describe("subthreads opened by the main conversation", () => {
       mainThread,
       threads,
       commands,
-      runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
+      runs: repository.runLifecycle(OWNER_ID, AGENT_ID),
       ledger: repository.decisionLedger(),
       externalContent,
       registry,
@@ -296,7 +293,7 @@ describe("subthreads opened by the main conversation", () => {
       subthreads,
       steerRun: (runId, ref, modelContent) => steering.steer(runId, { ref, modelContent }),
       wakeRuns: () => undefined,
-      checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID, authority),
+      checkpoints: repository.runCheckpointStore(OWNER_ID, AGENT_ID),
       approvalWaitMs: options.approvalWaitMs ?? 60_000,
       cancelRun: async ({ runId }) => {
         stopped.push(runId);
@@ -339,7 +336,7 @@ describe("subthreads opened by the main conversation", () => {
     subthreads.registerSources(inbox.sources);
     const cancelled: string[] = [];
     const cancelFailures: { runId: string; error: unknown }[] = [];
-    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const lifecycle = repository.runLifecycle(OWNER_ID, AGENT_ID);
     subthreads.attach({
       inbox,
       cancelThreadRuns: async (threadId, reasonRef) => {
@@ -352,7 +349,6 @@ describe("subthreads opened by the main conversation", () => {
             await lifecycle.cancelRun({
               ...scope,
               runId,
-              authority: { leaseId: LEASE_ID, fencingToken: 1 },
               expectedRevision: current.revision,
               ...command,
             });
@@ -544,10 +540,7 @@ describe("subthreads opened by the main conversation", () => {
     const adapters = createReferenceAdapterSet();
     const recorder = new SessionTraceRecorder({
       trace: repository.traceStore(),
-      artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
-        product: authority,
-        lease: { leaseId: LEASE_ID, fencingToken: 1 },
-      }),
+      artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
       protector,
       audit: repository.auditLedger(),
       clock: { now },
@@ -591,9 +584,7 @@ describe("subthreads opened by the main conversation", () => {
             createdAt: now(),
           }),
         );
-      const stored = await repository
-        .runLifecycle(OWNER_ID, AGENT_ID, authority)
-        .readRun(createRunId(runId));
+      const stored = await repository.runLifecycle(OWNER_ID, AGENT_ID).readRun(createRunId(runId));
       if (!stored) throw new Error("run missing");
       await recorder.record({
         ...scope,
@@ -2129,7 +2120,7 @@ describe("subthreads opened by the main conversation", () => {
       f.query<{ status: string }>("SELECT status FROM runs WHERE id = ?", id)[0]?.status;
     const before = statusOf(working.runId);
     expect(["completed", "failed", "cancelled"]).not.toContain(before);
-    const lifecycle = f.repository.runLifecycle(OWNER_ID, AGENT_ID, authority);
+    const lifecycle = f.repository.runLifecycle(OWNER_ID, AGENT_ID);
     const answering = await lifecycle.readRun(createRunId(runId));
     const { payloadRef } = f.query<{ payloadRef: string }>(
       "SELECT content_ref AS payloadRef FROM thread_messages WHERE run_id = ? LIMIT 1",
@@ -2138,7 +2129,6 @@ describe("subthreads opened by the main conversation", () => {
     await lifecycle.cancelRun({
       ...scope,
       runId: createRunId(runId),
-      authority: { leaseId: LEASE_ID, fencingToken: 1 },
       expectedRevision: answering?.revision ?? 0,
       idempotencyKey: createIdempotencyKey("owner-stops-the-answer"),
       commandFingerprint: "owner-stops-the-answer",
@@ -4206,7 +4196,6 @@ describe("subthreads opened by the main conversation", () => {
       deletion: new ThreadDeletionCoordinationService({
         repository: f.threads,
         clock,
-        authority: () => authority,
       }),
       clock,
       changes: f.repository.storedChanges(),
@@ -4320,7 +4309,6 @@ describe("subthreads opened by the main conversation", () => {
       deletion: new ThreadDeletionCoordinationService({
         repository: f.threads,
         clock,
-        authority: () => authority,
       }),
       clock,
       changes: f.repository.storedChanges(),

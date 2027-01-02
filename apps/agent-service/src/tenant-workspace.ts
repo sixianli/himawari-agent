@@ -1,9 +1,7 @@
 import type {
-  AuthorityFence,
   AutomaticActionReviewPort,
   ClockPort,
   IdGeneratorPort,
-  ProductAuthorityFence,
   ProductConfiguration,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -16,11 +14,11 @@ import {
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
 import { createComputerCommands } from "./computer-commands.js";
-import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import { createProductionModelEgress } from "./production-model-egress.js";
+import type { RunningService } from "./running-service.js";
 import { writeStartupStep } from "./state-root-takeover.js";
 import type { TenantParts } from "./tenant-runtime-parts.js";
 import {
@@ -29,9 +27,7 @@ import {
 } from "./workspace-auto-authorization.js";
 
 export interface WorkspaceNeeds {
-  readonly authorityLifecycle: ProductionAuthorityLifecycle;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
+  readonly runningService: RunningService;
   readonly configuration: ProductConfiguration;
   readonly repository: SqliteProductStateRepository;
   readonly clock: ClockPort;
@@ -46,9 +42,6 @@ export interface WorkspaceNeeds {
 }
 
 export async function startWorkspace({
-  authorityLifecycle,
-  authority,
-  authorityLease,
   configuration,
   repository,
   clock,
@@ -59,11 +52,6 @@ export async function startWorkspace({
   parts,
   automaticReview,
 }: WorkspaceNeeds) {
-  const invocationAuthority = () =>
-    Object.freeze({
-      product: authorityLifecycle.authorityFence() ?? authority,
-      lease: authorityLifecycle.authorityLease() ?? authorityLease,
-    });
   const workspaceNetwork = configuration.runPolicy?.coding ? OFFLINE_CODING_NETWORK : undefined;
   const workspaceAuto =
     workspaceNetwork && configuration.runPolicy?.coding
@@ -75,7 +63,7 @@ export async function startWorkspace({
           network: workspaceNetwork,
         })
       : undefined;
-  if (workspaceAuto) await workspaceAuto.sync(invocationAuthority().lease);
+  if (workspaceAuto) await workspaceAuto.sync();
   const trialDrafts =
     workspaceNetwork && configuration.runPolicy?.coding
       ? new WorkspaceAutoAuthorization({
@@ -87,7 +75,7 @@ export async function startWorkspace({
           use: "trial_draft",
         })
       : undefined;
-  if (trialDrafts) await trialDrafts.sync(invocationAuthority().lease);
+  if (trialDrafts) await trialDrafts.sync();
   writeStartupStep(output, "workspace-synced");
   const hostWeb = createConfiguredHostWeb({
     runPolicy: configuration.runPolicy,
@@ -120,7 +108,6 @@ export async function startWorkspace({
     threadTitle: async (threadId) =>
       parts.approvalThreadTitle ? parts.approvalThreadTitle(threadId) : null,
     repository,
-    authority: invocationAuthority,
     clock,
     ids,
     ...(hostWeb ? { hostWeb } : {}),
@@ -141,7 +128,6 @@ export async function startWorkspace({
   });
   return {
     computer,
-    invocationAuthority,
     computerCommands,
     workspaceNetwork,
     fileReadServices,

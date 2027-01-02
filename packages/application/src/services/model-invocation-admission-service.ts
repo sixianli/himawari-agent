@@ -222,15 +222,7 @@ function freezeDescriptor(
 function freezeClaim(input: RunExecutionLeaseClaim): RunExecutionLeaseClaim {
   nonEmptyText(input.executionLeaseId, "executionLease.executionLeaseId", 128);
   safeNonNegativeInteger(input.expectedLeaseRevision, "executionLease.expectedLeaseRevision");
-  nonEmptyText(input.authorityLeaseId, "executionLease.authorityLeaseId", 128);
-  positiveSafeInteger(input.authorityFencingToken, "executionLease.authorityFencingToken");
-  nonEmptyText(input.deploymentId, "executionLease.deploymentId", 128);
-  positiveSafeInteger(input.authorityEpoch, "executionLease.authorityEpoch");
-  positiveSafeInteger(input.fencingToken, "executionLease.fencingToken");
   nonEmptyText(input.consumerId, "executionLease.consumerId", 128);
-  if (input.authorityFencingToken !== input.fencingToken) {
-    throw notAuthoritative("Execution lease authority fencing token is inconsistent");
-  }
   return Object.freeze({ ...input });
 }
 
@@ -326,10 +318,6 @@ function sameLease(lease: RunExecutionLease, context: ModelInvocationExecutionCo
     lease.ownerId === context.ownerId &&
     lease.agentId === context.agentId &&
     lease.runId === context.runId &&
-    lease.authorityLeaseId === context.executionLease.authorityLeaseId &&
-    lease.deploymentId === context.executionLease.deploymentId &&
-    lease.authorityEpoch === context.executionLease.authorityEpoch &&
-    lease.fencingToken === context.executionLease.fencingToken &&
     lease.consumerId === context.executionLease.consumerId &&
     lease.executionLeaseId === context.executionLease.executionLeaseId &&
     lease.revision === context.executionLease.expectedLeaseRevision &&
@@ -344,11 +332,6 @@ function sameExecutionLeaseClaim(
   return (
     left.executionLeaseId === right.executionLeaseId &&
     left.expectedLeaseRevision === right.expectedLeaseRevision &&
-    left.authorityLeaseId === right.authorityLeaseId &&
-    left.authorityFencingToken === right.authorityFencingToken &&
-    left.deploymentId === right.deploymentId &&
-    left.authorityEpoch === right.authorityEpoch &&
-    left.fencingToken === right.fencingToken &&
     left.consumerId === right.consumerId
   );
 }
@@ -402,15 +385,6 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
       budgetAccount: input.budgetAccount ?? "run",
       reservedAt,
       executionLease: this.#context.executionLease,
-      authority: {
-        deploymentId: this.#context.executionLease.deploymentId,
-        authorityEpoch: this.#context.executionLease.authorityEpoch,
-        fencingToken: this.#context.executionLease.fencingToken,
-      },
-      authorityLease: {
-        leaseId: this.#context.executionLease.authorityLeaseId,
-        fencingToken: this.#context.executionLease.authorityFencingToken,
-      },
     });
     if (result.disposition !== "fresh") return result;
     const identity = result.identity;

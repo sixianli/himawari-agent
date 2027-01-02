@@ -20,8 +20,9 @@ import type {
   RoundScope,
   TrashRoundsInput,
 } from "@himawari-agent/application";
-import { createThreadId, type ProductAuthorityFence } from "@himawari-agent/domain";
+import { createThreadId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { latestServiceStart } from "../sqlite-service-start.ts";
 import { appendThreadGatewayEventInTransaction } from "../sqlite-thread-operations.ts";
 import {
   CHAT_CONTENT_REGISTRY,
@@ -368,7 +369,6 @@ export class ChatDeletionStore {
   restore(
     input: ChatDeletionScope & {
       readonly deletionId: string;
-      readonly authority: ProductAuthorityFence;
       readonly bundle: string;
       readonly skillEvidence: readonly RewrittenQuotes[];
       readonly settledAt: string;
@@ -754,7 +754,6 @@ export class ChatDeletionStore {
   #announce(
     input: ChatDeletionScope & {
       readonly deletionId: string;
-      readonly authority: ProductAuthorityFence;
     },
     eventType: string,
     threadIds: readonly string[],
@@ -767,13 +766,16 @@ export class ChatDeletionStore {
       `INSERT INTO chat_deletion_marks (thread_id, revision) VALUES (?, ?)
       ON CONFLICT (thread_id) DO UPDATE SET revision = excluded.revision`,
     );
+    const start = latestServiceStart(this.#database, input, () => {
+      throw new Error("CHAT_DELETION_DEPLOYMENT_MISSING");
+    });
     for (const threadId of threadIds) {
       const threadRevision = Number(revision.get(threadId));
       mark.run(threadId, threadRevision);
       appendThreadGatewayEventInTransaction(this.#database, {
         ownerId: input.ownerId,
         agentId: input.agentId,
-        authority: input.authority,
+        start,
         eventId: `thread-event:${randomUUID()}`,
         threadId: createThreadId(threadId),
         threadRevision,

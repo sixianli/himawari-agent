@@ -10,8 +10,8 @@ import {
   GMAIL_SOURCE,
   type OwnerId,
   PORT_ERROR_CODES,
-  type ProductAuthorityFence,
   type ProductConfiguration,
+  type ServiceStart,
   type ThreadExecutionProjection,
 } from "@himawari-agent/application";
 import {
@@ -200,7 +200,7 @@ function routeOptions(
   payloadAdmission: ProductionHttpPayloadAdmission,
   payloadRead: BrowserTextPayloadReader,
   health: RuntimeHealthModel,
-  authority: ProductAuthorityFence,
+  authority: ServiceStart,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
   decisionEmailAvailable: boolean,
