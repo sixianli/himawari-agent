@@ -34,6 +34,7 @@ public final class ChatStore {
     private let motions = ObservedByKey<String>()
     private let phoneLeft = ObservedByKey<Date>()
     @ObservationIgnored private var phoneWaits: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var untilMoment: @MainActor (Date) async -> Void = { try? await Task.sleep(for: .seconds($0.timeIntervalSinceNow)) }
     private let pages = ObservedByKey<ProcessStep>()
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
@@ -331,8 +332,8 @@ public final class ChatStore {
         phoneLeft.tell(left, for: threadId)
         phoneWaits[threadId]?.cancel()
         phoneWaits[threadId] = left.map { left in
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(left.phoneWaitEnds.timeIntervalSinceNow))
+            Task { [weak self, untilMoment] in
+                await untilMoment(left.phoneWaitEnds)
                 if !Task.isCancelled { self?.phoneLeft.tell(nil, for: threadId) }
             }
         }
