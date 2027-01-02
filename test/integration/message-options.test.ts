@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  DEVICE_ACTION_REGISTRY,
   fixedTimeZone,
   type PayloadProtectorPort,
   PORT_ERROR_CODES,
@@ -736,14 +737,18 @@ describe("options under her messages", () => {
     const run = await f.ownerSays("那你就放出授权卡给我，我来授权");
     await f.offer(run, [
       {
-        label: "选好了，开始找求职文件",
-        reason: "按你给的词在选好的文件夹里找",
+        label: "记进日历",
+        reason: "按你说的时间记",
         action: {
           tool: "device_action",
           arguments: {
-            action: "files.find",
+            action: "calendar.create",
             device: "dev_R-qEPfYkAH5m01RBKZz1lw",
-            arguments: { words: ["求职", "简历"] },
+            arguments: {
+              title: "面试",
+              start: "2026-12-30T10:00",
+              end: "2026-12-30T11:00",
+            },
           },
         },
       },
@@ -770,14 +775,14 @@ describe("options under her messages", () => {
     await f.answer(run, "选好文件夹就能找。");
     const items = (await f.agentMessage(run)).options?.items ?? [];
     expect(items.map(({ label }) => label)).toEqual([
-      "在你选的文件夹里找：求职、简历",
+      expect.stringMatching(/^新建日程“面试”：/u),
       "在 GitHub 里新建 issue",
       "用连接的应用做事",
     ]);
     const spoken = items.map((item) => (item["action"] as { summary: string }).summary);
-    expect(spoken[0]).toBe("在你选的文件夹里找：求职、简历。按你给的词在选好的文件夹里找");
+    expect(spoken[0]).toMatch(/^新建日程“面试”：.+。按你说的时间记$/u);
     for (const text of spoken)
-      expect(text).not.toMatch(/files\.find|dev_|create_issue|delete_rep/u);
+      expect(text).not.toMatch(/calendar\.create|dev_|create_issue|delete_rep/u);
   });
 
   it("[OPTIONS-NO-FACE-1] shows an ordinary action option as one tap with no owner-presence step and accepts the tap without a confirmation signature", async () => {
@@ -889,6 +894,35 @@ describe("options under her messages", () => {
       f.offer(run, [{ label: "x", action: { tool: "nope", arguments: {} } }]),
     ).rejects.toBeInstanceOf(OfferOptionsInputError);
     await expect(f.offer(run, [])).rejects.toBeInstanceOf(OfferOptionsInputError);
+  });
+
+  it("[I-270102-wtfv] refuses to hand unfinished looking back as a button, on any device, and still takes a short choice in words", async () => {
+    const f = await fixture();
+    const run = await f.ownerSays("帮我在外卖 App 里买一杯五块钱以下的美式");
+    const looking = DEVICE_ACTION_REGISTRY.names().filter(
+      (name) => DEVICE_ACTION_REGISTRY.get(name)?.actionKind === "READ",
+    );
+    expect(looking).toContain("phone_apps.look_up");
+    for (const action of looking)
+      await expect(
+        f.offer(run, [
+          {
+            label: "就买这杯",
+            action: {
+              tool: "device_action",
+              arguments: {
+                action,
+                arguments: { app: "外卖", goal: "继续上一页，一直点到付款确认页", minutes: 3 },
+              },
+            },
+          },
+        ]),
+        action,
+      ).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await f.offer(run, [{ label: "就买这杯" }, { label: "换一家" }]);
+    await f.answer(run, "找到一杯 4.33 元的美式。");
+    const items = (await f.agentMessage(run)).options?.items ?? [];
+    expect(items.map(({ label }) => label)).toEqual(["就买这杯", "换一家"]);
   });
 
   it("[ADR-0421] takes at most three options and hands more back instead of dropping any", async () => {

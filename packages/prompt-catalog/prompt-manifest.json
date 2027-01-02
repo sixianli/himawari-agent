@@ -4860,9 +4860,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "cb95c3eaa1dd78df9dc7c9a9168309717e2327c522971588dfc5bc1948b9dd7a",
-    "changedIn": "I-270102-pkvv",
-    "reason": "停下的原因改由程序先换成平常的话，模型看不到内部名；没有量到手机没收到手指，就不许叫用户去改 Zoom；说明板子办完自己断开是正常的"
+    "sha256": "f4d2f5c50a4c72efec618d0a2765d78b38a25f94731e9b11b4239511282babe8",
+    "changedIn": "I-270102-wtfv",
+    "reason": "这条路还只准看和查，模型却先答应加购物车、做到一半停下；写明不加购物车不下单，要买时动手前先照实说能查到哪"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
@@ -5010,9 +5010,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "a6c58963e4dab6b6c4312e3b9f1048774b980c4f4ce38bd542e7b114e0fe5c1e",
-    "changedIn": "ADR 0421",
-    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
+    "sha256": "f3176bdbd5af6ff7c1fb853cc1e4a7c922363041a70b7c121c237092c046ffb7",
+    "changedIn": "I-270102-wtfv",
+    "reason": "没做完的查找被写成两条很长的按钮；只看只查的动作不再收成按钮，提示接着做或给短句"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",

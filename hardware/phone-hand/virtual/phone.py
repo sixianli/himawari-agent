@@ -218,6 +218,16 @@ async def is_known_again(phone, board, before):
     hold("ping", (await phone.order("1 ping")).startswith("1 ok"))
 
 
+async def pairs_again_after_the_phone_forgot(phone, board):
+    phone.device.keystore = MemoryKeyStore()
+    await phone.join(HAND, board)
+    hold("a phone that forgot is a stranger again", await refused(phone.place(COMMAND).write_value(b"1 ping", with_response=True)))
+    await asyncio.wait_for(phone.link.pair(), 15)
+    await board.says(r"^link encrypted status=0 bonds=1$")
+    await phone.listen()
+    hold("ping", (await phone.order("1 ping")).startswith("1 ok"))
+
+
 async def walk(program):
     with tempfile.TemporaryDirectory() as memory:
         air = LocalLink()
@@ -233,6 +243,12 @@ async def walk(program):
             await is_known_again(phone, board, address)
             await phone.leave()
             await board.says("^restart$")
+        phone.loses_sight()
+        async with Board(program, memory).on(air) as board:
+            await rests_and_wakes(phone, board)
+        phone.loses_sight()
+        async with Board(program, memory).on(air) as board:
+            await pairs_again_after_the_phone_forgot(phone, board)
 
 
 try:

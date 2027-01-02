@@ -4,6 +4,7 @@ import {
   ACTION_KIND_RISK_BASELINE,
   ApplicationPortError,
   type ClockPort,
+  DEVICE_ACTION_REGISTRY,
   type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
   type JsonObject,
@@ -32,6 +33,7 @@ import { parameterFingerprint } from "./parameter-fingerprint.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import type { ChosenRounds, ProductionChatDays } from "./production-chat-days.js";
 import { OWED_ID_PATTERN, type OwedOption, type ProductionOwed } from "./production-owed.js";
+import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 import {
   ProductionProposals,
   parseProposal,
@@ -229,6 +231,12 @@ export function optionActionAllowed(row: ToolActionRow | undefined): row is Tool
   );
 }
 
+export function optionOnlyLooks(row: ToolActionRow, parameters: JsonObject): boolean {
+  if (row.capabilityRef !== DEVICE_ACTION_CAPABILITY_REF) return row.actionKind === "READ";
+  const action = parameters["action"];
+  return typeof action === "string" && DEVICE_ACTION_REGISTRY.get(action)?.actionKind === "READ";
+}
+
 export function optionActionNeedsPresence(row: ToolActionRow | undefined): boolean {
   if (row === undefined) return true;
   return (
@@ -412,7 +420,8 @@ export class ProductionMessageOptions {
     if (typeof tool !== "string" || !plainObject(parameters)) throw invalid();
     if (JSON.stringify(parameters).length > ARGUMENT_LIMIT) throw invalid();
     const row = this.#options.registry.forTool(tool);
-    if (!optionActionAllowed(row) || row.toolIsPrefix) throw invalid();
+    if (!optionActionAllowed(row) || row.toolIsPrefix || optionOnlyLooks(row, parameters))
+      throw invalid();
     const detail = (await this.#appWords(row, parameters)) ?? row.detail(parameters, "zh");
     return {
       ...base,
