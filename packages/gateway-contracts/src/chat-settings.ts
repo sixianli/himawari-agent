@@ -249,7 +249,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("decision.spoken.rate", ACTS_ON_ONE_ITEM),
   notSetting("memory.reminder.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.reminder.create", "建提醒走提醒工具 reminder_create"),
-  notSetting("memory.rule.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.create", MEMORY_CONTENT),
   notSetting("memory.category.set", MEMORY_CONTENT),
   setting("memory.settings.set", "memory.overview.read", 2, {

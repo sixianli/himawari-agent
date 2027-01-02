@@ -58,8 +58,8 @@ describe("Gateway v2 compatibility fixtures", () => {
   });
 });
 
-describe("[ADR-0374] Gateway v2 keeps taking what TestFlight builds on the phone still send", () => {
-  it("reads one start and end as the same quiet hours every day", () => {
+describe("[ADR-0374] the App's quiet hours page sends one start and end for the whole week", () => {
+  it("reads them as the same quiet hours every day", () => {
     const message = fixture("command", "quiet_hours.set", {
       expectedVersion: "v1",
       enabled: true,
@@ -73,11 +73,6 @@ describe("[ADR-0374] Gateway v2 keeps taking what TestFlight builds on the phone
         periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
       },
     });
-  });
-
-  it.each(["undo", "confirm", "reconfirm"])("still reads the rule answer %s", (action) => {
-    const message = fixture("command", "memory.rule.respond", { target: "rule-1", action });
-    expect(gatewayV2MessageSchema.parse(message)).toMatchObject({ payload: { action } });
   });
 });
 
@@ -182,13 +177,6 @@ describe("Gateway v2 fail-closed validation", () => {
       fixture("command", "memory.external.respond", { ...WHOLE_BATCH, total: 1001 }),
     ],
     [
-      "[ADR-0285] taking back a yes goes through its own command, not the rule answer",
-      fixture("command", "memory.rule.respond", {
-        target: "allowance:0123456789abcdef",
-        action: "revoke",
-      }),
-    ],
-    [
       "[ADR-0285] taking back a yes without naming it",
       fixture("command", "approval.allowance.revoke", {}),
     ],
@@ -196,6 +184,17 @@ describe("Gateway v2 fail-closed validation", () => {
     ["unknown message type", { ...messages[0], type: "provider.github.raw" }],
   ])("rejects %s", (_case, input) => {
     expect(() => gatewayV2MessageSchema.parse(input)).toThrow(ContractValidationError);
+  });
+
+  it("[ADR-0374] takes no answer to a rule, the per-rule ask-every-time switch included", () => {
+    for (const action of ["undo", "confirm", "reconfirm", "ask_first", "allow_directly"])
+      expect(
+        () =>
+          gatewayV2MessageSchema.parse(
+            fixture("command", "memory.rule.respond", { target: "rule-1", action }),
+          ),
+        action,
+      ).toThrow(ContractValidationError);
   });
 });
 

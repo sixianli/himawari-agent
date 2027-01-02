@@ -133,7 +133,6 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "memory.reminder.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.reminder.create", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.rules.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
-        ClientCapability(gateway: .v2, type: "memory.rule.respond", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.create", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.category.set", kind: .command, tier: .change, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "memory.settings.set", kind: .command, tier: .change, tightenPayload: ["capturePaused": [.bool(true)]], tightenOpenKeys: []),

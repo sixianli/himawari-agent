@@ -98,8 +98,6 @@ final class AllowancesTests: XCTestCase {
         XCTAssertEqual(command?["risk"], .string("low"))
         let confirmed = await server.confirmed
         XCTAssertFalse(confirmed.contains("approval.allowance.revoke"))
-        let sent = await server.sent
-        XCTAssertFalse(sent.contains { $0["type"] == .string("memory.rule.respond") })
     }
 
     func testTheDayCountComesWithTheAllowances() async throws {
