@@ -35,7 +35,7 @@ nonisolated func box(_ place: Place) -> ScreenBox {
 
 nonisolated func started(_ manners: PhoneManners = PhoneManners(), seed: UInt64 = 7) async throws -> (FakePhone, PhoneErrand, PhonePicture) {
     let phone = FakePhone(manners, seed: seed)
-    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    let errand = PhoneErrand(hand: phone, window: phone, screen: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     await phone.pause(0.5)
     try await errand.feel()
@@ -92,7 +92,7 @@ nonisolated func ends(_ expected: PhoneErrandEnd, _ work: @Sendable () async thr
 
 nonisolated func neverStarts(_ expected: PhoneErrandEnd, _ manners: PhoneManners) async throws -> (String, PhoneErrandStart) {
     let phone = FakePhone(manners)
-    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    let errand = PhoneErrand(hand: phone, window: phone, screen: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     await phone.pause(0.5)
     let words = try await ends(expected) {
@@ -166,7 +166,7 @@ cases += [
     }),
     Case("不该点：图停了", {
         let (phone, errand, picture) = try await started()
-        phone.recordingStalls = true
+        phone.sharingStopped = true
         await phone.pause(4)
         let words = try await ends(.noPictures) { _ = try await errand.act(on: picture.id, steps: [.tap(spot(phone.scene.target))], riskyButtons: []) }
         try check(phone.touches == 0, "照旧图点了")
@@ -254,6 +254,7 @@ cases += [
     Case("不该重复：没效果又点原处", {
         var manners = PhoneManners()
         manners.ignoresTaps = true
+        manners.tellsWhenStill = true
         let (phone, errand, picture) = try await started(manners)
         let first = try await errand.act(on: picture.id, steps: [.tap(spot(phone.scene.target))], riskyButtons: [])
         try check(!first.changed, "没变却说变了")
@@ -264,6 +265,7 @@ cases += [
     Case("该停：3 次没效果", {
         var manners = PhoneManners()
         manners.ignoresTaps = true
+        manners.tellsWhenStill = true
         let (phone, errand, picture) = try await started(manners)
         let now = Newest(picture)
         let words = try await ends(.noEffect) {
@@ -339,7 +341,7 @@ nonisolated func lookUp(
     _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision
 ) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
     let phone = FakePhone(manners)
-    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    let errand = PhoneErrand(hand: phone, window: phone, screen: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     await phone.pause(0.5)
     let eyes = FakeEyes(phone, decide)
@@ -363,6 +365,42 @@ nonisolated func lookUp(
 
 let shop = "示例外卖"
 
+nonisolated func threeRounds(announced: Bool, answers: Bool) async throws -> (PhoneLookUpReport, Int, FakePhone, [String]) {
+    let phone = FakePhone(PhoneManners())
+    let broke = Mark()
+    let eyes = FakeEyes(phone) { phone, _, _ in
+        if phone.scene.number == 3 { return .answer("到了", last: .worked) }
+        if phone.scene.number == 2, broke.first() {
+            if announced {
+                phone.sharingStopped = true
+                await phone.errand.stop(.recordingStopped)
+            } else {
+                phone.goesDark = true
+            }
+        }
+        return .steps([.tap(spot(phone.scene.target))], risky: [], note: "点入口 \(phone.scene.number)", last: .worked)
+    }
+    var shares = 0
+    let report = try await PhoneErrandRounds.run(time: phone, lasting: { 300 }) { round, earlier in
+        if round > 0 {
+            shares += 1
+            guard answers else { throw PhoneErrandOver(end: .notShared) }
+            phone.sharesAgain()
+        }
+        let errand = PhoneErrand(hand: phone, window: phone, screen: phone, face: FakePhone.face, time: phone, tally: earlier?.tally ?? PhoneErrandTally())
+        phone.errand = errand
+        return PhoneLookUp(
+            errand: errand,
+            eyes: eyes,
+            routes: PhoneRoutes(PhoneRouteBook(salt: 7), app: shop, face: FakePhone.face) { _ in },
+            app: PhoneAppToOpen(name: shop, note: "打开 App", door: PhoneLinkDoor(link: nil) { _ in false }),
+            time: phone,
+            after: earlier
+        )
+    }
+    return (report, shares, phone, eyes.told.map(\.note))
+}
+
 nonisolated func orderTea(_ manners: PhoneManners = PhoneManners(), remembering drawer: Drawer, follows: Bool = true) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
     await lookUp(manners, app: shop, remembering: drawer) { phone, _, _ in
         await phone.pause(4)
@@ -375,11 +413,9 @@ nonisolated func orderTea(_ manners: PhoneManners = PhoneManners(), remembering 
 enum Whereabouts: String { case himawari, home, otherApp }
 
 nonisolated func again(from place: Whereabouts, proven: Bool = true, withPicture: Bool = true, _ manners: PhoneManners = PhoneManners()) async throws -> (PhoneErrandTally, FakePhone, Double) {
-    var manners = manners
-    manners.quietWhenStill = true
     let phone = FakePhone(manners)
     if place != .himawari { phone.leaveHimawari(forHome: place == .home) }
-    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    let errand = PhoneErrand(hand: phone, window: phone, screen: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     phone.recordsAgain(withPicture: withPicture)
     let began = phone.now
@@ -607,6 +643,54 @@ cases += [
         let (lost, other, _) = await lookUp(manners, app: shop) { _, _, done in .stuck(why: "cannot", words: "\(done.count)", last: nil) }
         try check(lost.result == .stuck(why: "cannot", words: "0") && lost.shortcuts.door == .eyes && other.touches == 1, "\(lost)")
         return "一眼就到 App 里"
+    }),
+    Case("打开 App：屏幕静止时系统一张画面都不送", {
+        let (report, phone, _) = await lookUp(app: shop) { phone, _, _ in
+            await phone.pause(12)
+            return phone.hits == 3 ? .answer("到了", last: .worked) : .steps([.tap(spot(phone.scene.target))], risky: [], note: "点入口", last: .worked)
+        }
+        try check(report.result == .answer("到了") && report.tally.refusals.isEmpty && phone.strays == 0, "\(report)")
+        try check(report.tally.longestPictureGap > PhoneErrand.picturesStayGood, "假手机没有静下来：\(report.tally)")
+        let (told, _, _) = await lookUp(PhoneManners(tellsWhenStill: true), app: shop) { _, _, _ in .answer("到了", last: .worked) }
+        try check(told.result == .answer("到了"), "\(told)")
+        return "每眼想 12 秒，照样打开、点三下都中"
+    }),
+    Case("该成：主屏幕只有一页，翻不动，板子有回话就接着办", {
+        let (report, _, _) = await lookUp(PhoneManners(oneHomePage: true), app: shop) { _, _, _ in .answer("到了", last: .worked) }
+        try check(report.result == .answer("到了") && report.tally.start.mostChanged == 0, "\(report)")
+        return "照样打开 App"
+    }),
+    Case("该重新看：点了以后一张画面都没来，先退回去再进来，不照旧图接着点", {
+        let once = Mark()
+        let (report, phone, eyes) = await lookUp(app: shop) { phone, _, _ in
+            if phone.scene.number == 3 { return .answer("到了", last: .worked) }
+            let first = once.first()
+            phone.manners.ignoresTaps = first
+            return .steps([.tap(spot(phone.scene.target))], risky: [], note: "点入口", last: first ? .worked : .noEffect)
+        }
+        phone.manners.ignoresTaps = false
+        try check(report.result == .answer("到了") && phone.homePresses >= 2 && phone.strays == 0, "\(report) 看了 \(eyes.asked) 眼")
+        return "退回主屏幕看到画面，再进来接着办"
+    }),
+    Case("该停：共享悄悄断了，没有画面就一下都不再点", {
+        let (report, phone, _) = await lookUp(app: shop) { phone, _, _ in
+            phone.goesDark = true
+            return .steps([.tap(spot(phone.scene.target))], risky: [], note: "点入口", last: .worked)
+        }
+        try check(report.end == .noPictures && phone.hits == 1 && phone.strays == 0, "中 \(phone.hits) 偏 \(phone.strays)：\(report)")
+        return "只点了一下，没有再照旧图点"
+    }),
+    Case("自己恢复：共享断了，重新接上，做过的步子带着接着办", {
+        for (announced, answers) in [(true, true), (false, true), (true, false)] {
+            let (report, shares, phone, told) = try await threeRounds(announced: announced, answers: answers)
+            if answers {
+                try check(report.result == .answer("到了") && shares == 1 && phone.strays == 0, "\(report)")
+                try check(told.first == "打开 App" && told.contains("点入口 1") && report.steps.count == told.count, "\(told)")
+            } else {
+                try check(report.end == .recordingStopped && shares == 1 && report.steps.contains("点入口 1"), "\(report)")
+            }
+        }
+        return "系统说断了、悄悄断了都接得上；你不再共享就停，做过的照实留着"
     }),
     Case("打开 App：直达链接能开就不回主屏幕，开不了照旧", {
         let drawer = Drawer()

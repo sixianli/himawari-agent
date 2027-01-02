@@ -84,7 +84,7 @@ enum ScreenRecording: Sendable {
     case screen(RecordedScreen)
     case unchanged(TimeInterval)
     case notShared
-    case stopped(String)
+    case stopped(byOwner: Bool)
 }
 
 protocol ScreenNews: AnyObject, Sendable {

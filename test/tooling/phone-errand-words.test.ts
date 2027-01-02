@@ -53,6 +53,14 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
     }
   });
 
+  it("[I-270102-1z21] 一步都没做时说清什么都没动；画面断了说再说一遍就重来，不叫用户改设置、也不推回去让他自己点", () => {
+    const said = told({ stopped: "noPictures", steps: [] });
+    expect(said["steps"]).toContain("没有下单也没有付款");
+    expect(said["stopped"]).toContain("再说一遍");
+    expect(said["stopped"]).toContain("不用改任何设置");
+    expect(USAGE.text).toContain("不把事情推回去叫用户自己到 App 里点");
+  });
+
   it("[ADR-0453] 模型知道这一步会等到手机办完，不说结果晚点送来，也不替手机报进度", () => {
     expect(USAGE.text).toContain("一直等到手机办完才给结果");
     expect(USAGE.text).toContain("不用你报");

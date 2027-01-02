@@ -195,6 +195,9 @@ export type PhoneErrandShortcuts = Readonly<
   Record<(typeof SHORTCUTS)[number], number> & { door: (typeof PHONE_ERRAND_DOORS)[number] }
 >;
 
+const SCREEN = ["rounds", "slowestArrivalMs", "stillNotices", "unseenTouches"] as const;
+export type PhoneErrandScreen = Readonly<Record<(typeof SCREEN)[number], number>>;
+
 export interface PhoneErrandNumbers {
   readonly end: PhoneErrandEnd;
   readonly appVersion: string;
@@ -214,6 +217,7 @@ export interface PhoneErrandNumbers {
   readonly times?: PhoneErrandTimes;
   readonly sharing?: PhoneErrandSharing;
   readonly shortcuts?: PhoneErrandShortcuts;
+  readonly screen?: PhoneErrandScreen;
 }
 
 export class PhoneErrandUnreadable extends Error {
@@ -283,7 +287,8 @@ const STOPPED_WORDS: Readonly<Record<PhoneErrandStop, string>> = Object.freeze({
   ownerTouched: "用户碰了屏幕",
   phoneCall: "来电话了，或者正在通话",
   locked: "手机锁屏了",
-  recordingStopped: "录屏断了",
+  recordingStopped:
+    "共享屏幕断了，手机请用户再共享一次，没等到。用户再说一遍，就会重新共享、接着办",
   notShared: "还没开始：用户没点共享屏幕，或者离开了 Himawari",
   boardGone: "板子没连上，或者中途断了",
   handNotFelt:
@@ -297,7 +302,8 @@ const STOPPED_WORDS: Readonly<Record<PhoneErrandStop, string>> = Object.freeze({
     "手指和回主屏幕都是好的，但翻页时程序没看出画面在动。这是程序的毛病，用户不用改任何设置",
   noEffect: "连着三次点了没反应",
   typedWrong: "打出来的字不对",
-  noPictures: "拿不到新画面",
+  noPictures:
+    "共享的屏幕画面断了，手机自己接了几次也没接回来。这是程序的毛病，用户不用改任何设置；再说一遍，就会重新共享、再办一次",
   noAnswer: "服务器没答上下一步怎么做",
   notCovered: "没法确认画面里有没有密码，所以画面没有发出去",
   outOfTime: "到时间了",
@@ -311,6 +317,7 @@ const STOPPED_WORDS: Readonly<Record<PhoneErrandStop, string>> = Object.freeze({
   cannot: "找不到、打不开或者看不清",
 });
 const UNKNOWN_STOP = "停下了，原因没有记下来，不要猜";
+const NOTHING_DONE = "还没进到 App 里，什么都没动，没有下单也没有付款";
 const UNKNOWN_BOARD = "为什么没连上还不清楚，不要猜";
 const BOARD_WORDS: Readonly<Record<string, string>> = Object.freeze({
   bluetoothOff: "手机蓝牙没开",
@@ -436,6 +443,14 @@ function readsAsShortcuts(value: unknown): value is PhoneErrandShortcuts {
   );
 }
 
+function readsAsScreen(value: unknown): value is PhoneErrandScreen {
+  return (
+    plain(value) &&
+    only(value, SCREEN) &&
+    SCREEN.every((name) => whole(value[name], 0, COUNT_AT_MOST))
+  );
+}
+
 export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | null {
   const named = [
     "end",
@@ -449,10 +464,11 @@ export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | nu
     "times",
     "sharing",
     "shortcuts",
+    "screen",
   ];
   if (!plain(value) || !only(value, [...named, ...COUNTED])) return null;
   const { end, appVersion, boardVersion, refusals, why, fault, start, card, times } = value;
-  const { sharing, shortcuts } = value;
+  const { sharing, shortcuts, screen } = value;
   const fine =
     (PHONE_ERRAND_ENDS as readonly unknown[]).includes(end) &&
     version(appVersion) &&
@@ -462,6 +478,7 @@ export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | nu
     (times === undefined || readsAsTimes(times)) &&
     (sharing === undefined || readsAsSharing(sharing)) &&
     (shortcuts === undefined || readsAsShortcuts(shortcuts)) &&
+    (screen === undefined || readsAsScreen(screen)) &&
     COUNTED.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
     (value["hits"] as number) <= (value["taps"] as number) &&
     plain(refusals) &&
@@ -493,6 +510,9 @@ export function phoneErrandTold(
       stopped: wordsFor(STOPPED_WORDS, stopped) ?? UNKNOWN_STOP,
       ...(because === undefined ? {} : { because }),
       ...rest,
+      ...(Array.isArray(rest["steps"]) && rest["steps"].length === 0
+        ? { steps: NOTHING_DONE }
+        : {}),
     },
   };
 }

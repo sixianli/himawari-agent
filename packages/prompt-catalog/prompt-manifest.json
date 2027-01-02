@@ -4880,9 +4880,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "c0130b767cc3648b16857ab73754093002593459ea9f606eaf199ecd2594a41f",
+    "sha256": "9b2666f2f54d3665882c7b6fc96ea210f328942dd0a246af5815a89d3a8c6a98",
     "changedIn": "ADR 0453",
-    "reason": "走过的路手机自己照走、先试直达链接，少停下来问模型（ADR 0453 第四步）"
+    "reason": "停下时用平常的话说办到哪、有没有下单付款，不提手机和模型之间的事，也不叫用户自己去点（I-270102-1z21）"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",

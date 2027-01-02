@@ -96,19 +96,27 @@ public struct PhoneLookUpReport: Sendable, Equatable {
     }
 
     public let result: Result
-    public let steps: [String]
+    let done: [PhoneStepDone]
     public let end: PhoneErrandEnd
     public let looks: Int
     public let slowestLook: TimeInterval
     public let tally: PhoneErrandTally
     public let shortcuts: PhoneShortcuts
+    public internal(set) var rounds = 1
 }
 
 extension PhoneLookUpReport {
     public static let readyToPay = "ready_to_pay"
+    static let stepsReported = 60
+
+    public var steps: [String] { done.filter { $0.outcome != .refused }.suffix(Self.stepsReported).map(\.note) }
 
     public init(ended end: PhoneErrandEnd, tally: PhoneErrandTally = PhoneErrandTally()) {
-        self.init(result: .ended(end), steps: [], end: end, looks: 0, slowestLook: 0, tally: tally, shortcuts: PhoneShortcuts())
+        self.init(result: .ended(end), done: [], end: end, looks: 0, slowestLook: 0, tally: tally, shortcuts: PhoneShortcuts())
+    }
+
+    func ended(_ end: PhoneErrandEnd) -> PhoneLookUpReport {
+        PhoneLookUpReport(result: .ended(end), done: done, end: end, looks: looks, slowestLook: slowestLook, tally: tally, shortcuts: shortcuts)
     }
 
     var gotThere: Bool {
@@ -136,7 +144,6 @@ public actor PhoneLookUp {
     static let triesInARow = 3
     static let betweenTries: TimeInterval = 1.5
     static let stepsTold = 200
-    static let stepsReported = 60
     static let asksAgainAtMost = 2
     static let searchDown = HandOrder.swipe(from: ScreenSpot(x: 0.5, y: 0.35), to: ScreenSpot(x: 0.5, y: 0.77), seconds: 0.3)
 
@@ -148,12 +155,13 @@ public actor PhoneLookUp {
     private let proven: Bool
     private let about: @Sendable (String) async -> Void
 
-    private var done: [PhoneStepDone] = []
-    private var shortcuts = PhoneShortcuts()
+    private var done: [PhoneStepDone]
+    private var shortcuts: PhoneShortcuts
     private var path = PhonePathBeingWalked()
     private var hostTried: String?
-    private var looks = 0
-    private var slowest: TimeInterval = 0
+    private var looks: Int
+    private var slowest: TimeInterval
+    private var unseenInARow = 0
 
     public init(
         errand: PhoneErrand,
@@ -162,6 +170,7 @@ public actor PhoneLookUp {
         app: PhoneAppToOpen,
         time: any PhoneTime,
         proven: Bool = false,
+        after earlier: PhoneLookUpReport? = nil,
         about: @escaping @Sendable (String) async -> Void = { _ in }
     ) {
         self.errand = errand
@@ -171,6 +180,10 @@ public actor PhoneLookUp {
         self.time = time
         self.proven = proven
         self.about = about
+        done = earlier?.done ?? []
+        shortcuts = earlier?.shortcuts ?? PhoneShortcuts()
+        looks = earlier?.looks ?? 0
+        slowest = earlier?.slowestLook ?? 0
     }
 
     public func run(until deadline: TimeInterval) async -> PhoneLookUpReport {
@@ -180,6 +193,7 @@ public actor PhoneLookUp {
             var found: PhoneLookUpReport.Result?
             while found == nil {
                 guard time.now < deadline else { throw await over(.outOfTime) }
+                while await errand.lostSight { picture = try await seeAgain() }
                 let (look, seen) = try await decide(on: picture)
                 picture = seen
                 await noteTheDoor(look.decision)
@@ -208,7 +222,7 @@ public actor PhoneLookUp {
         }
         let report = PhoneLookUpReport(
             result: result,
-            steps: done.filter { $0.outcome != .refused }.suffix(Self.stepsReported).map(\.note),
+            done: done,
             end: await errand.end ?? .finished,
             looks: looks,
             slowestLook: slowest,
@@ -255,6 +269,13 @@ public actor PhoneLookUp {
         return opened.picture
     }
 
+    private func seeAgain() async throws -> PhonePicture {
+        path.breakOff()
+        unseenInARow += 1
+        guard unseenInARow < PhoneErrand.ineffectiveInARow else { throw await over(.noEffect) }
+        return try await openBySearch(from: try await errand.seeAgain())
+    }
+
     private static func topmost(_ name: String, in words: [ScreenWord]) -> ScreenSpot? {
         words.filter { $0.plain == ScreenWord.plain(name) }.min { $0.box.top < $1.box.top }?.middle
     }
@@ -279,6 +300,7 @@ public actor PhoneLookUp {
             outcome = try await errand.act(on: planned.id, steps: orders, riskyButtons: moved.risky)
             if outcome.done > 0 { shortcuts.realigned += 1 }
         }
+        if outcome.isWhole { unseenInARow = 0 }
         remember(PhoneStepDone(note: note, outcome: Self.said(outcome), detail: outcome.refusal?.rawValue))
         if weight == .sameEveryTime, outcome.isWhole, outcome.done == orders.count, orders == steps,
            let walked = await routes.steps(orders, before: outcome.before, words: words) {
@@ -321,6 +343,7 @@ public actor PhoneLookUp {
             walked.append(step)
         }
         let whole = walked.count == count
+        if whole { unseenInARow = 0 }
         shortcuts.steps += walked.count
         if !whole {
             shortcuts.lost += 1

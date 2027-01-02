@@ -60,7 +60,8 @@ struct PhoneManners {
     var sheetLasts: TimeInterval = 0
     var ignoresHome = false
     var aimsOff = 0.0
-    var quietWhenStill = false
+    var tellsWhenStill = false
+    var oneHomePage = false
     var targetMovesDown = 0.0
     var payBesideFrom: Int?
     var wordGoneFrom: Int?
@@ -76,7 +77,7 @@ extension HandOrder {
     }
 }
 
-final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable {
+final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, SharedScreen, @unchecked Sendable {
     static let width = 393
     static let height = 852
     static let top = 59.0
@@ -98,7 +99,8 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
     var banner = false
     var call = false
     var sideways = false
-    var recordingStalls = false
+    var sharingStopped = false
+    var goesDark = false
     var changesLate = false
     var popsAfterTyping = false
     var offered: [PhoneRoute] = []
@@ -198,12 +200,12 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
                 scene = pending.scene
                 self.pending = nil
             }
-            if !recordingStalls, now - delivered >= manners.betweenPictures {
+            if !sharingStopped, !goesDark, now - delivered >= manners.betweenPictures {
                 delivered = now
                 let late = manners.pictureLag + manners.pictureLagJitter * dice.next()
                 let frame = FakeFrame(takenAt: now, shades: draw(), sceneNumber: scene.number)
-                if manners.quietWhenStill, given == drawn?.key {
-                    await errand.seeNothingNew(at: now)
+                if given == drawn?.key {
+                    if manners.tellsWhenStill { await errand.seeNothingNew(at: now) }
                 } else {
                     given = drawn?.key
                     waiting.append((now + late, frame))
@@ -213,6 +215,15 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             waiting.removeAll { $0.arrives <= now }
             for item in ready.sorted(by: { $0.arrives < $1.arrives }) { await errand.see(item.frame) }
         }
+    }
+
+    var isShowing: Bool { !sharingStopped }
+
+    func sharesAgain() {
+        sharingStopped = false
+        goesDark = false
+        given = nil
+        waiting = []
     }
 
     func recordsAgain(withPicture: Bool) {
@@ -267,7 +278,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             searching = true
             searched = ""
         case let .swipe(from, to, _):
-            if onHome, homePage == (from.x > to.x ? 0 : 1) {
+            if onHome, !manners.oneHomePage, homePage == (from.x > to.x ? 0 : 1) {
                 pageSlide = (homePage, now)
                 homePage = 1 - homePage
             }
@@ -301,12 +312,12 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             forbidden += 1
             return
         }
-        guard !manners.ignoresTaps else { return }
         if onHome {
             if searching, !(searched == manners.searchFinds && Self.searchRow.holds(x, y)) { return }
             opening = now + manners.opensAfter
             return
         }
+        guard !manners.ignoresTaps else { return }
         guard scene.target.holds(x, y) else {
             strays += 1
             return

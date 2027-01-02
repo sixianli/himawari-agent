@@ -93,6 +93,8 @@ private actor Server: PhoneErrandServer {
         #expect(Set(start.keys) == ["touches", "offBy", "homes", "left", "turns", "pictures", "mostChanged"])
         #expect(start["offBy"] is NSNull)
         #expect(start["left"] as? Bool == false)
+        let screen = try #require(without["screen"] as? [String: Int])
+        #expect(screen == ["rounds": 1, "slowestArrivalMs": 0, "stillNotices": 0, "unseenTouches": 0])
     }
 
     @Test func theNumbersSayWhetherTheCardOpenedAndWhyNot() throws {

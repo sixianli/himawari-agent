@@ -41,6 +41,13 @@ public struct PhoneErrandStartNumbers: Encodable, Sendable, Equatable {
     }
 }
 
+public struct PhoneErrandScreenNumbers: Encodable, Sendable, Equatable {
+    public let rounds: Int
+    public let slowestArrivalMs: Int
+    public let stillNotices: Int
+    public let unseenTouches: Int
+}
+
 public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let end: String
     public let appVersion: String
@@ -59,6 +66,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let times: [String: Int]?
     public let sharing: PhoneErrandSharingNumbers?
     public let shortcuts: PhoneShortcuts
+    public let screen: PhoneErrandScreenNumbers
 
     public init(
         _ report: PhoneLookUpReport,
@@ -72,6 +80,12 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
         self.times = times?.milliseconds
         self.sharing = sharing
         shortcuts = report.shortcuts
+        screen = PhoneErrandScreenNumbers(
+            rounds: report.rounds,
+            slowestArrivalMs: Self.milliseconds(report.tally.slowestArrival),
+            stillNotices: report.tally.stillNotices,
+            unseenTouches: report.tally.unseenTouches
+        )
         self.trouble = trouble
         self.card = card?.told
         start = PhoneErrandStartNumbers(report.tally.start)
@@ -91,7 +105,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     private static func milliseconds(_ seconds: TimeInterval) -> Int { Int((max(0, seconds) * 1000).rounded()) }
 
     private enum Key: String, CodingKey {
-        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card, times, sharing, shortcuts
+        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card, times, sharing, shortcuts, screen
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -114,6 +128,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
         try values.encodeIfPresent(times, forKey: .times)
         try values.encodeIfPresent(sharing, forKey: .sharing)
         try values.encode(shortcuts, forKey: .shortcuts)
+        try values.encode(screen, forKey: .screen)
     }
 }
 
