@@ -77,7 +77,11 @@ CREATE INDEX run_execution_leases_expiry
   ON run_execution_leases(owner_id, agent_id, expires_at)
   WHERE released_at IS NULL;
 
-CREATE TABLE model_invocation_identities_rebuilt (
+CREATE TEMP TABLE saved_model_invocation_identities AS SELECT * FROM model_invocation_identities;
+
+DROP TABLE model_invocation_identities;
+
+CREATE TABLE model_invocation_identities (
   owner_id TEXT NOT NULL,
   agent_id TEXT NOT NULL,
   run_id TEXT NOT NULL,
@@ -160,32 +164,9 @@ CREATE TABLE model_invocation_identities_rebuilt (
   )
 ) STRICT;
 
-INSERT INTO model_invocation_identities_rebuilt (
-  owner_id, agent_id, run_id, logical_slot, sequence, invocation_id, model_ref, provider, model,
-  model_version, data_classification, source, ordinal, pricing_input, pricing_output,
-  pricing_cache_read, pricing_cache_write, pricing_fingerprint, estimated_cost_micros,
-  budget_account_id, budget_operation_key, authority_lease_id, authority_deployment_id,
-  authority_epoch, authority_fencing_token, execution_lease_id,
-  execution_expected_lease_revision, execution_authority_lease_id,
-  execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
-  execution_fencing_token, execution_consumer_id, status, reserved_at, started_at, observed_at,
-  settled_at, released_at, actual_cost_micros, reason_code
-)
-SELECT
-  owner_id, agent_id, run_id, logical_slot, sequence, invocation_id, model_ref, provider, model,
-  model_version, data_classification, source, ordinal, pricing_input, pricing_output,
-  pricing_cache_read, pricing_cache_write, pricing_fingerprint, estimated_cost_micros,
-  budget_account_id, budget_operation_key, authority_lease_id, authority_deployment_id,
-  authority_epoch, authority_fencing_token, execution_lease_id,
-  execution_expected_lease_revision, execution_authority_lease_id,
-  execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
-  execution_fencing_token, execution_consumer_id, status, reserved_at, started_at, observed_at,
-  settled_at, released_at, actual_cost_micros, reason_code
-FROM model_invocation_identities;
+INSERT INTO model_invocation_identities SELECT * FROM saved_model_invocation_identities;
 
-DROP TABLE model_invocation_identities;
-
-ALTER TABLE model_invocation_identities_rebuilt RENAME TO model_invocation_identities;
+DROP TABLE saved_model_invocation_identities;
 
 CREATE INDEX model_invocation_identities_scope ON model_invocation_identities(owner_id, agent_id, run_id, logical_slot, sequence);
 
