@@ -1,0 +1,54 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "eb38867a67597eef48e4f2f14ac1ccfe299fbf05",
+    "units": [
+      "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeNew",
+      "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
+    ],
+    "known": [],
+    "id": "53241770679",
+    "nightly": true,
+    "at": "2027-01-02T03:25:44.429Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeNew",
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
