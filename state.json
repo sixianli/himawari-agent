@@ -6353,7 +6353,8 @@
     "53256124833",
     "53258040986",
     "53261560104",
-    "53261573419"
+    "53261573419",
+    "53264876824"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -9173,10 +9174,151 @@
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
           "ui:HimawariUITests/ChatOptionsTests/testAnAnswerAsLongAsARealOneKeepsItsTwoRemindersApartAndTheLineAboutTheFileReadable"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53264876824",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps",
+            "state": "passed",
+            "seconds": 67.058
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testAPressWhoseFingerDriftsAFewPointsOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne",
+            "state": "passed",
+            "seconds": 79.138
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault",
+            "state": "passed",
+            "seconds": 51.36
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+            "state": "failed",
+            "seconds": 135.887
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesAreNoLongerAmongThem",
+            "state": "passed",
+            "seconds": 37.744
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAProjectHasOneCardUnderItsLatestAnswerThatSaysHowFarItReallyIs",
+            "state": "passed",
+            "seconds": 55.488
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testATrashedChatCanBePutBackOrDeletedForGoodAndLeavesTheList",
+            "state": "passed",
+            "seconds": 38.072
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testDoubleTappingAWordBehindEmojiInYourOwnMessageSelectsThatWord",
+            "state": "passed",
+            "seconds": 39.649
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead",
+            "state": "passed",
+            "seconds": 37.68
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet",
+            "state": "passed",
+            "seconds": 32.174
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testShowingTheCameraOpensAWindowThatGrowsShrinksAndClosesWithOneTap",
+            "state": "passed",
+            "seconds": 51.134
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAnAnswerCutOffByTheConnectionStopsSayingItIsWorkingAndOneStillConnectedKeepsGoing",
+            "state": "passed",
+            "seconds": 30.31
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatPasswordTests/testCancellingTheCardKeepsItWaitingAndAChangedPageOffersToTakeOver",
+            "state": "passed",
+            "seconds": 41.346
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing",
+            "state": "passed",
+            "seconds": 30.111
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testListeningThatCouldNotStartSaysWhyAndTheUntouchedIntroDoesNot",
+            "state": "passed",
+            "seconds": 24.171
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAPlaceThatRefusedAiIsAllowedAgainAndTheListEmpties",
+            "state": "passed",
+            "seconds": 30.571
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot",
+            "state": "passed",
+            "seconds": 27.727
+          },
+          {
+            "unit": "ui:HimawariUITests/VoiceCallTests/testShowingThePhoneScreenIsChosenFromTheSameButtonAndNeedsNoWindow",
+            "state": "passed",
+            "seconds": 23.87
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAMemoryFromAFileOpensThatFilesMemoriesWithAnUndo",
+            "state": "passed",
+            "seconds": 32.741
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testDeletingAWholeEpisodeAsksFirst",
+            "state": "passed",
+            "seconds": 24.01
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser",
+            "state": "passed",
+            "seconds": 36.164
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testPressingTheWordsBesideHimawariOpensTheMenuOfTheAnswer",
+            "state": "passed",
+            "seconds": 18.809
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAShortRoundShowsNoClockAndNoSize",
+            "state": "passed",
+            "seconds": 14.373
+          },
+          {
+            "unit": "ui:HimawariUITests/BackgroundWorkTests/testAStepShowsItsResultAndKeepsEverythingElseInTheFullRecord",
+            "state": "passed",
+            "seconds": 25.169
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheRowSaysWhatIsBeingThoughtAboutOnceItIsKnown",
+            "state": "passed",
+            "seconds": 14.567
+          },
+          {
+            "unit": "ui:HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar",
+            "state": "passed",
+            "seconds": 15.574
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
+            "state": "passed",
+            "seconds": 11.943
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testAnAnswerAsLongAsARealOneKeepsItsTwoRemindersApartAndTheLineAboutTheFileReadable",
+            "state": "passed",
+            "seconds": 15.7
+          }
+        ]
       },
       {
         "id": "part-17",
