@@ -1,3 +1,4 @@
+export const TEST_OWNER: string;
 export interface WalkedBrowser {
   exec(request: Record<string, unknown>): Promise<Record<string, unknown>>;
   step(request: Record<string, unknown>): Promise<Record<string, unknown>>;
