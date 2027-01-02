@@ -59,8 +59,8 @@ interface FirstUseWording {
 const FIRST_USE: Readonly<Record<DeviceActionApprovalLocale, FirstUseWording>> = Object.freeze({
   "zh-CN": {
     lead: (minutes) =>
-      `这个只能在你手机的 App 里看。我来点${minutes === null ? "" : `，约 ${minutes} 分钟`}，这期间手机先别用。`,
-    goal: "要查",
+      `这个要在你手机的 App 里办。我来点${minutes === null ? "" : `，约 ${minutes} 分钟`}，这期间手机先别用。`,
+    goal: "要办",
     uses: "会看到",
     usesWhat: "整个屏幕，看完就丢，不存画面",
     once: "只这一次",
@@ -69,8 +69,8 @@ const FIRST_USE: Readonly<Record<DeviceActionApprovalLocale, FirstUseWording>> =
   },
   en: {
     lead: (minutes) =>
-      `This is only in an app on your phone. I’ll do the tapping${minutes === null ? "" : `, about ${minutes} min`}. Please leave the phone alone until I’m done.`,
-    goal: "To find",
+      `This has to be done in an app on your phone. I’ll do the tapping${minutes === null ? "" : `, about ${minutes} min`}. Please leave the phone alone until I’m done.`,
+    goal: "To do",
     uses: "Sees",
     usesWhat: "Your whole screen, never kept",
     once: "Just This Once",
@@ -79,8 +79,8 @@ const FIRST_USE: Readonly<Record<DeviceActionApprovalLocale, FirstUseWording>> =
   },
   ja: {
     lead: (minutes) =>
-      `これは iPhone のアプリでしか見られません。代わりに操作します${minutes === null ? "" : `（約${minutes}分）`}。その間は iPhone を触らないでください。`,
-    goal: "調べること",
+      `これは iPhone のアプリで行います。代わりに操作します${minutes === null ? "" : `（約${minutes}分）`}。その間は iPhone を触らないでください。`,
+    goal: "すること",
     uses: "見えるもの",
     usesWhat: "画面全体。見たらすぐ捨て、保存しません",
     once: "今回だけ",

@@ -462,9 +462,9 @@ public final class AppModel {
         }
     }
 
-    private func lookingInApps(api: DeviceAPI, store: FileLocalStore) -> DeviceActionHandler? {
+    private func lookingInApps(api: DeviceAPI, store: FileLocalStore, sharing: PhoneSharingChoice) -> DeviceActionHandler? {
         #if os(iOS)
-        return PhoneAppsHere.handler(server: api, store: store) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
+        return PhoneAppsHere.handler(server: api, store: store, sharing: sharing) { [weak self] in self?.voiceCalls?.conversation.active ?? false }
         #else
         return nil
         #endif
@@ -487,6 +487,8 @@ public final class AppModel {
             if settings.object(forKey: signedInAt) == nil { settings.set(Date.distantPast, forKey: signedInAt) }
             let heartbeat = heartbeat
             let switches = SenseSwitches(store: store)
+            let sharing = PhoneSharingChoice(store: store)
+            let looksInApps = lookingInApps(api: api, store: store, sharing: sharing)
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
@@ -496,12 +498,13 @@ public final class AppModel {
                     findsMessages: findsMessages,
                     turnOnMessages: turnOnMessages,
                     files: api,
-                    lookingInApps: lookingInApps(api: api, store: store)
+                    lookingInApps: looksInApps
                 ),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
             self.actions = actions
+            actions.sharing = looksInApps.map { _ in sharing }
             actions.access.folders = DeviceFiles.shared.map(FolderKeeper.init)
             actions.access.foldersChanged = { [weak self] in self?.onFoldersChanged?() }
             #if os(iOS)

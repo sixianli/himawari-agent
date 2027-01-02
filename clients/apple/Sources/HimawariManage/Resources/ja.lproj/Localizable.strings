@@ -93,3 +93,5 @@
 "access.openHealth" = "「ヘルスケア」を開く";
 "access.turnOn" = "オンにする";
 "access.systemAsksNext" = "同意すると、システムが「%@」について一度確認します。";
+"phoneSharing.staysOn" = "終わっても画面の共有を続ける";
+"phoneSharing.note" = "次にアプリを操作するとき、共有をタップし直す必要がありません。使っていない間は見ません。24 時間使わなければ自動で終わります。";

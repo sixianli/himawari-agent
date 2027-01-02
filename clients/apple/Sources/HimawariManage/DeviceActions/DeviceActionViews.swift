@@ -834,6 +834,19 @@ public struct DeviceAbilitiesSection: View {
     }
 }
 
+struct PhoneSharingSection: View {
+    @Bindable var sharing: PhoneSharingChoice
+
+    var body: some View {
+        Section {
+            Toggle(L.text("phoneSharing.staysOn"), isOn: $sharing.staysOn)
+                .accessibilityIdentifier("phone-sharing.stays-on")
+        } footer: {
+            Text(L.text("phoneSharing.note")).foregroundStyle(Color.hmMuted)
+        }
+    }
+}
+
 struct PermissionAbilitiesPage: View {
     let model: DeviceActionsModel
     let permissionId: String
@@ -853,6 +866,7 @@ struct PermissionAbilitiesPage: View {
                     }
                 }
                 AbilitiesListSection(model: model, abilities: model.abilities(under: permissionId))
+                if model.runsPhoneApps(under: permissionId), let sharing = model.sharing { PhoneSharingSection(sharing: sharing) }
                 AbilityProblemRow(store: model.abilityStore)
             }
         }

@@ -9,6 +9,7 @@ import {
 import {
   processStep,
   processStepOnOwnerMac,
+  type StepMotion,
   stepFields,
   type ThreadExecutionRecord,
   type ThreadRoundProgress,
@@ -44,6 +45,7 @@ import type {
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
+import { phoneErrandAwaitsPayment } from "./phone-errand.js";
 import {
   CONVERSATION_RECALL_USED_EVENT,
   splitRecallCitations,
@@ -121,6 +123,8 @@ export function modelToolActivity(
 }
 
 export const APP_ACTION_TOOL_NAME = "app_action";
+const DEVICE_ACTION_TOOL_NAME = "device_action";
+const WAITS_FOR_YOU_ON_THE_PHONE: StepMotion = "mobile.wait";
 
 export type AppFieldTitles = (app: string, tool: string) => Readonly<Record<string, string>>;
 
@@ -139,13 +143,15 @@ function toolOutput(
   toolName: string,
   locale: string,
   titles: AppFieldTitles | undefined,
-): Pick<ThreadExecutionRecord, "output" | "fields"> {
+): Pick<ThreadExecutionRecord, "output" | "fields"> & { readonly motion?: string } {
+  const awaitsPayment = toolName === DEVICE_ACTION_TOOL_NAME && phoneErrandAwaitsPayment(output);
   let value: unknown;
   if (titles && toolName === APP_ACTION_TOOL_NAME)
     try {
       value = JSON.parse(output);
     } catch {}
   return {
+    ...(awaitsPayment ? { motion: WAITS_FOR_YOU_ON_THE_PHONE } : {}),
     output,
     fields: stepFields({
       toolName,

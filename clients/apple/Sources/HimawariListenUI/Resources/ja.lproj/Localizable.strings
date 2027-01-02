@@ -95,6 +95,12 @@
 "live.phone.over" = "通話が終わりました";
 "live.phone.hangUp" = "電話を切る";
 "live.errand.working" = "iPhone に触れないでください";
+"live.errand.watching" = "画面を見ています。触れないでください";
+"live.errand.resting" = "画面は共有中、今は見ていません";
+"live.errand.resting.line" = "次回は共有し直す必要がありません";
+"live.errand.short.resting" = "見ていません";
+"live.errand.yours" = "あなたの番です。支払いを押してください";
+"live.errand.short.yours" = "支払い";
 "live.errand.done" = "完了。iPhone をお返しします";
 "live.errand.stopped" = "停止。iPhone をお返しします";
 "live.errand.short.working" = "操作中";

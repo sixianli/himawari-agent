@@ -129,6 +129,26 @@ describe("[ADR-0385] names of the fields in a recorded step", () => {
     ]);
   });
 
+  it("[ADR-0453] the step that left the phone on the payment page shows it is waiting for you, any other result keeps its own motion", async () => {
+    const motionAfter = async (done: Record<string, unknown>) => {
+      const { records } = await reading(
+        {
+          name: "device_action",
+          arguments: { action: "phone_apps.look_up", arguments: { app: "示例外卖" } },
+        },
+        JSON.stringify({ done: true, evidence: { done } }),
+        { answerLocale: "zh-CN" },
+      );
+      return records.filter(({ kind }) => kind === "tool").map(({ motion }) => motion);
+    };
+    expect(await motionAfter({ ready: "乙店冰美式 4.3 元", steps: [] })).toEqual([
+      "mobile.tap",
+      "mobile.wait",
+    ]);
+    for (const other of [{ answer: "照片，42 GB" }, { stopped: "点了没反应" }])
+      expect((await motionAfter(other))[1]).not.toBe("mobile.wait");
+  });
+
   it("[reverse] names nothing in a result that is plain text", async () => {
     const { records } = await reading(
       { name: "bash", arguments: { command: "ls" } },

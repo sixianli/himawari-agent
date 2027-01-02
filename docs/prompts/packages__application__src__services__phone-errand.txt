@@ -11,19 +11,39 @@
 你刚才的回答不能用：⟦problem⟧。看着同一张画面重新回一个 JSON。
 
 == phone-errand.asked ==
-用途：看手机画面前先说清：用哪个 App、查什么、到现在做了哪些步
+用途：看手机画面前先说清：用哪个 App、办什么、到现在做了哪些步
 位置：last-user-message　输出：free-text
 运行时填入：app、goal、done（下面用 ⟦名字⟧ 标出）
 ----
 用的 App：⟦app⟧
-要查的：⟦goal⟧
+要办的：⟦goal⟧
 到现在做过的：
 ⟦done⟧
+
+== phone-errand.checked ==
+用途：把关前说清：用哪个 App、要办什么、正要点哪里
+位置：last-user-message　输出：free-text
+运行时填入：app、goal、spot、note（下面用 ⟦名字⟧ 标出）
+----
+用的 App：⟦app⟧
+要办的：⟦goal⟧
+正要点的地方（千分之几，左上角是 [0,0]）：⟦spot⟧
+点的人说：⟦note⟧
+
+== phone-errand.routes ==
+用途：从现在这个手机画面开始、以前走通过的几条路，让模型挑能照走的
+位置：last-user-message　输出：free-text
+运行时填入：routes（下面用 ⟦名字⟧ 标出）
+----
+
+
+以前走通过的路，都从现在这个画面开始：
+⟦routes⟧
 
 == phone-errand.words ==
 用途：跟在手机画面后面：手机认出来的字、每段的编号和位置
 位置：last-user-message　输出：free-text
-运行时填入：words、problem（下面用 ⟦名字⟧ 标出）
+运行时填入：words、routes、problem（下面用 ⟦名字⟧ 标出）
 ----
 上面是现在的画面。手机认出来的字（编号、位置的中心、字；可能认错，以画面为准）：
-⟦words⟧⟦problem⟧
+⟦words⟧⟦routes⟧⟦problem⟧

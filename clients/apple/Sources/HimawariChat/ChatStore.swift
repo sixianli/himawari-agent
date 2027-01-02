@@ -32,6 +32,7 @@ public final class ChatStore {
     let outlines = ObservedByKey<ChatOutline>()
     private let ongoingOutlines = ObservedByKey<OngoingOutline>()
     private let motions = ObservedByKey<String>()
+    private let phoneLeft = ObservedByKey<Date>()
     private let pages = ObservedByKey<ProcessStep>()
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
@@ -319,6 +320,7 @@ public final class ChatStore {
         let outline = outlines.peek(threadId)
         let taken = outline?.newestRun.flatMap { run in executions.peek(run.runId).map { readings.steps(of: run.runId, records: $0) } } ?? []
         motions.tell((taken.last(where: \.isUnderWay) ?? taken.last)?.motion, for: threadId)
+        phoneLeft.tell(taken.phoneLeftForYouAt, for: threadId)
         pages.tell(outline?.runs.last.flatMap { ProcessStep.inBrowser(executions.peek($0.runId) ?? []).last(where: \.showsPage) }, for: threadId)
     }
 
@@ -760,6 +762,8 @@ public final class ChatStore {
     func newestState(in threadId: String) -> ProcessLine? {
         outlines[threadId]?.newestRun?.progress?.line
     }
+
+    func phoneWaitsForYou(in threadId: String) -> Bool { Date().isWhilePhoneWaits(since: phoneLeft[threadId]) }
 
     func newestMotion(in threadId: String) -> String? {
         motions[threadId]

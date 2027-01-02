@@ -2237,7 +2237,7 @@ db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:
     expect(good.all).toContain('"end":"found","app":"520","board":"finger-1","looks":9,"taps":20');
     expect(good.all).not.toContain("dact_1");
     expect(good.all).toContain(
-      '"refusals":{"moved":1},"why":null,"fault":null,"start":null,"card":null}',
+      '"refusals":{"moved":1},"why":null,"fault":null,"start":null,"card":null,"times":null,"model_ms":null,"sharing":null,"shortcuts":null}',
     );
     expect(
       says([
@@ -2248,10 +2248,14 @@ db.prepare("INSERT OR REPLACE INTO product_state_records VALUES ('phone-errands:
           fault: "CBATTErrorDomain 15",
           start: { touches: 3, left: false },
           card: "off",
+          times: { wake: 1200 },
+          modelMs: 3400,
+          sharing: { again: true },
+          shortcuts: { door: "search", walked: 1 },
         },
       ]).all,
     ).toContain(
-      '"why":"notPaired","fault":"CBATTErrorDomain 15","start":{"touches":3,"left":false},"card":"off"}',
+      '"why":"notPaired","fault":"CBATTErrorDomain 15","start":{"touches":3,"left":false},"card":"off","times":{"wake":1200},"model_ms":3400,"sharing":{"again":true},"shortcuts":{"door":"search","walked":1}}',
     );
     expect(says([errand(49, 49, 100)]).sum.proven_on_the_phone).toBe(false);
     expect(says([errand(50, 47, 100)]).sum.proven_on_the_phone).toBe(false);

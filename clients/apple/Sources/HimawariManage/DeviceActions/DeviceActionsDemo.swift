@@ -1,6 +1,17 @@
 #if DEBUG
 import Foundation
 import HimawariCore
+import SwiftUI
+
+public struct DemoPhoneSharingPage: View {
+    @State private var actions = DeviceActionsModel.demoPhoneSharing()
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack { PermissionAbilitiesPage(model: actions, permissionId: "phone-hand") }
+    }
+}
 
 public extension DeviceActionsModel {
     static func demo(empty: Bool = false, calendarAllowed: Bool = false, abilitiesRead: Bool = true, offline: Bool = false, refused: Bool = false) -> DeviceActionsModel {
@@ -117,6 +128,13 @@ public extension DeviceActionsModel {
 
     static func demoPhoneApp() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.phoneApp, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
+    static func demoPhoneSharing() -> DeviceActionsModel {
+        let board = PermissionState(id: "phone-hand", name: "蓝牙", purpose: "要在别的 App 里替你看或查东西时，Himawari 用蓝牙叫醒那块小板子，由它点这台 iPhone。平时不连。", settingsPath: "“设置 › Himawari”", status: .authorized)
+        let model = DeviceActionsModel(pending: [], handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [board], permissionOfAction: ["phone_apps.look_up": board.id])
+        model.sharing = PhoneSharingChoice(store: MemoryLocalStore())
+        return model
     }
 
     static func demoAccess(runIds: [String]) -> DeviceActionsModel {
@@ -456,9 +474,9 @@ enum DeviceActionsDemo {
     [
       {"approvalRequestId":"apr_demo_phone_app","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_phone_app","finalRisk":"medium",
        "recentAuthenticationRequired":false,"requestedAt":"2026-12-31T09:11:00.000Z","expiresAt":"9999-12-31T23:59:59.999Z","decidedAt":null,
-       "display":{"displayTitle":"用你的手机操作“设置”，只看只查","bodyPreview":"这个只能在你手机的 App 里看。我来点，约 1 分钟，这期间手机先别用。","askedBecause":{"kind":"no_rule_allows"},
+       "display":{"displayTitle":"用你的手机操作“设置”，付款由你点","bodyPreview":"这个要在你手机的 App 里办。我来点，约 1 分钟，这期间手机先别用。","askedBecause":{"kind":"no_rule_allows"},
                   "origin":null,
-                  "card":{"rows":[{"label":"要查","value":"手机还剩多少空间"},{"label":"会看到","value":"整个屏幕，看完就丢，不存画面"}],
+                  "card":{"rows":[{"label":"要办","value":"手机还剩多少空间"},{"label":"会看到","value":"整个屏幕，看完就丢，不存画面"}],
                           "warnings":[],"fields":[],"confirm":"只这一次","always":"以后都行","decline":"不用"}},
        "intent":{"capabilityRef":"owner.device.action","operation":"phone_apps.look_up","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-phone-app",
                  "intentId":"owner-scope:phone-app","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}

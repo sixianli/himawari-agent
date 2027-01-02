@@ -652,7 +652,7 @@ public struct ChatView: View {
             offline: store.offlineShown,
             awaitingReply: store.awaitsReply(in: threadId),
             composing: inputFocused && draft.hasWords,
-            ownerAwaited: awaitingOwner > 0
+            ownerAwaited: awaitingOwner > 0 || store.phoneWaitsForYou(in: threadId)
         )
     }
 

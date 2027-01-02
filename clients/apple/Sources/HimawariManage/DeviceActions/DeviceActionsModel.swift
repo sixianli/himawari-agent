@@ -41,6 +41,7 @@ public final class DeviceActionsModel {
     typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?, _ keptFiles: [String]) async throws -> ApprovalResponse
 
     @ObservationIgnored public let phoneCards: PhoneCards?
+    @ObservationIgnored public var sharing: PhoneSharingChoice?
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let send: Send?
     #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
@@ -176,6 +177,8 @@ public final class DeviceActionsModel {
     func abilities(under permissionId: String) -> [DeviceAbility] {
         (abilityStore.abilities ?? []).filter { permissionOfAction[$0.action] == permissionId }
     }
+
+    func runsPhoneApps(under permissionId: String) -> Bool { permissionOfAction["phone_apps.look_up"] == permissionId }
 
     var abilitiesWithoutPermission: [DeviceAbility] {
         let known = Set(permissions.map(\.id))

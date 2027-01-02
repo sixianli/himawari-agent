@@ -403,7 +403,7 @@ export const TOOL_RESULT_OFFER_OPTIONS_REJECTED = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-message-options.ts"],
   layer: "tools",
   output: "free-text",
-  text: "选项没有挂上：options 最多 3 项，多了就把意思重叠的合成一个、讲解写进回答、只留最可能选的，再重给；每项要有 label，几项按钮上的字不能一样；带 action 的，tool 要是这一轮能用、有后果的工具，arguments 要是对象；只是看和查的动作（包括用手机里的 App 查）不做成选项，用户要的事还没做完就自己接着做，真要用户拿主意就给不带 action 的短句；填了 proposal 的，summary 和 basis 都要写，basis 要写出具体凭哪几句话或哪几条记忆，写不出依据就不要提这件事。改好再调用一次，或者不给选项。",
+  text: "选项没有挂上：options 最多 3 项，多了就把意思重叠的合成一个、讲解写进回答、只留最可能选的，再重给；每项要有 label，几项按钮上的字不能一样；带 action 的，tool 要是这一轮能用、有后果的工具，arguments 要是对象；只是看和查的动作（包括用手机里的 App 查或买）不做成选项，用户要的事还没做完就自己接着做，真要用户拿主意就给不带 action 的短句；填了 proposal 的，summary 和 basis 都要写，basis 要写出具体凭哪几句话或哪几条记忆，写不出依据就不要提这件事。改好再调用一次，或者不给选项。",
 });
 
 export const TOOL_RECORD_PROPOSAL_OUTCOME = fixedPrompt({

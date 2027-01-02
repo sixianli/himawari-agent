@@ -34,6 +34,7 @@ import {
   PHONE_ERRAND_ACTION,
   PHONE_ERRAND_APP_CHARACTERS,
   PHONE_ERRAND_GOAL_CHARACTERS,
+  PHONE_ERRAND_LINK_CHARACTERS,
   PHONE_ERRAND_MINUTES_AT_MOST,
   phoneErrandTold,
 } from "./phone-errand.js";
@@ -802,6 +803,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         maximum: PHONE_ERRAND_MINUTES_AT_MOST,
       },
       again: { type: "boolean", required: false },
+      link: text(PHONE_ERRAND_LINK_CHARACTERS, false),
     },
     target: null,
     actionKind: "READ",
@@ -812,9 +814,9 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
       named: "app",
       permission: (app) =>
         label(
-          `用你的手机操作“${app}”，只看只查`,
-          `Use “${app}” on your phone, only to look things up`,
-          `iPhone の「${app}」を操作して調べる（見るだけ）`,
+          `用你的手机操作“${app}”，付款由你点`,
+          `Use “${app}” on your phone. You do the paying`,
+          `iPhone の「${app}」を操作する（支払いはあなたが押す）`,
         ),
     },
     takesMinutes: "minutes",
@@ -825,11 +827,11 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     snapshotBefore: false,
     reversible: true,
     usage: TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP.text,
-    title: label("用手机里的 App 查", "Look it up in a phone app", "iPhone のアプリで調べる"),
+    title: label("用手机里的 App 办", "Do it in a phone app", "iPhone のアプリでする"),
     abilityTitle: label(
-      "用手机里的 App 看和查",
-      "Look things up in your phone apps",
-      "iPhone のアプリで見る・調べる",
+      "用手机里的 App 查、办到付款前",
+      "Use your phone apps, up to paying",
+      "iPhone のアプリで調べる・支払い前まで進める",
     ),
     confirmLabel: label("只这一次", "Just This Once", "今回だけ"),
     declineLabel: label("不用", "Not Now", "使わない"),
@@ -837,8 +839,8 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
       detail((locale) => {
         const { app, goal } = args;
         if (locale === "en") return `In “${app}” on this iPhone: ${goal}`;
-        if (locale === "ja") return `この iPhone の「${app}」で調べる：${goal}`;
-        return `在这台 iPhone 的“${app}”里查：${goal}`;
+        if (locale === "ja") return `この iPhone の「${app}」で：${goal}`;
+        return `在这台 iPhone 的“${app}”里：${goal}`;
       }),
   },
   {

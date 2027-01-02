@@ -50,7 +50,7 @@ public struct PhoneErrandCard<Stop: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            if state.phase == .working {
+            if state.phase.canStop {
                 stop
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -67,6 +67,9 @@ extension PhoneErrandLiveState.Phase {
     public var title: String {
         switch self {
         case .working: L.text("live.errand.working")
+        case .watching: L.text("live.errand.watching")
+        case .resting: L.text("live.errand.resting")
+        case .yours: L.text("live.errand.yours")
         case .done: L.text("live.errand.done")
         case .stopped: L.text("live.errand.stopped")
         }
@@ -74,7 +77,9 @@ extension PhoneErrandLiveState.Phase {
 
     var short: String {
         switch self {
-        case .working: L.text("live.errand.short.working")
+        case .working, .watching: L.text("live.errand.short.working")
+        case .resting: L.text("live.errand.short.resting")
+        case .yours: L.text("live.errand.short.yours")
         case .done: L.text("live.errand.short.done")
         case .stopped: L.text("live.errand.short.stopped")
         }
@@ -83,6 +88,7 @@ extension PhoneErrandLiveState.Phase {
 
 public enum PhoneErrandWords {
     public static var waking: String { L.text("live.errand.step.waking") }
+    public static var resting: String { L.text("live.errand.resting.line") }
     public static var aiming: String { L.text("live.errand.step.aiming") }
     public static var share: String { L.text("live.errand.step.share") }
     public static func opening(_ app: String) -> String { L.format("live.errand.step.opening", app) }
@@ -118,13 +124,25 @@ public struct PhoneErrandAttributes: ActivityAttributes {
 }
 
 public enum PhoneErrandActivities {
-    public static let keptAfter: TimeInterval = 600
+    public static let keptAfter = PhoneErrandLiveState.keptAfter
 
-    public static func begin(app: String, _ line: String, until: Date) async -> PhoneErrandCardNews {
+    private static var running: [Activity<PhoneErrandAttributes>] {
+        Activity<PhoneErrandAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+    }
+
+    public static func begin(app: String, _ line: String, until: Date, inFront: Bool) async -> PhoneErrandCardNews {
+        let content = ActivityContent(state: PhoneErrandLiveState(.working, line), staleDate: until)
+        if !inFront, let kept = running.first {
+            await kept.update(content, alertConfiguration: alert(content.state))
+            return .shown
+        }
         await endAll()
+        return open(app: app, content)
+    }
+
+    private static func open(app: String, _ content: ActivityContent<PhoneErrandLiveState>) -> PhoneErrandCardNews {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return .turnedOff }
         do {
-            let content = ActivityContent(state: PhoneErrandLiveState(.working, line), staleDate: until)
             _ = try Activity.request(attributes: PhoneErrandAttributes(app: app), content: content)
             return .shown
         } catch {
@@ -132,20 +150,32 @@ public enum PhoneErrandActivities {
         }
     }
 
-    public static func tell(_ line: String) async {
-        for activity in Activity<PhoneErrandAttributes>.activities {
-            await activity.update(ActivityContent(state: PhoneErrandLiveState(.working, line), staleDate: activity.content.staleDate))
+    private static func alert(_ state: PhoneErrandLiveState) -> AlertConfiguration {
+        AlertConfiguration(title: "\(state.phase.title)", body: "\(state.line)", sound: .default)
+    }
+
+    public static func rest() async {
+        let content = ActivityContent(state: PhoneErrandLiveState(.resting, PhoneErrandWords.resting), staleDate: nil)
+        guard let kept = running.first else {
+            _ = open(app: "", content)
+            return
+        }
+        await kept.update(content)
+    }
+
+    public static func endResting() async {
+        for activity in running where activity.content.state.phase == .resting { await activity.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    public static func tell(_ line: String, watching: Bool = false) async {
+        for activity in running {
+            await activity.update(ActivityContent(state: PhoneErrandLiveState(watching ? .watching : .working, line), staleDate: activity.content.staleDate))
         }
     }
 
     public static func finish(_ state: PhoneErrandLiveState) async -> Bool {
-        let shown = Activity<PhoneErrandAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
-        for activity in shown {
-            await activity.update(
-                ActivityContent(state: state, staleDate: nil),
-                alertConfiguration: AlertConfiguration(title: "\(state.phase.title)", body: "\(state.line)", sound: .default)
-            )
-        }
+        let shown = running
+        for activity in shown { await activity.update(ActivityContent(state: state, staleDate: nil), alertConfiguration: alert(state)) }
         return !shown.isEmpty
     }
 

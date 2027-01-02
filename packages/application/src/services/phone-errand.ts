@@ -1,12 +1,14 @@
 import {
   PHONE_ERRAND_AGAIN,
   PHONE_ERRAND_ASKED,
+  PHONE_ERRAND_CHECKED,
+  PHONE_ERRAND_ROUTES,
   PHONE_ERRAND_WORDS,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 
 export const PHONE_ERRAND_ACTION = "phone_apps.look_up";
-export const PHONE_APP_TARGET = "phone-app";
+export const PHONE_APP_TARGET = "phone-app-until-payment";
 export const PHONE_ERRAND_APP_CHARACTERS = 60;
 export const PHONE_ERRAND_GOAL_CHARACTERS = 1_000;
 export const PHONE_ERRAND_MINUTES_AT_MOST = 10;
@@ -16,6 +18,9 @@ export const PHONE_ERRAND_WORDS_AT_MOST = 600;
 export const PHONE_ERRAND_NOTE_CHARACTERS = 300;
 export const PHONE_ERRAND_ANSWER_CHARACTERS = 6_000;
 export const PHONE_ERRAND_TYPED_CHARACTERS = 200;
+export const PHONE_ERRAND_LINK_CHARACTERS = 500;
+export const PHONE_ERRAND_ROUTES_OFFERED = 12;
+export const PHONE_ERRAND_ROUTE_STEPS = 40;
 export const PHONE_ERRAND_PICTURE_SIDE = 4_096;
 
 export const PHONE_ERRAND_STEP_OUTCOMES = [
@@ -29,8 +34,11 @@ export type PhoneErrandStepOutcome = (typeof PHONE_ERRAND_STEP_OUTCOMES)[number]
 export const PHONE_ERRAND_LAST = ["worked", "no_effect", "wrong", "none"] as const;
 export type PhoneErrandLast = (typeof PHONE_ERRAND_LAST)[number];
 
-export const PHONE_ERRAND_STUCK = ["needs_owner", "would_change", "not_allowed", "cannot"] as const;
+const STUCK_BY_MODEL = ["needs_owner", "would_change", "not_allowed", "cannot"] as const;
+export const PHONE_ERRAND_READY = "ready_to_pay";
+export const PHONE_ERRAND_STUCK = [...STUCK_BY_MODEL, PHONE_ERRAND_READY, "might_commit"] as const;
 export type PhoneErrandStuck = (typeof PHONE_ERRAND_STUCK)[number];
+export const PHONE_ERRAND_CHANGES = ["nothing", "undoable", "final"] as const;
 
 export interface PhoneErrandWord {
   readonly text: string;
@@ -46,11 +54,20 @@ export interface PhoneErrandDone {
   readonly detail: string | null;
 }
 
+export const PHONE_ERRAND_ROUTE_MOVES = ["tap", "hold", "swipe", "type", "enter"] as const;
+
+export interface PhoneErrandRouteStep {
+  readonly do: (typeof PHONE_ERRAND_ROUTE_MOVES)[number];
+  readonly text?: string;
+  readonly at?: PhoneErrandSpot;
+}
+
 export interface PhoneErrandView {
   readonly width: number;
   readonly height: number;
   readonly words: readonly PhoneErrandWord[];
   readonly done: readonly PhoneErrandDone[];
+  readonly routes?: readonly (readonly PhoneErrandRouteStep[])[];
 }
 
 export type PhoneErrandSpot = readonly [number, number];
@@ -68,12 +85,23 @@ export type PhoneErrandMove =
   | { readonly do: "enter" }
   | { readonly do: "home" };
 
+export type PhoneErrandWeight = "same_every_time" | "this_time_only" | "changes_something";
+
 export type PhoneErrandDecision =
   | {
       readonly kind: "steps";
       readonly last: PhoneErrandLast;
       readonly risky: readonly PhoneErrandBox[];
       readonly steps: readonly PhoneErrandMove[];
+      readonly note: string;
+      readonly weight: PhoneErrandWeight;
+    }
+  | {
+      readonly kind: "follow";
+      readonly last: PhoneErrandLast;
+      readonly route: number;
+      readonly count: number;
+      readonly typed: readonly string[];
       readonly note: string;
     }
   | { readonly kind: "answer"; readonly last: PhoneErrandLast; readonly answer: string }
@@ -83,6 +111,16 @@ export type PhoneErrandDecision =
       readonly why: PhoneErrandStuck;
       readonly words: string;
     };
+
+export interface PhoneErrandReading {
+  readonly decision: PhoneErrandDecision;
+  readonly checkFirst: PhoneErrandSpot | null;
+}
+
+export interface PhoneErrandCheck {
+  readonly commits: boolean;
+  readonly why: string;
+}
 
 export const PHONE_ERRAND_ENDS = [
   "finished",
@@ -116,6 +154,7 @@ export const PHONE_ERRAND_REFUSALS = [
   "nearRiskyButton",
   "sameSpotAgain",
   "unclearRequest",
+  "pathChanged",
 ] as const;
 export type PhoneErrandRefusal = (typeof PHONE_ERRAND_REFUSALS)[number];
 
@@ -128,6 +167,33 @@ export interface PhoneErrandStart {
   readonly pictures: number;
   readonly mostChanged: number | null;
 }
+
+export const PHONE_ERRAND_TIMES = [
+  "wake",
+  "share",
+  "feel",
+  "start",
+  "words",
+  "cover",
+  "ask",
+  "hand",
+  "wait",
+] as const;
+export type PhoneErrandTimes = Readonly<Record<(typeof PHONE_ERRAND_TIMES)[number], number>>;
+
+export interface PhoneErrandSharing {
+  readonly again: boolean;
+  readonly proven: boolean;
+  readonly earlierMinutes: number | null;
+  readonly earlierErrands: number | null;
+  readonly earlierEnd: string | null;
+}
+
+export const PHONE_ERRAND_DOORS = ["link", "search", "eyes"] as const;
+const SHORTCUTS = ["offered", "walked", "steps", "lost", "realigned", "outOfDate"] as const;
+export type PhoneErrandShortcuts = Readonly<
+  Record<(typeof SHORTCUTS)[number], number> & { door: (typeof PHONE_ERRAND_DOORS)[number] }
+>;
 
 export interface PhoneErrandNumbers {
   readonly end: PhoneErrandEnd;
@@ -145,6 +211,9 @@ export interface PhoneErrandNumbers {
   readonly fault?: string;
   readonly start?: PhoneErrandStart;
   readonly card?: string;
+  readonly times?: PhoneErrandTimes;
+  readonly sharing?: PhoneErrandSharing;
+  readonly shortcuts?: PhoneErrandShortcuts;
 }
 
 export class PhoneErrandUnreadable extends Error {
@@ -204,6 +273,7 @@ const REFUSAL_WORDS: Readonly<Record<PhoneErrandRefusal, string>> = Object.freez
   nearRiskyButton: "离你标出的危险按钮太近",
   sameSpotAgain: "刚点过这里没反应，不再点",
   unclearRequest: "这一步写得不对",
+  pathChanged: "照走过的路走到一半，画面和上次对不上，停在这里",
 });
 
 type PhoneErrandStop = Exclude<PhoneErrandEnd, "finished"> | PhoneErrandStuck | "busy" | "paused";
@@ -234,7 +304,9 @@ const STOPPED_WORDS: Readonly<Record<PhoneErrandStop, string>> = Object.freeze({
   busy: "已经有一件事正在用手机",
   paused: "连着两次因为同一个原因停下，先不再走这条路",
   needs_owner: "接下来要登录、输密码、付款或过验证，只能用户自己来",
-  would_change: "再往下就会改动东西，只看只查时不做",
+  would_change: "再往下就会改动东西，或者做了收不回来，所以没有做",
+  ready_to_pay: "已经停在付款页，等用户自己点付款",
+  might_commit: "再点一下可能当场就扣钱或提交，所以没有点，由用户自己看",
   not_allowed: "这个 App 不许自动操作",
   cannot: "找不到、打不开或者看不清",
 });
@@ -261,9 +333,30 @@ const only = (value: Readonly<Record<string, unknown>>, keys: readonly string[])
 const spoken = (value: unknown, most: number): value is string =>
   typeof value === "string" && value.trim() !== "" && [...value].length <= most;
 
+function readsAsRoute(route: unknown): boolean {
+  return (
+    Array.isArray(route) &&
+    route.length > 0 &&
+    route.length <= PHONE_ERRAND_ROUTE_STEPS &&
+    route.every(
+      (step) =>
+        plain(step) &&
+        only(step, ["do", "text", "at"]) &&
+        (PHONE_ERRAND_ROUTE_MOVES as readonly unknown[]).includes(step["do"]) &&
+        (step["text"] === undefined || spoken(step["text"], PHONE_ERRAND_NOTE_CHARACTERS)) &&
+        (step["at"] === undefined || readsAsSpot(step["at"])),
+    )
+  );
+}
+
+const readsAsSpot = (value: unknown): value is PhoneErrandSpot =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value.every((part) => typeof part === "number" && part >= 0 && part <= 1);
+
 export function parsePhoneErrandView(value: unknown): PhoneErrandView | null {
-  if (!plain(value) || !only(value, ["width", "height", "words", "done"])) return null;
-  const { width, height, words, done } = value;
+  if (!plain(value) || !only(value, ["width", "height", "words", "done", "routes"])) return null;
+  const { width, height, words, done, routes } = value;
   if (
     !whole(width, 1, PHONE_ERRAND_PICTURE_SIDE) ||
     !whole(height, 1, PHONE_ERRAND_PICTURE_SIDE) ||
@@ -292,7 +385,12 @@ export function parsePhoneErrandView(value: unknown): PhoneErrandView | null {
       (PHONE_ERRAND_STEP_OUTCOMES as readonly unknown[]).includes(step["outcome"]) &&
       (step["detail"] === null || spoken(step["detail"], PHONE_ERRAND_NOTE_CHARACTERS)),
   );
-  return wordsFine && doneFine ? (value as unknown as PhoneErrandView) : null;
+  const routesFine =
+    routes === undefined ||
+    (Array.isArray(routes) &&
+      routes.length <= PHONE_ERRAND_ROUTES_OFFERED &&
+      routes.every(readsAsRoute));
+  return wordsFine && doneFine && routesFine ? (value as unknown as PhoneErrandView) : null;
 }
 
 function readsAsStart(value: unknown): value is PhoneErrandStart {
@@ -307,17 +405,63 @@ function readsAsStart(value: unknown): value is PhoneErrandStart {
   );
 }
 
+const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
+
+function readsAsTimes(value: unknown): value is PhoneErrandTimes {
+  return (
+    plain(value) &&
+    only(value, PHONE_ERRAND_TIMES) &&
+    PHONE_ERRAND_TIMES.every((name) => whole(value[name], 0, COUNT_AT_MOST))
+  );
+}
+
+function readsAsSharing(value: unknown): value is PhoneErrandSharing {
+  const earlier = ["earlierMinutes", "earlierErrands"];
+  return (
+    plain(value) &&
+    only(value, ["again", "proven", ...earlier, "earlierEnd"]) &&
+    typeof value["again"] === "boolean" &&
+    typeof value["proven"] === "boolean" &&
+    earlier.every((name) => value[name] === null || whole(value[name], 0, COUNT_AT_MOST)) &&
+    (value["earlierEnd"] === null || version(value["earlierEnd"]))
+  );
+}
+
+function readsAsShortcuts(value: unknown): value is PhoneErrandShortcuts {
+  return (
+    plain(value) &&
+    only(value, ["door", ...SHORTCUTS]) &&
+    (PHONE_ERRAND_DOORS as readonly unknown[]).includes(value["door"]) &&
+    SHORTCUTS.every((name) => whole(value[name], 0, COUNT_AT_MOST))
+  );
+}
+
 export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | null {
-  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault", "start", "card"];
+  const named = [
+    "end",
+    "appVersion",
+    "boardVersion",
+    "refusals",
+    "why",
+    "fault",
+    "start",
+    "card",
+    "times",
+    "sharing",
+    "shortcuts",
+  ];
   if (!plain(value) || !only(value, [...named, ...COUNTED])) return null;
-  const { end, appVersion, boardVersion, refusals, why, fault, start, card } = value;
-  const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
+  const { end, appVersion, boardVersion, refusals, why, fault, start, card, times } = value;
+  const { sharing, shortcuts } = value;
   const fine =
     (PHONE_ERRAND_ENDS as readonly unknown[]).includes(end) &&
     version(appVersion) &&
     (boardVersion === null || version(boardVersion)) &&
     [why, fault, card].every((said) => said === undefined || version(said)) &&
     (start === undefined || readsAsStart(start)) &&
+    (times === undefined || readsAsTimes(times)) &&
+    (sharing === undefined || readsAsSharing(sharing)) &&
+    (shortcuts === undefined || readsAsShortcuts(shortcuts)) &&
     COUNTED.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
     (value["hits"] as number) <= (value["taps"] as number) &&
     plain(refusals) &&
@@ -335,6 +479,10 @@ export function phoneErrandTold(
   const { done, ...others } = evidence;
   if (!plain(done) || done["stopped"] === undefined) return evidence;
   const { stopped, why, ...rest } = done;
+  if (stopped === PHONE_ERRAND_READY) {
+    const { words, ...steps } = rest;
+    return { ...others, done: { ready: words, ...steps } };
+  }
   const because =
     wordsFor(BOARD_WORDS, why) ??
     wordsFor(STOPPED_WORDS, why) ??
@@ -347,6 +495,20 @@ export function phoneErrandTold(
       ...rest,
     },
   };
+}
+
+export function phoneErrandAwaitsPayment(output: string): boolean {
+  const from = output.indexOf("{");
+  const to = output.lastIndexOf("}");
+  let value: unknown;
+  try {
+    value = JSON.parse(output.slice(from, to + 1));
+  } catch {
+    return false;
+  }
+  const evidence = plain(value) ? value["evidence"] : undefined;
+  const done = plain(evidence) ? evidence["done"] : undefined;
+  return plain(done) && typeof done["ready"] === "string";
 }
 
 export function phoneErrandAsked(
@@ -368,6 +530,43 @@ export function phoneErrandAsked(
   });
 }
 
+export function phoneErrandChecked(
+  task: { readonly app: string; readonly goal: string },
+  spot: PhoneErrandSpot,
+  note: string,
+): string {
+  return renderPrompt(PHONE_ERRAND_CHECKED, {
+    app: task.app,
+    goal: task.goal,
+    spot: `[${spot.map((part) => Math.round(part * SCALE)).join(",")}]`,
+    note,
+  });
+}
+
+const WAYS: Readonly<Record<string, string>> = Object.freeze({
+  tap: "点",
+  hold: "按住",
+  swipe: "滑一下",
+  type: "打字",
+  enter: "按回车",
+});
+
+function routeTold(route: readonly PhoneErrandRouteStep[]): string {
+  return route
+    .map(({ do: move, text, at }, index) => {
+      const spot = at?.map((part) => Math.round(part * SCALE)).join(",");
+      const aim = text === undefined ? (spot ? `[${spot}] 没有字的地方` : "") : `“${text}”`;
+      return `(${index + 1}) ${WAYS[move]}${aim}`;
+    })
+    .join(" → ");
+}
+
+function routesTold({ routes = [] }: PhoneErrandView): string {
+  if (routes.length === 0) return "";
+  const told = routes.map((route, index) => `${index + 1}. ${routeTold(route)}`).join("\n");
+  return renderPrompt(PHONE_ERRAND_ROUTES, { routes: told });
+}
+
 export function phoneErrandWords(view: PhoneErrandView, problem: string | null): string {
   const { width, height, words } = view;
   return renderPrompt(PHONE_ERRAND_WORDS, {
@@ -381,6 +580,7 @@ export function phoneErrandWords(view: PhoneErrandView, problem: string | null):
               return `${index + 1} [${across},${down}] ${word.text}`;
             })
             .join("\n"),
+    routes: routesTold(view),
     problem: problem === null ? "" : renderPrompt(PHONE_ERRAND_AGAIN, { problem }),
   });
 }
@@ -457,9 +657,7 @@ function moveOf(view: PhoneErrandView, step: unknown): PhoneErrandMove {
         : wrong("swipe 的 to 要写 up、down、left 或 right");
     }
     case "type":
-      return spoken(step["text"], PHONE_ERRAND_TYPED_CHARACTERS) && !/[\p{Cc}]/u.test(step["text"])
-        ? { do: "type", text: step["text"] }
-        : wrong(`type 的 text 要有字、不能换行、最多 ${PHONE_ERRAND_TYPED_CHARACTERS} 个字`);
+      return { do: "type", text: typable(step["text"]) };
     case "enter":
       return { do: "enter" };
     case "home":
@@ -469,50 +667,113 @@ function moveOf(view: PhoneErrandView, step: unknown): PhoneErrandMove {
   }
 }
 
-export function readPhoneErrandDecision(
-  answer: string,
+export function readPhoneErrandCheck(answer: string): PhoneErrandCheck {
+  const { commits, why } = objectIn(answer);
+  if (typeof commits !== "boolean") return wrong("commits 要写 true 或 false");
+  if (typeof why !== "string" || why.trim() === "") return wrong("why 要写一句话");
+  return { commits, why: [...why.trim()].slice(0, PHONE_ERRAND_NOTE_CHARACTERS).join("") };
+}
+
+function finished(finish: unknown, last: PhoneErrandLast): PhoneErrandDecision {
+  const missing = "finish 里要写 answer、ready，或者 stuck 和 why";
+  if (!plain(finish)) return wrong(missing);
+  const { answer, ready, stuck, why } = finish;
+  if (spoken(answer, PHONE_ERRAND_ANSWER_CHARACTERS))
+    return { kind: "answer", last, answer: answer.trim() };
+  if (spoken(ready, PHONE_ERRAND_ANSWER_CHARACTERS))
+    return { kind: "stuck", last, why: PHONE_ERRAND_READY, words: ready.trim() };
+  if (
+    spoken(stuck, PHONE_ERRAND_ANSWER_CHARACTERS) &&
+    (STUCK_BY_MODEL as readonly unknown[]).includes(why)
+  )
+    return { kind: "stuck", last, why: why as PhoneErrandStuck, words: stuck.trim() };
+  return wrong(missing);
+}
+
+function followed(
   view: PhoneErrandView,
+  follow: unknown,
+  note: string,
+  last: PhoneErrandLast,
 ): PhoneErrandDecision {
+  const routes = view.routes ?? [];
+  if (!plain(follow) || !whole(follow["route"], 1, routes.length))
+    return wrong("follow 的 route 要写给出来的路的编号");
+  const route = routes[follow["route"] - 1] as readonly PhoneErrandRouteStep[];
+  const { upTo = route.length, typed = [] } = follow;
+  if (!whole(upTo, 1, route.length)) return wrong(`follow 的 upTo 要在 1 到 ${route.length} 之间`);
+  const typings = route.slice(0, upTo).filter((step) => step.do === "type").length;
+  if (!Array.isArray(typed) || typed.length !== typings)
+    return wrong(`follow 的 typed 要写 ${typings} 段字，那几步每次打字一段`);
+  return {
+    kind: "follow",
+    last,
+    route: follow["route"] - 1,
+    count: upTo,
+    typed: typed.map(typable),
+    note,
+  };
+}
+
+function typable(text: unknown): string {
+  return spoken(text, PHONE_ERRAND_TYPED_CHARACTERS) && !/[\p{Cc}]/u.test(text)
+    ? text
+    : wrong(`要打的字要有字、不能换行、最多 ${PHONE_ERRAND_TYPED_CHARACTERS} 个字`);
+}
+
+function noted(note: unknown): string {
+  if (typeof note !== "string" || note.trim() === "") return wrong("note 要写一句话");
+  return [...note.trim()].slice(0, PHONE_ERRAND_NOTE_CHARACTERS).join("");
+}
+
+export function readPhoneErrandDecision(answer: string, view: PhoneErrandView): PhoneErrandReading {
   const said = objectIn(answer);
   const last = said["last"];
   if (!(PHONE_ERRAND_LAST as readonly unknown[]).includes(last))
     return wrong("last 要写 worked、no_effect、wrong 或 none");
   const told = last as PhoneErrandLast;
-  const { finish, steps, where, changes, risky, note } = said;
+  const { finish, follow, steps, where, changes, risky, fixed } = said;
   if (finish !== undefined) {
     if (steps !== undefined) return wrong("finish 和 steps 只能写一个");
-    if (!plain(finish)) return wrong("finish 里要写 answer，或者 stuck 和 why");
-    if (spoken(finish["answer"], PHONE_ERRAND_ANSWER_CHARACTERS))
-      return { kind: "answer", last: told, answer: finish["answer"].trim() };
-    if (
-      spoken(finish["stuck"], PHONE_ERRAND_ANSWER_CHARACTERS) &&
-      (PHONE_ERRAND_STUCK as readonly unknown[]).includes(finish["why"])
-    )
-      return {
-        kind: "stuck",
-        last: told,
-        why: finish["why"] as PhoneErrandStuck,
-        words: finish["stuck"].trim(),
-      };
-    return wrong("finish 里要写 answer，或者 stuck 和 why");
+    return { decision: finished(finish, told), checkFirst: null };
+  }
+  if (follow !== undefined) {
+    if (steps !== undefined) return wrong("follow 和 steps 只能写一个");
+    return { decision: followed(view, follow, noted(said["note"]), told), checkFirst: null };
   }
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > PHONE_ERRAND_STEPS_AT_ONCE)
     return wrong(`steps 要有 1 到 ${PHONE_ERRAND_STEPS_AT_ONCE} 步`);
-  if (typeof changes !== "boolean") return wrong("changes 要写 true 或 false");
+  if (!(PHONE_ERRAND_CHANGES as readonly unknown[]).includes(changes))
+    return wrong("changes 要写 nothing、undoable 或 final");
   if (where !== "home" && where !== "app" && where !== "other")
     return wrong("where 要写 home、app 或 other");
   if (!Array.isArray(risky)) return wrong("risky 要写成数组，没有就写空数组");
-  if (typeof note !== "string" || note.trim() === "") return wrong("note 要写一句话");
-  const noted = [...note.trim()].slice(0, PHONE_ERRAND_NOTE_CHARACTERS).join("");
-  if (changes) return { kind: "stuck", last: told, why: "would_change", words: noted };
+  const note = noted(said["note"]);
+  if (changes === "final")
+    return {
+      decision: { kind: "stuck", last: told, why: "would_change", words: note },
+      checkFirst: null,
+    };
   const moves = steps.map((step) => moveOf(view, step));
   if (where === "other" && moves.some((move) => move.do !== "home"))
     return wrong("现在在别的 App 里，只能用 home 回主屏幕");
+  const [first] = moves;
+  if (changes === "undoable" && (moves.length !== 1 || first?.do !== "tap"))
+    return wrong("changes 是 undoable 时，steps 里只能有一步 tap");
   return {
-    kind: "steps",
-    last: told,
-    risky: risky.map((one) => boxOf(view, one)),
-    steps: moves,
-    note: noted,
+    decision: {
+      kind: "steps",
+      last: told,
+      risky: risky.map((one) => boxOf(view, one)),
+      steps: moves,
+      note,
+      weight:
+        changes === "undoable"
+          ? "changes_something"
+          : fixed === true
+            ? "same_every_time"
+            : "this_time_only",
+    },
+    checkFirst: changes === "undoable" && first?.do === "tap" ? first.at : null,
   };
 }

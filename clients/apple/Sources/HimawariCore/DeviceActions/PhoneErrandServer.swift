@@ -2,7 +2,7 @@ import Foundation
 
 public protocol PhoneErrandServer: Sendable {
     func secrets(in lines: [PictureLine], width: Int, height: Int) async throws -> [PictureArea]
-    func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone]) async throws -> PhoneDecision
+    func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone], routes: [PhoneRoute]) async throws -> PhoneDecision
     func keepPhoneErrandNumbers(_ actionId: String, _ numbers: PhoneErrandNumbers) async throws
 }
 
@@ -56,8 +56,22 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let trouble: PhoneHandTrouble?
     public let start: PhoneErrandStartNumbers
     public let card: String?
+    public let times: [String: Int]?
+    public let sharing: PhoneErrandSharingNumbers?
+    public let shortcuts: PhoneShortcuts
 
-    public init(_ report: PhoneLookUpReport, appVersion: String, boardVersion: String?, trouble: PhoneHandTrouble? = nil, card: PhoneErrandCardNews? = nil) {
+    public init(
+        _ report: PhoneLookUpReport,
+        appVersion: String,
+        boardVersion: String?,
+        trouble: PhoneHandTrouble? = nil,
+        card: PhoneErrandCardNews? = nil,
+        times: PhoneErrandTimes? = nil,
+        sharing: PhoneErrandSharingNumbers? = nil
+    ) {
+        self.times = times?.milliseconds
+        self.sharing = sharing
+        shortcuts = report.shortcuts
         self.trouble = trouble
         self.card = card?.told
         start = PhoneErrandStartNumbers(report.tally.start)
@@ -77,7 +91,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     private static func milliseconds(_ seconds: TimeInterval) -> Int { Int((max(0, seconds) * 1000).rounded()) }
 
     private enum Key: String, CodingKey {
-        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card
+        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card, times, sharing, shortcuts
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -97,6 +111,9 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
         try values.encodeIfPresent(trouble?.fault, forKey: .fault)
         try values.encode(start, forKey: .start)
         try values.encodeIfPresent(card, forKey: .card)
+        try values.encodeIfPresent(times, forKey: .times)
+        try values.encodeIfPresent(sharing, forKey: .sharing)
+        try values.encode(shortcuts, forKey: .shortcuts)
     }
 }
 
@@ -108,30 +125,63 @@ public struct PhoneErrandEyes: PhoneEyes {
 
     private let actionId: String
     private let server: any PhoneErrandServer
+    private let times: PhoneErrandTimes
     private let develop: Develop
 
-    public init(actionId: String, server: any PhoneErrandServer, develop: @escaping Develop) {
+    public init(actionId: String, server: any PhoneErrandServer, times: PhoneErrandTimes = PhoneErrandTimes(), develop: @escaping Develop) {
         self.actionId = actionId
         self.server = server
+        self.times = times
         self.develop = develop
     }
 
-    public func next(on frame: any ScreenFrame, done: [PhoneStepDone]) async throws -> PhoneDecision {
+    public func words(on frame: any ScreenFrame) async -> [ScreenWord]? {
+        let clock = ContinuousClock()
+        let began = clock.now
+        defer { times.add(.words, (clock.now - began) / .seconds(1)) }
+        guard let picture = await develop(frame), let words = try? await picture.readWords() else { return nil }
+        return Self.placed(words, width: picture.width, height: picture.height)
+    }
+
+    private static func placed(_ words: [PictureLine], width: Int, height: Int) -> [ScreenWord] {
+        words.map {
+            ScreenWord(text: $0.text, box: ScreenBox(
+                left: Double($0.x) / Double(width),
+                top: Double($0.y) / Double(height),
+                right: Double($0.x + $0.width) / Double(width),
+                bottom: Double($0.y + $0.height) / Double(height)
+            ))
+        }
+    }
+
+    public func next(on frame: any ScreenFrame, done: [PhoneStepDone], known: @escaping Known) async throws -> PhoneLook {
+        let clock = ContinuousClock()
+        var since = clock.now
+        func spent(_ part: PhoneErrandTimes.Part) {
+            let now = clock.now
+            times.add(part, (now - since) / .seconds(1))
+            since = now
+        }
         guard let picture = await develop(frame) else { throw PhoneEyesFailure.mayHoldSecrets }
         let words: [PictureLine]
         let secrets: [PictureArea]
         let jpeg: Data
         do {
             words = try await picture.readWords()
+            spent(.words)
             secrets = words.isEmpty ? [] : try await server.secrets(in: words, width: picture.width, height: picture.height)
             jpeg = try picture.jpeg(covering: secrets)
+            spent(.cover)
         } catch {
             throw PhoneEyesFailure.mayHoldSecrets
         }
         let shown = words.filter { word in !secrets.contains { Self.touch(word, $0) } }.prefix(Self.mostWords).map {
             PictureLine(text: String($0.text.prefix(Self.longestWord)), x: $0.x, y: $0.y, width: $0.width, height: $0.height)
         }
-        return try await server.phoneErrandStep(actionId, picture: jpeg, width: picture.width, height: picture.height, words: shown, done: done)
+        let seen = Self.placed(shown, width: picture.width, height: picture.height)
+        let routes = await known(seen)
+        defer { spent(.ask) }
+        return PhoneLook(try await server.phoneErrandStep(actionId, picture: jpeg, width: picture.width, height: picture.height, words: shown, done: done, routes: routes), words: seen)
     }
 
     private static func touch(_ word: PictureLine, _ area: PictureArea) -> Bool {
@@ -159,8 +209,12 @@ private struct PhoneDecisionReply: Decodable {
     let answer: String?
     let why: String?
     let words: String?
+    let weight: String?
+    let route: Int?
+    let count: Int?
+    let typed: [String]?
 
-    func decision() throws -> PhoneDecision {
+    func decision(among routes: [PhoneRoute]) throws -> PhoneDecision {
         let result = LastStepResult(rawValue: last)
         switch kind {
         case "answer":
@@ -172,9 +226,21 @@ private struct PhoneDecisionReply: Decodable {
                 guard box.count == 4 else { throw DeviceAPIError.invalidResponse }
                 return ScreenBox(left: box[0], top: box[1], right: box[2], bottom: box[3])
             }
-            return .steps(try (steps ?? []).flatMap(Self.orders), risky: boxes, note: try Self.told(note), last: result)
+            return .steps(try (steps ?? []).flatMap(Self.orders), risky: boxes, note: try Self.told(note), last: result, weight: heaviness)
+        case "follow":
+            let (route, count) = (try Self.told(route), try Self.told(count))
+            guard routes.indices.contains(route), (1 ... routes[route].steps.count).contains(count) else { throw DeviceAPIError.invalidResponse }
+            return .follow(routes[route], steps: count, typed: typed ?? [], note: try Self.told(note), last: result)
         default:
             throw DeviceAPIError.invalidResponse
+        }
+    }
+
+    private var heaviness: PhoneStepsWeight {
+        switch weight {
+        case "same_every_time": .sameEveryTime
+        case "this_time_only": .thisTimeOnly
+        default: .changesSomething
         }
     }
 
@@ -210,6 +276,25 @@ extension DeviceAPI: PhoneErrandServer {
             let height: Int
             let words: [PictureLine]
             let done: [PhoneStepDone]
+            let routes: [[RouteStep]]?
+        }
+
+        struct RouteStep: Encodable {
+            let `do`: String
+            let text: String?
+            let at: [Double]?
+
+            init(_ step: PhoneRoute.Step) {
+                text = step.landmark?.word
+                at = step.landmark.map { [$0.spot.x, $0.spot.y] }
+                switch step.move {
+                case .tap: self.do = "tap"
+                case .hold: self.do = "hold"
+                case .swipe: self.do = "swipe"
+                case .type: self.do = "type"
+                case .enter: self.do = "enter"
+                }
+            }
         }
 
         let actionId: String
@@ -222,15 +307,21 @@ extension DeviceAPI: PhoneErrandServer {
         let numbers: PhoneErrandNumbers
     }
 
-    public func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone]) async throws -> PhoneDecision {
-        let step = Step(actionId: actionId, picture: picture, view: Step.View(width: width, height: height, words: words, done: done))
+    public func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone], routes: [PhoneRoute]) async throws -> PhoneDecision {
+        let step = Step(actionId: actionId, picture: picture, view: Step.View(
+            width: width,
+            height: height,
+            words: words,
+            done: done,
+            routes: routes.isEmpty ? nil : routes.map { $0.steps.map(Step.RouteStep.init) }
+        ))
         let data: Data
         do {
             data = try await http.send(DeviceRequest(method: "POST", path: "actions/phone-errand/step", body: try JSONEncoder().encode(step), idleTimeout: Self.stepSeconds))
         } catch let error as DeviceAPIError {
             throw error.code == "PHONE_ERRAND_NOT_UNDER_WAY" ? PhoneEyesFailure.notUnderWay : PhoneEyesFailure.unanswered
         }
-        return try decode(PhoneDecisionReply.self, data).decision()
+        return try decode(PhoneDecisionReply.self, data).decision(among: routes)
     }
 
     public func keepPhoneErrandNumbers(_ actionId: String, _ numbers: PhoneErrandNumbers) async throws {
@@ -244,6 +335,7 @@ public struct PhoneErrandTask: Sendable, Equatable {
     public let goal: String
     public let minutes: Int
     public let again: Bool
+    public let link: URL?
     public let expiry: Date
 
     public init(_ delivery: DeviceActionDelivery) throws {
@@ -256,6 +348,7 @@ public struct PhoneErrandTask: Sendable, Equatable {
         self.minutes = minutes
         self.expiry = expiry
         again = delivery.arguments["again"]?.bool ?? false
+        link = try delivery.args.optionalString("link").flatMap(URL.init(string:))
     }
 
     public static let lastWords: TimeInterval = 60

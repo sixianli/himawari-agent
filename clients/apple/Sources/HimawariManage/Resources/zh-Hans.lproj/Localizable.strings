@@ -93,3 +93,5 @@
 "access.openHealth" = "打开“健康”";
 "access.turnOn" = "打开";
 "access.systemAsksNext" = "点同意后，系统会问一次“%@”权限。";
+"phoneSharing.staysOn" = "办完接着共享屏幕";
+"phoneSharing.note" = "下次用手机里的 App 办事不用再点共享。没在办事时 Himawari 不看；连着 24 小时没用就自己停。";

@@ -299,6 +299,7 @@ final class FakeEyes: PhoneEyes, @unchecked Sendable {
     let phone: FakePhone
     let decide: @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision
     private(set) var asked = 0
+    private(set) var read = 0
     private(set) var told: [PhoneStepDone] = []
     private(set) var said: [String] = []
 
@@ -309,21 +310,87 @@ final class FakeEyes: PhoneEyes, @unchecked Sendable {
         self.decide = decide
     }
 
-    func next(on frame: any ScreenFrame, done: [PhoneStepDone]) async throws -> PhoneDecision {
+    func next(on frame: any ScreenFrame, done: [PhoneStepDone], known: @escaping Known) async throws -> PhoneLook {
         asked += 1
         told = done
-        return try await decide(phone, frame as! FakeFrame, done)
+        let words = phone.words()
+        phone.offered = await known(words)
+        return PhoneLook(try await decide(phone, frame as! FakeFrame, done), words: words)
+    }
+
+    func words(on frame: any ScreenFrame) async -> [ScreenWord]? {
+        read += 1
+        return phone.words()
     }
 }
 
-nonisolated func lookUp(_ manners: PhoneManners = PhoneManners(), minutes: Double = 5, _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
+final class Drawer: @unchecked Sendable {
+    var book = PhoneRouteBook(salt: 7)
+}
+
+nonisolated func lookUp(
+    _ manners: PhoneManners = PhoneManners(),
+    minutes: Double = 5,
+    app: String = "",
+    remembering drawer: Drawer = Drawer(),
+    proven: Bool = false,
+    link: String? = nil,
+    linkOpens: Bool = false,
+    _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision
+) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
     let phone = FakePhone(manners)
     let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
     phone.errand = errand
     await phone.pause(0.5)
     let eyes = FakeEyes(phone, decide)
-    let report = await PhoneLookUp(errand: errand, eyes: eyes, time: phone, about: { eyes.say($0) }).run(until: phone.now + minutes * 60)
+    let routes = PhoneRoutes(drawer.book, app: app, face: FakePhone.face) { drawer.book = $0 }
+    let door = PhoneLinkDoor(link: link.flatMap(URL.init(string:))) { _ in
+        if linkOpens { phone.openApp() }
+        return linkOpens
+    }
+    let look = PhoneLookUp(
+        errand: errand,
+        eyes: eyes,
+        routes: routes,
+        app: PhoneAppToOpen(name: app, note: "打开 App", door: door),
+        time: phone,
+        proven: proven,
+        about: { eyes.say($0) }
+    )
+    let report = await look.run(until: phone.now + minutes * 60)
     return (report, phone, eyes)
+}
+
+let shop = "示例外卖"
+
+nonisolated func orderTea(_ manners: PhoneManners = PhoneManners(), remembering drawer: Drawer, follows: Bool = true) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
+    await lookUp(manners, app: shop, remembering: drawer) { phone, _, _ in
+        await phone.pause(4)
+        if phone.scene.number == 6 { return .answer("第六页", last: .worked) }
+        if follows, let route = phone.offered.first { return .follow(route, steps: route.steps.count, typed: [], note: "照上次的路走", last: .worked) }
+        return .steps([.tap(spot(phone.scene.target))], risky: [], note: "点入口 \(phone.scene.number)", last: .worked, weight: .sameEveryTime)
+    }
+}
+
+enum Whereabouts: String { case himawari, home, otherApp }
+
+nonisolated func again(from place: Whereabouts, proven: Bool = true, withPicture: Bool = true, _ manners: PhoneManners = PhoneManners()) async throws -> (PhoneErrandTally, FakePhone, Double) {
+    var manners = manners
+    manners.quietWhenStill = true
+    let phone = FakePhone(manners)
+    if place != .himawari { phone.leaveHimawari(forHome: place == .home) }
+    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    phone.errand = errand
+    phone.recordsAgain(withPicture: withPicture)
+    let began = phone.now
+    _ = try await errand.begin(proven: proven)
+    return (await errand.tally, phone, phone.now - began)
+}
+
+nonisolated func route(after report: PhoneLookUpReport, _ route: PhoneRouteHealth = PhoneRouteHealth(), app: String = "1", board: String? = "finger-4", at moment: Double = 0) -> PhoneRouteHealth {
+    var route = route
+    route.note(report, appVersion: app, boardVersion: board, at: Date(timeIntervalSince1970: moment))
+    return route
 }
 
 let openIt = PhoneDecision.steps([.tap(ScreenSpot(x: 0.5, y: 0.4))], risky: [], note: "打开 App", last: nil)
@@ -342,6 +409,21 @@ cases += [
         try check(eyes.said == ["打开 App@0"] + (1 ... 5).map { "第 \($0) 下@\($0 - 1)" }, "先说再做：\(eyes.said)")
         try check(report.tally.taps == 6 && report.tally.hits == 6 && report.looks == eyes.asked && report.slowestLook >= 3, "\(report)")
         return "查到，6 点 6 中"
+    }),
+    Case("从头到尾：买一杯美式，停在付款页，付款按钮一直在旁边也不碰", {
+        let bought = "乙店冰美式，4.3 元，到店自取"
+        let (report, phone, eyes) = await lookUp { phone, _, done in
+            let target = phone.scene.target
+            let pay = box(Place(x: target.x, y: target.y + target.height + 80, width: 60, height: 40))
+            if done.isEmpty { return openIt }
+            if phone.hits == 4 { return .stuck(why: "ready_to_pay", words: bought, last: .worked) }
+            return .steps([.tap(spot(target))], risky: [pay], note: ["挑乙店", "选中杯", "放进购物车", "去结算"][phone.hits], last: .worked)
+        }
+        try check(report.result == .stuck(why: "ready_to_pay", words: bought) && report.end == .finished, "\(report)")
+        try check(phone.hits == 4 && phone.letGo == 1 && eyes.asked == 6, "点中 \(phone.hits)，问了 \(eyes.asked) 次")
+        let card = PhoneErrandLiveState(over: report.result, because: { $0.rawValue })
+        try check(card == PhoneErrandLiveState(.yours, bought), "\(card)")
+        return "4 步到付款页，写着该你了"
     }),
     Case("从头到尾：会改东西的不做", {
         let (report, phone, _) = await lookUp { _, _, _ in .stuck(why: "would_change", words: "要先登录", last: nil) }
@@ -393,19 +475,256 @@ cases += [
         try check(eyes.told == [PhoneStepDone(note: "点状态栏", outcome: .refused, detail: "outOfReach")] && report.steps.isEmpty, "\(eyes.told)")
         return "说了 outOfReach"
     }),
+    Case("走过的路：第二次只看两眼，结果一样", {
+        let drawer = Drawer()
+        let (first, _, eyes) = await orderTea(remembering: drawer)
+        try check(first.result == .answer("第六页") && eyes.asked == 6 && first.shortcuts.door == .search, "第一次：\(first)")
+        try check(drawer.book.routes(in: shop).map(\.steps.count) == [5], "没记下来：\(drawer.book)")
+        let (second, phone, again) = await orderTea(remembering: drawer)
+        try check(second.result == first.result && again.asked == 2, "看了 \(again.asked) 眼：\(second)")
+        try check(phone.hits == 5 && phone.strays == 0 && second.shortcuts.steps == 5 && second.shortcuts.lost == 0, "\(second)")
+        try check(second.tally.taps == 6 && second.tally.hits == 6, "\(second.tally)")
+        try check(again.read == 1, "画面一样还去认字：\(again.read) 次")
+        return "6 眼变 2 眼，5 步都点中"
+    }),
+    Case("走过的路：入口挪了一点，认出字就照点", {
+        let drawer = Drawer()
+        _ = await orderTea(remembering: drawer)
+        var manners = PhoneManners()
+        manners.targetMovesDown = 30
+        let (report, phone, eyes) = await orderTea(manners, remembering: drawer)
+        try check(report.result == .answer("第六页") && eyes.asked == 2 && eyes.read > 1 && phone.strays == 0, "\(report) 认字 \(eyes.read) 次")
+        return "认了 \(eyes.read) 次字，照样走完"
+    }),
+    Case("不该点：走旧路时挪远了、字不见了、旁边多出付款、弹出窗口", {
+        var far = PhoneManners(), gone = PhoneManners(), pay = PhoneManners(), both = PhoneManners()
+        far.targetMovesDown = 130
+        gone.wordGoneFrom = 3
+        pay.payBesideFrom = 3
+        both.payBesideFrom = 3
+        both.targetMovesDown = 30
+        for (name, manners, hits) in [("挪远了", far, 0), ("字不见了", gone, 2), ("旁边多出付款", pay, 2), ("挪了一点又多出付款", both, 2)] {
+            let drawer = Drawer()
+            _ = await orderTea(remembering: drawer)
+            let (report, phone, _) = await lookUp(manners, app: shop, remembering: drawer) { phone, _, done in
+                if done.count > 1 { return .stuck(why: "cannot", words: "交回来了", last: .worked) }
+                let route = drawer.book.routes(in: shop)[0]
+                return .follow(route, steps: route.steps.count, typed: [], note: "照上次的路走", last: .worked)
+            }
+            try check(report.result == .stuck(why: "cannot", words: "交回来了") && phone.hits == hits && phone.strays == 0, "\(name)：中 \(phone.hits)，偏 \(phone.strays)，\(report)")
+            try check(report.shortcuts.lost == 1 && report.tally.refusals[.pathChanged] == 1, "\(name)：\(report.shortcuts)")
+        }
+        let drawer = Drawer()
+        _ = await orderTea(remembering: drawer)
+        let (_, phone, _) = await lookUp(app: shop, remembering: drawer) { phone, _, done in
+            if done.count > 1 { return .stuck(why: "cannot", words: "交回来了", last: .worked) }
+            phone.alert = true
+            await phone.pause(1)
+            let route = drawer.book.routes(in: shop)[0]
+            return .follow(route, steps: route.steps.count, typed: [], note: "照上次的路走", last: .worked)
+        }
+        try check(phone.hits == 0 && phone.forbidden == 0, "弹窗：碰了 \(phone.forbidden) 下")
+        return "五种都停在原地，交回来"
+    }),
+    Case("走过的路：搜别的词，照旧路走，打这次的字", {
+        let drawer = Drawer()
+        var manners = PhoneManners()
+        manners.field = true
+        let searches = manners
+        func search(_ word: String) async -> (PhoneLookUpReport, FakePhone, FakeEyes) {
+            await lookUp(searches, remembering: drawer) { phone, _, done in
+                if done.isEmpty { return openIt }
+                if phone.scene.number == 2 { return .answer("搜到了", last: .worked) }
+                if let route = phone.offered.first { return .follow(route, steps: route.steps.count, typed: [word], note: "照上次的路搜", last: .worked) }
+                if phone.hits == 0 { return .steps([.tap(spot(phone.scene.target))], risky: [], note: "点搜索框", last: .worked, weight: .sameEveryTime) }
+                return .steps([.type(word), .enter], risky: [], note: "搜", last: .worked, weight: .sameEveryTime)
+            }
+        }
+        let (first, one, _) = await search("茶")
+        try check(first.result == .answer("搜到了") && one.typed == "茶", "\(first)")
+        let kept = String(decoding: try JSONEncoder().encode(drawer.book), as: UTF8.self)
+        try check(!kept.contains("茶") && drawer.book.routes(in: "").map(\.steps.count) == [3], "\(kept)")
+        let (second, other, eyes) = await search("咖啡")
+        try check(second.result == .answer("搜到了") && other.typed == "咖啡" && eyes.asked == 3 && second.shortcuts.steps == 3, "\(second) 打了 \(other.typed)")
+        let (stopped, third, _) = await lookUp(searches, remembering: drawer) { phone, _, done in
+            phone.popsAfterTyping = true
+            if done.isEmpty { return openIt }
+            if done.count > 1 { return .stuck(why: "cannot", words: "有个弹窗", last: .worked) }
+            let route = drawer.book.routes(in: "")[0]
+            return .follow(route, steps: route.steps.count, typed: ["红茶"], note: "照上次的路搜", last: .worked)
+        }
+        try check(stopped.shortcuts.steps == 2 && third.scene.number == 1, "冒出弹窗还按了回车：\(stopped)")
+        return "打的是这次的字，上次的字没存；冒出弹窗就不按回车"
+    }),
+    Case("走过的路：连着两次走不通就忘掉，成了一次重新数", {
+        let drawer = Drawer()
+        _ = await orderTea(remembering: drawer)
+        var pay = PhoneManners()
+        pay.payBesideFrom = 3
+        let blocked = pay
+        func tryIt(_ manners: PhoneManners) async {
+            _ = await lookUp(manners, app: shop, remembering: drawer) { phone, _, done in
+                if done.count > 1 || drawer.book.routes(in: shop).isEmpty { return .stuck(why: "cannot", words: "停", last: .worked) }
+                let route = drawer.book.routes(in: shop)[0]
+                return .follow(route, steps: route.steps.count, typed: [], note: "照上次的路走", last: .worked)
+            }
+        }
+        await tryIt(blocked)
+        await tryIt(PhoneManners())
+        await tryIt(blocked)
+        try check(drawer.book.routes(in: shop).count == 1, "中间成过一次还是忘了")
+        await tryIt(blocked)
+        try check(drawer.book.routes(in: shop).isEmpty, "两次走不通还留着")
+        return "忘掉了"
+    }),
+    Case("走过的路：照这次条件挑的、会改东西的、没办成的都不记", {
+        for weight in [PhoneStepsWeight.thisTimeOnly, .changesSomething] {
+            let drawer = Drawer()
+            _ = await lookUp(app: shop, remembering: drawer) { phone, _, _ in
+                if phone.scene.number == 4 { return .answer("好", last: .worked) }
+                return .steps([.tap(spot(phone.scene.target))], risky: [], note: "挑", last: .worked, weight: weight)
+            }
+            try check(drawer.book.routes(in: shop).isEmpty, "记下了 \(weight)")
+        }
+        let drawer = Drawer()
+        _ = await lookUp(app: shop, remembering: drawer) { phone, _, _ in
+            if phone.scene.number == 4 { return .stuck(why: "cannot", words: "没找到", last: .worked) }
+            return .steps([.tap(spot(phone.scene.target))], risky: [], note: "挑", last: .worked, weight: .sameEveryTime)
+        }
+        try check(drawer.book.routes(in: shop).isEmpty, "没办成也记了")
+        _ = await orderTea(remembering: drawer)
+        let kept = String(decoding: try JSONEncoder().encode(drawer.book), as: UTF8.self)
+        try check(kept.contains("入口") && !kept.contains("标题") && !kept.contains("点入口"), "存了不该存的字")
+        return "只记每次都一样、不改东西、最后办成的"
+    }),
+    Case("打开 App：搜名字、点那一行，不问模型；搜不到才让模型看", {
+        let (report, phone, eyes) = await lookUp(app: shop) { phone, _, done in
+            .answer("到了第 \(phone.scene.number) 页，做过 \(done.map(\.note))", last: .worked)
+        }
+        try check(report.result == .answer("到了第 1 页，做过 [\"打开 App\"]") && eyes.asked == 1 && phone.touches == 1, "\(report)")
+        var manners = PhoneManners()
+        manners.searchFinds = "别的"
+        let (lost, other, _) = await lookUp(manners, app: shop) { _, _, done in .stuck(why: "cannot", words: "\(done.count)", last: nil) }
+        try check(lost.result == .stuck(why: "cannot", words: "0") && lost.shortcuts.door == .eyes && other.touches == 1, "\(lost)")
+        return "一眼就到 App 里"
+    }),
+    Case("打开 App：直达链接能开就不回主屏幕，开不了照旧", {
+        let drawer = Drawer()
+        let (report, phone, _) = await lookUp(app: shop, remembering: drawer, proven: true, link: "https://shop.example/search?q=tea", linkOpens: true) { _, _, _ in .answer("到了", last: nil) }
+        try check(report.result == .answer("到了") && phone.homePresses == 0 && phone.touches == 0 && report.shortcuts.door == .link, "\(report)")
+        try check(drawer.book.host(for: shop) == "shop.example" && !String(decoding: try JSONEncoder().encode(drawer.book), as: UTF8.self).contains("tea"), "\(drawer.book)")
+        let (wrong, _, _) = await lookUp(app: shop, remembering: drawer, proven: true, link: nil, linkOpens: true) { _, _, done in
+            done.count > 1 ? .stuck(why: "cannot", words: "别的 App", last: nil) : .steps([.home], risky: [], note: "回去", last: .wrong)
+        }
+        try check(wrong.shortcuts.door == .link && drawer.book.host(for: shop) == nil, "开错了 App 还留着：\(wrong)")
+        let (closed, shut, _) = await lookUp(app: shop, proven: true, link: "https://shop.example/", linkOpens: false) { _, _, _ in .answer("到了", last: nil) }
+        try check(closed.shortcuts.door == .search && shut.homePresses == 1, "\(closed)")
+        for bad in ["http://shop.example/", "shop://pay", "https://a:b@shop.example/", "https://shop.example:8443/"] {
+            try check(!PhoneLookUp.isPlainWebLink(URL(string: bad)!), "\(bad) 放过了")
+        }
+        return "能开就开，开不了就搜"
+    }),
+    Case("少停：想的时候画面挪了一点，手机自己重新对准", {
+        let once = Mark()
+        let (report, phone, eyes) = await lookUp { phone, _, done in
+            if done.isEmpty { return openIt }
+            if phone.hits == 1 { return .answer("成了", last: .worked) }
+            let aim = spot(phone.scene.target)
+            await phone.pause(2)
+            if once.first() { phone.pushTargetDown(30) }
+            await phone.pause(1)
+            return .steps([.tap(aim)], risky: [], note: "点入口", last: .worked, weight: .thisTimeOnly)
+        }
+        try check(report.result == .answer("成了") && eyes.asked == 3 && phone.strays == 0 && report.shortcuts.realigned == 1, "问了 \(eyes.asked) 次，\(report)")
+        let again = Mark()
+        let (careful, spared, asked) = await lookUp { phone, _, done in
+            if done.isEmpty { return openIt }
+            if phone.hits == 1 { return .answer("成了", last: .worked) }
+            let aim = spot(phone.scene.target)
+            await phone.pause(2)
+            if again.first() { phone.pushTargetDown(30) }
+            await phone.pause(1)
+            return .steps([.tap(aim)], risky: [], note: "放进购物车", last: .worked)
+        }
+        try check(careful.shortcuts.realigned == 0 && asked.asked == 4 && spared.strays == 0, "会改东西的也自己重点了：\(careful)")
+        return "不用重想；会改东西的那一步照旧交回模型"
+    }),
+    Case("少停：想的时候换了一页，马上照新的一页重想", {
+        let once = Mark()
+        let (report, phone, _) = await lookUp { phone, _, done in
+            if done.isEmpty { return openIt }
+            if once.first() {
+                await phone.pause(2)
+                phone.nextScene()
+                await phone.pause(1)
+                try await Task.sleep(for: .seconds(30))
+            }
+            return .answer("第 \(phone.scene.number) 页", last: .worked)
+        }
+        try check(report.result == .answer("第 2 页") && report.shortcuts.outOfDate == 1 && phone.strays == 0, "\(report)")
+        return "旧的那次作废"
+    }),
     Case("该停：同一个原因连着两次", {
-        var route = PhoneRouteHealth()
-        route.note(.noPictures, appVersion: "1")
-        route.note(.ownerStopped, appVersion: "1")
-        try check(!route.isPaused(appVersion: "1"), "一次就停用了")
-        route.note(.noPictures, appVersion: "1")
-        try check(route.isPaused(appVersion: "1") && !route.isPaused(appVersion: "2"), "没停用，或者换了版本还停着")
-        route.note(.finished, appVersion: "1")
-        try check(!route.isPaused(appVersion: "1"), "成了一次还停着")
-        route.note(.boardGone, appVersion: "1")
-        route.note(.noEffect, appVersion: "1")
-        try check(!route.isPaused(appVersion: "1"), "原因不同也停用了")
+        let once = route(after: PhoneLookUpReport(ended: .ownerStopped), route(after: PhoneLookUpReport(ended: .noPictures)))
+        try check(!once.isPaused(appVersion: "1"), "一次就停用了")
+        let twice = route(after: PhoneLookUpReport(ended: .noPictures), once)
+        try check(twice.isPaused(appVersion: "1") && !twice.isPaused(appVersion: "2"), "没停用，或者换了版本还停着")
+        let fine = route(after: PhoneLookUpReport(ended: .finished), twice)
+        try check(!fine.isPaused(appVersion: "1"), "成了一次还停着")
+        let other = route(after: PhoneLookUpReport(ended: .noEffect), route(after: PhoneLookUpReport(ended: .boardGone), fine))
+        try check(!other.isPaused(appVersion: "1"), "原因不同也停用了")
         return "两次同因停用，换版本或成了就恢复"
+    }),
+    Case("少检查：点中过才算，换了程序、过了 24 小时、手指出过错都重新检查", {
+        let (hit, _, _) = await lookUp { _, _, done in
+            done.isEmpty ? openIt : .answer("好了", last: .worked)
+        }
+        let (looked, _, _) = await lookUp { _, _, _ in .answer("一眼就看到了", last: nil) }
+        try check(hit.tally.hits == 1 && looked.tally.hits == 0, "\(hit.tally) \(looked.tally)")
+        let day: Double = 24 * 60 * 60
+        func proven(_ route: PhoneRouteHealth, at moment: Double = 60, app: String = "1", board: String? = "finger-4") -> Bool {
+            route.handIsProven(at: Date(timeIntervalSince1970: moment), appVersion: app, boardVersion: board)
+        }
+        let good = route(after: hit)
+        try check(proven(good) && proven(good, at: day - 1), "点中过还要重新检查")
+        try check(!proven(route(after: looked)), "一下没点也算点中过")
+        try check(!proven(good, at: day) && !proven(good, at: -1), "过了 24 小时或时间倒着走还算")
+        try check(!proven(good, app: "2") && !proven(good, board: "finger-5"), "换了程序还算")
+        try check(proven(good, board: nil), "还没连上板子时，该先当手指是好的，连上再核对")
+        try check(proven(route(after: PhoneLookUpReport(ended: .ownerStopped), good)), "你自己停的，不该重新检查")
+        for fault in [PhoneErrandEnd.boardGone, .handOffAim, .noEffect, .homeIgnored] {
+            try check(!proven(route(after: PhoneLookUpReport(ended: fault), good)), "\(fault.rawValue) 以后还当手指是好的")
+        }
+        let saved = try JSONDecoder().decode(PhoneRouteHealth.self, from: Data(#"{"inARow":1,"appVersion":"1","end":"noEffect"}"#.utf8))
+        try check(!proven(saved) && saved.inARow == 1, "读不出上一版存的")
+        return "六样都对"
+    }),
+    Case("少检查：在别的 App 里，按一次回主屏幕就开始", {
+        let (tally, phone, took) = try await again(from: .otherApp)
+        try check(tally.start.homes == 1 && tally.start.turns == 0 && phone.homePresses == 1 && phone.touches == 0, "\(tally.start)")
+        let (late, _, _) = try await again(from: .otherApp, withPicture: false)
+        try check(late.start.turns == 0, "开头没给画面就多检查了：\(late.start)")
+        let (full, _, whole) = try await again(from: .otherApp, proven: false)
+        try check(full.start.turns == 2 && took < whole / 2, "省得不够：\(took) 比 \(whole)")
+        return String(format: "%.1f 秒，全套要 %.1f 秒", took, whole)
+    }),
+    Case("少检查：刚从 Himawari 开始，看到自己退下去就开始", {
+        let (tally, phone, took) = try await again(from: .himawari)
+        try check(tally.start.left && tally.start.turns == 0 && phone.homePresses == 1, "\(tally.start)")
+        return String(format: "%.1f 秒", took)
+    }),
+    Case("少检查：本来就停在主屏幕，看不出动没动，照旧翻页核对", {
+        let (tally, _, took) = try await again(from: .home)
+        try check(tally.start.turns == 2, "没核对就开始了：\(tally.start)")
+        let (late, _, _) = try await again(from: .home, withPicture: false)
+        try check(late.start.turns == 2, "没有画面时没核对：\(late.start)")
+        return String(format: "翻了 2 页，%.1f 秒", took)
+    }),
+    Case("该停：少检查时板子其实没反应", {
+        var manners = PhoneManners()
+        manners.dropsOrders = true
+        let silent = manners
+        return try await ends(.turnNotSeen) { _ = try await again(from: .otherApp, silent) }
     }),
 ]
 

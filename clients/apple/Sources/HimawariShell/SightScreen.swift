@@ -35,6 +35,9 @@ final class SightScreen: CallCamera, @unchecked Sendable {
     }
 
     func mayLook() async -> Bool {
+        #if canImport(ScreenCaptureKit)
+        if #available(iOS 27.0, *) { await ScreenShare.makeRoom() }
+        #endif
         await recorder.choose()
         for await piece in recorder.news {
             switch piece {
