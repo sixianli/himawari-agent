@@ -5673,7 +5673,8 @@
     "53305429680",
     "53308536371",
     "53310081629",
-    "53313474175"
+    "53313474175",
+    "53313778970"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -7721,8 +7722,8 @@
           "ui:HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend"
         ],
-        "state": "running",
-        "run": "53313778970",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
