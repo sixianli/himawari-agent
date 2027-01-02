@@ -1,5 +1,7 @@
-import { fixedTimeZone } from "@himawari-agent/application";
+import path from "node:path";
+import { ExecutionLiveFeed, fixedTimeZone } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import {
@@ -61,7 +63,11 @@ const NUMBERS = {
   longestPictureGapMs: 900,
   refusals: { oldPicture: 1 },
 };
-const TROUBLE = { why: "notPaired", fault: "CBATTErrorDomain 15" };
+const TROUBLE = {
+  why: "notPaired",
+  fault: "CBATTErrorDomain 15",
+  card: "failed targetMaximumExceeded",
+};
 const START = {
   touches: 1,
   offBy: 2,
@@ -73,7 +79,8 @@ const START = {
 };
 
 async function setup(eye: PhoneErrandEye) {
-  const h = await harness({ phoneEye: eye });
+  const live = new ExecutionLiveFeed();
+  const h = await harness({ phoneEye: eye, live });
   h.actions.authorization.current = {
     authorize: async () => ({ decision: "allow", ownerPresent: false }),
   };
@@ -90,7 +97,7 @@ async function setup(eye: PhoneErrandEye) {
     timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => h.clock.now(),
   });
-  const lookUp = (args: Record<string, unknown>) =>
+  const lookUp = (args: Record<string, unknown>, signal?: AbortSignal) =>
     tools.run(
       {
         runId: createRunId("run-1"),
@@ -100,6 +107,7 @@ async function setup(eye: PhoneErrandEye) {
         dataClassification: "private",
       },
       {
+        ...(signal ? { signal } : {}),
         authorize: async () => undefined,
         holdInTrial: async () => undefined,
         markExternalContent: () => h.externalContent.mark(createRunId("run-1"), "perception_read"),
@@ -108,8 +116,27 @@ async function setup(eye: PhoneErrandEye) {
         keepPicture: async () => Promise.reject(new Error("COMPUTER_NOT_CONFIGURED")),
       },
     ) as Promise<PerceptionToolResult & { value: Record<string, unknown> }>;
-  return { h, client, lookUp };
+  const stop = () => {
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      database
+        .prepare("UPDATE runs SET status = 'cancelled', revision = revision + 1 WHERE id = 'run-1'")
+        .run();
+    } finally {
+      database.close();
+    }
+  };
+  const quick = () => {
+    h.perceptionConfiguration.current = {
+      ...h.perceptionConfiguration.current,
+      actionWaitSeconds: 0.05,
+      actionReconnectSeconds: 0.05,
+    };
+  };
+  return { h, client, lookUp, live, stop, quick };
 }
+
+const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const ERRAND = { app: "设置", goal: "哪个 App 最占地方", minutes: 2 };
 
@@ -249,6 +276,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
       for (const wrong of [
         { hits: 9 },
         { why: "" },
+        { card: "加购物车" },
         { fault: { code: 15 } },
         { start: { ...START, homes: -1 } },
         { start: { ...START, screen: "设置" } },
@@ -279,6 +307,143 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     ).toBe(409);
     expect(looks).toBe(0);
     await device.close();
+    await h.repository.close();
+  });
+
+  it("[ADR-0453] 手机办多久，那一轮就等多久；现在做到哪一步一直看得到，办完不另起一轮", async () => {
+    const { h, client, lookUp, live, quick } = await setup(async () => JSON.stringify(DECIDED));
+    quick();
+    const device = await connectDevice(h, client, async (delivery) => {
+      await devicePost(h, client, "actions/phone-errand/step", {
+        actionId: delivery["id"],
+        picture: JPEG,
+        view: VIEW,
+      });
+      await pause(300);
+      expect(live.stepOf("run-1")?.now).toEqual({ words: "点“通用”" });
+      return { outcome: "succeeded", readBack: false, evidence: { done: { answer: "42 GB" } } };
+    });
+    const found = await lookUp(ERRAND, new AbortController().signal);
+    expect(found.value).toMatchObject({ done: true, evidence: { done: { answer: "42 GB" } } });
+    await device.close();
+    expect(h.actions.lateReads).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("[ADR-0453] 手机没开着就写“等你打开”，只提醒一次；打开后接着等到办完", async () => {
+    const { h, client, lookUp, live, quick } = await setup(async () => JSON.stringify(DECIDED));
+    quick();
+    const found = lookUp(ERRAND, new AbortController().signal);
+    await expect
+      .poll(() => live.stepOf("run-1")?.now, { timeout: 5_000 })
+      .toEqual({ waitingFor: "device" });
+    await pause(200);
+    expect(h.actions.openRequests).toHaveLength(1);
+    const device = await connectDevice(h, client, () => {
+      expect(live.stepOf("run-1")).toBeNull();
+      return { outcome: "succeeded", readBack: false, evidence: { done: { answer: "42 GB" } } };
+    });
+    expect((await found).value).toMatchObject({ done: true });
+    await device.close();
+    expect(h.actions.openRequests).toHaveLength(1);
+    expect(h.actions.lateReads).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("[ADR-0453] 第一次用这个 App 要你同意时写“等你点同意”，同意后同一轮接着办", async () => {
+    const { h, client, lookUp, live, quick } = await setup(async () => JSON.stringify(DECIDED));
+    quick();
+    let allowed = false;
+    h.actions.authorization.current = {
+      authorize: async () => ({ decision: "approval", approvalId: "approval-1" }),
+      resolve: async () =>
+        allowed ? { decision: "allow", ownerPresent: false } : { decision: "pending" },
+    };
+    const device = await connectDevice(h, client, () => ({
+      outcome: "succeeded",
+      readBack: false,
+      evidence: { done: { answer: "42 GB" } },
+    }));
+    const found = lookUp(ERRAND, new AbortController().signal);
+    await expect
+      .poll(() => live.stepOf("run-1")?.now, { timeout: 5_000 })
+      .toEqual({ waitingFor: "owner" });
+    expect(device.claimed).toEqual([]);
+    allowed = true;
+    expect((await found).value).toMatchObject({ done: true });
+    await device.close();
+    expect(h.actions.lateReads).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("[ADR-0453][reverse] 你点了停：手机下一眼就知道别做了，之后回来的结果不再另起一轮", async () => {
+    let looks = 0;
+    const { h, client, lookUp, stop, quick } = await setup(async () => {
+      looks += 1;
+      return JSON.stringify(DECIDED);
+    });
+    quick();
+    const stopping = new AbortController();
+    const device = await connectDevice(h, client, async (delivery) => {
+      stop();
+      stopping.abort();
+      await found;
+      const step = await devicePost(h, client, "actions/phone-errand/step", {
+        actionId: delivery["id"],
+        picture: JPEG,
+        view: VIEW,
+      });
+      expect(step).toMatchObject({ status: 409, body: { code: "PHONE_ERRAND_NOT_UNDER_WAY" } });
+      return {
+        outcome: "succeeded",
+        readBack: false,
+        evidence: { done: { stopped: "ownerStopped", steps: [] } },
+      };
+    });
+    const found = lookUp(ERRAND, stopping.signal);
+    await found;
+    await expect.poll(() => device.reports.length, { timeout: 5_000 }).toBe(1);
+    await device.close();
+    expect(looks).toBe(0);
+    expect(h.actions.lateReads).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("[ADR-0453][reverse] 手机还没开始你就点了停：之后打开手机也不会自己动起来，授权卡也收走", async () => {
+    const { h, client, lookUp, stop, quick } = await setup(async () => JSON.stringify(DECIDED));
+    quick();
+    const withdrawn: string[] = [];
+    const stopping = new AbortController();
+    const queued = lookUp(ERRAND, stopping.signal);
+    await expect.poll(() => h.actions.openRequests.length, { timeout: 5_000 }).toBe(1);
+    stop();
+    stopping.abort();
+    await queued;
+    const device = await connectDevice(h, client);
+    expect(device.claimed).toEqual([]);
+    await device.close();
+    expect(h.actions.lateReads).toEqual([]);
+    h.actions.authorization.current = {
+      authorize: async () => ({ decision: "approval", approvalId: "approval-2" }),
+      resolve: async () => ({ decision: "pending" }),
+      withdraw: async (approvalId) => {
+        withdrawn.push(approvalId);
+      },
+    };
+    await h.actions.tools.perform({
+      invocation: {
+        runId: createRunId("run-1"),
+        toolCallId: "call:2",
+        capabilityRef: "device.action",
+        arguments: {} as never,
+        dataClassification: "private",
+      },
+      device: (await h.repository.pairedDevices().listDevices(perceptionScope))[0] as never,
+      action: { name: "phone_apps.look_up" } as never,
+      arguments: ERRAND,
+      signal: AbortSignal.abort(),
+    });
+    expect(withdrawn).toEqual(["approval-2"]);
     await h.repository.close();
   });
 

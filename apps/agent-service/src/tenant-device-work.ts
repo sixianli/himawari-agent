@@ -20,6 +20,7 @@ import type { ProductionComputerTools } from "./production-computer-tools.js";
 import { productionDeviceAccessAsks } from "./production-device-access-asks.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { ProductionDeviceActionFiles } from "./production-device-action-files.js";
+import { productionDeviceActionRun } from "./production-device-action-run.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
 import {
   DEVICE_PHOTOS_DIRECTORY,
@@ -156,6 +157,7 @@ export function startDeviceWork(
         )?.name ?? deviceId,
       wanted: (runId) => deviceLateReads.wantedByOwner(runId),
     }),
+    run: productionDeviceActionRun({ ...requestScope, repository, live: () => parts.live }),
     scope: perceptionScope,
     store: deviceActionStore,
     files: deviceActionFiles,

@@ -6,7 +6,7 @@ approved_version: "ded9d65b54f2"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWvLCWFm3mW4A3TFeJKu3NH"
 approved_at: "2027-01-02T06:37:55Z"
 approved_choice: "同意,共享我点一次"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "0432-himawari-works-your-phone-apps-through-a-small-board.md"
@@ -133,10 +133,10 @@ flowchart LR
 | 13 | 没做 | 还没做：由本线程在第二个 PR（共享一次留着用、开头少检查）里做 | 2027-01-20 |
 | 14 | 没做 | 还没做：由本线程在第四个 PR（走过的路、直达链接、少停几次）里做 | 2027-01-20 |
 | 15 | 没做 | 还没做：由本线程在第二个 PR（共享一次留着用、开头少检查）里做 | 2027-01-20 |
-| 16 | 没做 | 还没做：由本线程在第一个 PR（灵动岛和向日葵）里做 | 2027-01-20 |
-| 17 | 没做 | 还没做：由本线程在第一个 PR（灵动岛和向日葵）里做 | 2027-01-20 |
-| 18 | 没做 | 还没做：由本线程在第一个 PR（灵动岛和向日葵）里做 | 2027-01-20 |
-| 19 | 没做 | 还没做：由本线程在第一个 PR（灵动岛和向日葵）里做 | 2027-01-20 |
+| 16 | 已做 | 共享之前就开这张卡，写“先别碰手机”，每做一步之前先换成那一步的话，旁边是“停”：`clients/apple/Sources/HimawariShell/PhoneErrandHost.swift`；每一步都是先说再做：`test/tooling/phone-errand.test.mjs`；锁屏上的样子：`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain」。真机未验 | |
+| 17 | 没做 | 先做了一部分：响一声、写“好了，手机还给你”加一句结果，或“停下了，手机还给你”加原因，留 10 分钟再收：`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「theCardSaysTheResultOrWhyItStopped」。录屏停了以后 iPhone 可能提前让 App 休息，那时改为只留在锁屏上，第二个 PR 让录屏留着以后就能留满 10 分钟。还没做：“该你了，点付款”，由本线程在第三个 PR（办到付款前）里做。真机未验 | 2027-01-20 |
+| 18 | 没做 | 先做了一部分：叫手机办事的那一轮一直等到手机办完，小蜜蜂抱着手机、花用叶子点它，下面的字跟着换：`test/integration/phone-errand.test.ts`「[ADR-0453] 手机办多久，那一轮就等多久；现在做到哪一步一直看得到，办完不另起一轮」、`packages/gateway-contracts/test/process-step.contract.test.ts`。还没做：等你付款时的动作，由本线程在第三个 PR（办到付款前）里做。真机未验 | 2027-01-20 |
+| 19 | 已做 | 开没开成、为什么记进数字，开不成就发通知说开始和做完：`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「theNumbersSayWhetherTheCardOpenedAndWhyNot」、`test/integration/phone-errand.test.ts`；运维读得到：`test/tooling/production-ops.test.mjs`。真机未验 | |
 
 <a id="delivery-order"></a>
 

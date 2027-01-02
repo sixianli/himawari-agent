@@ -88,10 +88,33 @@ private actor Server: PhoneErrandServer {
         let without = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(fine)) as? [String: Any])
         #expect(without["why"] == nil)
         #expect(without["fault"] == nil)
+        #expect(without["card"] == nil)
         let start = try #require(without["start"] as? [String: Any])
         #expect(Set(start.keys) == ["touches", "offBy", "homes", "left", "turns", "pictures", "mostChanged"])
         #expect(start["offBy"] is NSNull)
         #expect(start["left"] as? Bool == false)
+    }
+
+    @Test func theNumbersSayWhetherTheCardOpenedAndWhyNot() throws {
+        func card(_ news: PhoneErrandCardNews) throws -> String? {
+            let kept = PhoneErrandNumbers(PhoneLookUpReport(ended: .finished), appVersion: "1", boardVersion: nil, card: news)
+            return try (JSONSerialization.jsonObject(with: JSONEncoder().encode(kept)) as? [String: Any])?["card"] as? String
+        }
+        #expect(try card(.shown) == "shown")
+        #expect(try card(.turnedOff) == "off")
+        #expect(try card(.takenAway) == "taken away")
+        #expect(try card(.failed("targetMaximumExceeded")) == "failed targetMaximumExceeded")
+        #expect(try card(.failed("错误：" + String(repeating: "a", count: 90))) == "failed " + String(repeating: "a", count: 40))
+    }
+
+    @Test func theCardSaysTheResultOrWhyItStopped() {
+        func said(_ result: PhoneLookUpReport.Result) -> PhoneErrandLiveState {
+            PhoneErrandLiveState(over: result) { "because \($0.rawValue)" }
+        }
+        #expect(said(.answer("乙店\n4.3 元")) == PhoneErrandLiveState(.done, "乙店 4.3 元"))
+        #expect(said(.stuck(why: "sign_in", words: "要登录")) == PhoneErrandLiveState(.stopped, "要登录"))
+        #expect(said(.ended(.phoneCall)) == PhoneErrandLiveState(.stopped, "because phoneCall"))
+        #expect(said(.answer(String(repeating: "长", count: 200))).line.count == PhoneErrandLiveState.longestLine)
     }
 
     @Test func coveredWordsNeverTravelWithThePicture() async throws {

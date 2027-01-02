@@ -21,14 +21,14 @@ public struct PhoneErrandActivityWidget: Widget {
                         .environment(\.colorScheme, .dark)
                 }
             } compactLeading: {
-                HimawariIslandLabel(L.text(context.isStale ? "live.errand.over" : "live.errand.working"))
+                HimawariIslandLabel(shown(context).phase.short)
             } compactTrailing: {
-                if !context.isStale {
-                    Text(L.text("live.errand.stop"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.hmText)
-                        .environment(\.colorScheme, .dark)
-                }
+                Text(verbatim: shown(context).line)
+                    .font(.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: DesignTokens.Chat.liveActivityIslandTrailing)
+                    .environment(\.colorScheme, .dark)
             } minimal: {
                 LookMark()
                     .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
@@ -36,8 +36,12 @@ public struct PhoneErrandActivityWidget: Widget {
         }
     }
 
+    private func shown(_ context: ActivityViewContext<PhoneErrandAttributes>) -> PhoneErrandLiveState {
+        context.isStale && context.state.phase == .working ? PhoneErrandLiveState(.stopped, PhoneErrandWords.because(.outOfTime)) : context.state
+    }
+
     private func card(_ context: ActivityViewContext<PhoneErrandAttributes>) -> some View {
-        PhoneErrandCard(app: context.attributes.app, state: context.isStale ? nil : context.state) { word in
+        PhoneErrandCard(state: shown(context)) { word in
             Button(intent: StopPhoneErrandIntent()) { word }
         }
     }

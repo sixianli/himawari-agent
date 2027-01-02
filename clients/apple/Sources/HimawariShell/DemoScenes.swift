@@ -774,7 +774,7 @@ struct DemoSceneView: View {
         case .chatPhoneAppCard:
             DemoPhoneAppChat()
         case .phoneAppLockScreen:
-            DemoPhoneAppLockScreen(clock: DemoChatFixtures.now)
+            DemoPhoneAppLockScreen()
         case .phoneAppFinger:
             #if os(iOS)
             DemoFeltFinger()

@@ -352,7 +352,7 @@ public final class AvatarMotion {
         }
         spin += spinSpeed.x * dt
         for index in arms.indices {
-            arms[index].aim(mood, treat: treat, grip: errand.grip, time: t, moodTime: st, still: false)
+            arms[index].aim(mood, treat: treat, grip: errand.grip, time: errand.grip == .tap ? errand.clock : t, moodTime: st, still: false)
             arms[index].step(dt)
         }
         return pose(moodTime: st)

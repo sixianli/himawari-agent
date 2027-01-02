@@ -53,3 +53,5 @@
 "push.vaultCode.placeholder" = "验证码";
 "errand.comeBack.title" = "要用一下你的手机";
 "errand.comeBack.body" = "点开 Himawari，再点一次 Share Entire Screen 就开始。";
+"errand.begun.title" = "正在用你的手机";
+"errand.begun.body" = "先别碰手机，办完会告诉你。";

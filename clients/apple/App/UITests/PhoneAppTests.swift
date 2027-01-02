@@ -17,10 +17,12 @@ final class PhoneAppTests: XCTestCase {
         attachScreenshot("phone-app-card", app: app)
     }
 
-    func testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn() throws {
+    func testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain() throws {
         let app = DemoApp.launch("next-27-phone-app-lock-screen")
-        let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "在用手机", "0:24"))
-        XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10), "the card does not say the phone is in use and for how long")
+        for (title, line) in [("先别碰手机", "正在找 5 块以下的美式"), ("好了，手机还给你", "乙店冰美式"), ("停下了，手机还给你", "板子断开了")] {
+            let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, line))
+            XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10), "the card does not say \(title) with \(line)")
+        }
         XCTAssertEqual(app.buttons.matching(identifier: "errand.card.stop").count, 1, "an errand that is over still offers to stop, or one that is on does not")
         attachScreenshot("phone-app-lock-screen", app: app)
     }

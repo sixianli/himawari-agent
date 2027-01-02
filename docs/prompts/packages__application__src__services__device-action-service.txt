@@ -27,6 +27,12 @@ access 只能照抄 describe 结果里这台设备下面列出的权限编号。
 ----
 这类动作要先请用户确认，而确认这一步的审批还没接上，所以现在做不了。照实告诉用户暂时做不了；读取类的动作不受影响。
 
+== tools.result.device-action.reason.called-off ==
+用途：device_action 结果里的原因：用户点了停，手机还没开始的那件事不再开始
+位置：tool-result　输出：free-text
+----
+用户点了停，所以没有开始做。
+
 == tools.result.device-action.reason.denied ==
 用途：device_action 结果里的原因：权限规则不允许这个动作时的原因
 位置：tool-result　输出：free-text

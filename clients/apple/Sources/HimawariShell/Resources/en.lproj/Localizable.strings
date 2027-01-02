@@ -53,3 +53,5 @@
 "push.vaultCode.placeholder" = "Verification code";
 "errand.comeBack.title" = "Himawari needs your phone for a moment";
 "errand.comeBack.body" = "Open Himawari, then tap Share Entire Screen to begin.";
+"errand.begun.title" = "Using your phone";
+"errand.begun.body" = "Please don't touch it. You'll hear when it's done.";

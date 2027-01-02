@@ -157,7 +157,7 @@ struct AvatarErrand: Sendable {
     private(set) var step = AvatarStep.unlisted
     private var asked = AvatarStep.unlisted
     private var leaving = false
-    private var clock = 0.0
+    private(set) var clock = 0.0
     private var start = -headStart
     private var before = 0.0
     private var kept = 1.0

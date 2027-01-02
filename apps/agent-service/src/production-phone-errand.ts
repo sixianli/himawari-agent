@@ -81,6 +81,7 @@ export interface ProductionPhoneErrandsOptions {
   readonly usable: (modelRef: string) => boolean;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly clock: ClockPort;
+  readonly said?: (runId: string, toolCallId: string, words: string) => void;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -129,7 +130,10 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
           signal,
         );
         if (answer === null) return { kind: "cannot_see" };
-        return { kind: "decided", decision: readPhoneErrandDecision(answer, view) };
+        const decision = readPhoneErrandDecision(answer, view);
+        if (decision.kind === "steps")
+          this.#options.said?.(task.record.runId, task.record.toolCallId, decision.note);
+        return { kind: "decided", decision };
       } catch (error) {
         if (error instanceof PhoneErrandUnreadable) problem = error.problem;
         else if (!(error instanceof PictureGlanceFailure)) throw error;

@@ -342,6 +342,15 @@ export const TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS = templatePrompt({
   ],
 });
 
+export const TOOL_RESULT_DEVICE_ACTION_REASON_CALLED_OFF = fixedPrompt({
+  id: "tools.result.device-action.reason.called-off",
+  purpose: "device_action 结果里的原因：用户点了停，手机还没开始的那件事不再开始",
+  usedBy: ["packages/application/src/services/device-action-service.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "用户点了停，所以没有开始做。",
+});
+
 export const TOOL_RESULT_DEVICE_ACTION_REASON_ACCESS_DENIED = templatePrompt({
   id: "tools.result.device-action.reason.access-denied",
   purpose: "device_action 结果里的原因：授权卡出来以后用户没有允许那样权限",

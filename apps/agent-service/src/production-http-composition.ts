@@ -204,6 +204,7 @@ export interface ProductionHttpCompositionOptions {
     | "thoughtOf"
     | "openingOf"
     | "routeSwitchedAt"
+    | "stepOf"
     | "revisionOf"
     | "toolContents"
     | "isWithdrawn"

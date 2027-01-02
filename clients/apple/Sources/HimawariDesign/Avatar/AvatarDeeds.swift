@@ -44,6 +44,20 @@ struct AvatarThingState: Sendable, Equatable {
     var frozen = false
     var done = true
     var time = 0.0
+    var taps: AvatarTaps?
+}
+
+struct AvatarTaps: Sendable, Equatable {
+    static let pace = 5.0
+
+    let index: Int
+    let press: Double
+
+    init(at time: Double) {
+        let turns = time * Self.pace / (2 * Double.pi)
+        index = Int(turns.rounded(.down))
+        press = pow(max(0, sin(time * Self.pace)), 2)
+    }
 }
 
 struct AvatarHandling: Sendable {
@@ -71,7 +85,7 @@ struct AvatarHandling: Sendable {
 }
 
 enum AvatarGrip: Sendable {
-    case rest, cup, lift, drum, offer, press, wave, blow, cheek
+    case rest, cup, lift, drum, offer, press, wave, blow, cheek, tap
 }
 
 extension AvatarDeed {
@@ -93,6 +107,7 @@ extension AvatarDeed {
         case .run: .drum
         case .halt: .press
         case .wait: .cheek
+        case .tap: .tap
         }
     }
 
@@ -225,6 +240,16 @@ extension AvatarDeed {
             s.open = 0.3
             q.roll += 0.12 * sin(t * 2.4)
             q.look = (0.75 * sin(t * 1.3), 0.55)
+        case .tap:
+            let taps = AvatarTaps(at: t)
+            let e = Self.hill(u, 0, 0.1, 0.92, 1)
+            s.open = 1
+            s.taps = taps
+            q.y += 0.06 - 0.05 * taps.press * e
+            q.z -= 0.1 * taps.press * e
+            q.roll += (taps.index.isMultiple(of: 2) ? 0.03 : -0.03) * taps.press * e
+            q.size *= 1 + 0.1 * e
+            q.look = (taps.index.isMultiple(of: 2) ? -0.12 : 0.12, -0.85)
         case .rewind:
             let e = Self.span(u, 0.1, 0.8)
             let around = -e * pi * 4
@@ -358,6 +383,17 @@ extension AvatarDeed {
             to.swayX = 0.14 * sin(t * 1.6)
             to.roll = 0.1 * sin(t * 1.6)
             to.browUp = 0.5
+        case .tap:
+            let taps = AvatarTaps(at: t)
+            to.open = 0.06 + 0.1 * taps.press
+            to.round = 0.35
+            to.smile = 0.95
+            to.browUp = 0.45
+            to.eyeSize = 1.08
+            to.pitch = 0.14
+            to.nod = 0.05 * taps.press
+            to.roll = taps.index.isMultiple(of: 2) ? 0.05 : -0.05
+            to.blush = 0.7
         case .rewind:
             let e = Self.hill(u, 0.1, 0.25, 0.7, 0.85)
             to.open = 0.2 * e

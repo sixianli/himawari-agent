@@ -12,18 +12,22 @@ import UIKit
 final class PhoneErrandHost: PhoneErrandRunning {
     private static let routeName = "phone-errand-route.json"
     private static let comeBackId = "phone-errand.come-back"
+    private static let newsId = "phone-errand.news"
     private static let comesBackWithin: TimeInterval = 120
     private static let sharesWithin: TimeInterval = 120
+    private static let lastMoments: TimeInterval = 5
 
     private let server: any PhoneErrandServer
     private let store: any LocalStore
     private let talking: @MainActor () -> Bool
     private var underWay = false
+    private var handBack: Task<Void, Never>?
 
     init(server: any PhoneErrandServer, store: any LocalStore, talking: @escaping @MainActor () -> Bool) {
         self.server = server
         self.store = store
         self.talking = talking
+        Task { await PhoneErrandActivities.endAll() }
     }
 
     func run(_ task: PhoneErrandTask) async throws -> JSONObject {
@@ -32,21 +36,66 @@ final class PhoneErrandHost: PhoneErrandRunning {
         defer { underWay = false }
         let version = Self.appVersion
         guard task.again || !route.isPaused(appVersion: version) else { return PhoneErrandTold.stopped("paused", why: route.end) }
+        handBack?.cancel()
+        Self.takeBackNews()
         let sitting = PhoneErrandSitting(task: task, server: server) { [weak self] in await self?.waitUntilOnScreen(before: task.expiry) ?? false }
         let report: PhoneLookUpReport
         let trouble: PhoneHandTrouble?
+        var card: PhoneErrandCardNews?
         do {
             guard !talking(), !PhoneCallWatch.onCall else { throw PhoneErrandOver(end: .phoneCall) }
             guard await waitUntilOnScreen(before: task.expiry) else { throw PhoneErrandOver(end: .notShared) }
+            let opened = await PhoneErrandActivities.begin(app: task.app, PhoneErrandWords.waking, until: task.expiry)
+            sitting.left = { if !opened.isShown { await Self.tellNews(title: L.text("errand.begun.title"), body: L.text("errand.begun.body")) } }
             (report, trouble) = await sitting.run(sharesWithin: Self.sharesWithin)
+            card = await giveBack(PhoneErrandLiveState(over: report.result, because: PhoneErrandWords.because), card: opened)
         } catch let over as PhoneErrandOver {
             (report, trouble) = (PhoneLookUpReport(ended: over.end), nil)
         }
         var health = route
         health.note(report.end, appVersion: version)
         route = health
-        await keep(PhoneErrandNumbers(report, appVersion: version, boardVersion: sitting.boardVersion, trouble: trouble), for: task.id)
+        await keep(PhoneErrandNumbers(report, appVersion: version, boardVersion: sitting.boardVersion, trouble: trouble, card: card), for: task.id)
         return PhoneErrandTold.done(report, why: trouble?.problem.rawValue)
+    }
+
+    private func giveBack(_ state: PhoneErrandLiveState, card: PhoneErrandCardNews) async -> PhoneErrandCardNews {
+        if UIApplication.shared.applicationState == .active {
+            await PhoneErrandActivities.endAll()
+            return card
+        }
+        let told = await PhoneErrandActivities.finish(state)
+        if !told { await Self.tellNews(title: state.phase.title, body: state.line) }
+        handBack = Task { await Self.keepHandedBack() }
+        return card.isShown && !told ? .takenAway : card
+    }
+
+    private static func keepHandedBack() async {
+        let until = Date().addingTimeInterval(PhoneErrandActivities.keptAfter)
+        let application = UIApplication.shared
+        let awake = application.beginBackgroundTask()
+        defer { application.endBackgroundTask(awake) }
+        while Date() < until, application.applicationState != .active, application.backgroundTimeRemaining > lastMoments {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
+        if Date() < until, application.applicationState != .active {
+            await PhoneErrandActivities.leaveOnLockScreen(until: until)
+        } else {
+            await PhoneErrandActivities.endAll()
+            takeBackNews()
+        }
+    }
+
+    private static func tellNews(title: String, body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: newsId, content: content, trigger: nil))
+    }
+
+    private static func takeBackNews() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [newsId])
     }
 
     private var route: PhoneRouteHealth {
@@ -98,6 +147,8 @@ private final class PhoneErrandSitting {
     private let calls = PhoneCallWatch()
     private var errand: PhoneErrand?
     private var watching: [any NSObjectProtocol] = []
+    private var calledOff = false
+    var left: (@MainActor () async -> Void)?
 
     var boardVersion: String? { board.version }
 
@@ -109,6 +160,7 @@ private final class PhoneErrandSitting {
 
     func run(sharesWithin: TimeInterval) async -> (PhoneLookUpReport, PhoneHandTrouble?) {
         let report: PhoneLookUpReport
+        PhoneErrandCommandCenter.shared.stop = { [weak self] in self?.callOff() }
         do {
             try await board.connect()
             report = try await share(within: sharesWithin)
@@ -132,9 +184,11 @@ private final class PhoneErrandSitting {
         self.errand = errand
         board.gone = { [weak self] in self?.stop(.boardGone) }
         calls.began = { [weak self] in self?.stop(.phoneCall) }
-        PhoneErrandCommandCenter.shared.stop = { await errand.stop(.ownerStopped) }
+        guard !calledOff else { throw PhoneErrandOver(end: .ownerStopped) }
         guard await comesBack() else { throw PhoneErrandOver(end: .notShared) }
+        await PhoneErrandActivities.tell(PhoneErrandWords.aiming)
         try await errand.feel()
+        await PhoneErrandActivities.tell(PhoneErrandWords.share)
         recorder.choose()
         let late = Task { [recorder] in
             try? await Task.sleep(for: .seconds(limit))
@@ -155,7 +209,8 @@ private final class PhoneErrandSitting {
 
     private func look(with errand: PhoneErrand, time: HostTime) async -> PhoneLookUpReport {
         let seconds = max(0, task.seconds(from: Date()))
-        PhoneErrandActivities.begin(app: task.app, at: Date(), until: Date().addingTimeInterval(seconds + PhoneErrandTask.lastWords))
+        await PhoneErrandActivities.tell(PhoneErrandWords.opening(task.app))
+        await left?()
         watchTheOwner()
         let feeding = Task { [recorder] in
             for await piece in recorder.news {
@@ -169,7 +224,8 @@ private final class PhoneErrandSitting {
         }
         defer { feeding.cancel() }
         let eyes = PhoneErrandEyes(actionId: task.id, server: server) { ($0 as? RecordedScreen)?.picture() }
-        return await PhoneLookUp(errand: errand, eyes: eyes, time: time).run(until: time.now + seconds)
+        let look = PhoneLookUp(errand: errand, eyes: eyes, time: time) { await PhoneErrandActivities.tell($0) }
+        return await look.run(until: time.now + seconds)
     }
 
     private func watchTheOwner() {
@@ -184,6 +240,11 @@ private final class PhoneErrandSitting {
         }
     }
 
+    private func callOff() {
+        calledOff = true
+        stop(.ownerStopped)
+    }
+
     private func stop(_ end: PhoneErrandEnd) {
         Task { [errand] in await errand?.stop(end) }
     }
@@ -195,7 +256,6 @@ private final class PhoneErrandSitting {
         PhoneErrandCommandCenter.shared.stop = nil
         board.leave()
         await recorder.stop()
-        await PhoneErrandActivities.endAll()
     }
 
     private static var face: ScreenFace? {
