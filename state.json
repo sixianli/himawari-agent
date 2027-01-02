@@ -6567,7 +6567,8 @@
       "53224305841",
       "53235536764",
       "53235538322",
-      "53240084567"
+      "53240084567",
+      "53241784556"
     ],
     "tasks": [
       {
@@ -7469,8 +7470,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testTheMacFoldersPageListsEachFolderWithWhatMayBeDoneThere",
           "ui:HimawariUITests/SettingsPagesTests/testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53241784556",
         "failures": 0,
         "results": null
       },
