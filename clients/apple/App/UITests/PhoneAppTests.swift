@@ -24,4 +24,25 @@ final class PhoneAppTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "errand.card.stop").count, 1, "an errand that is over still offers to stop, or one that is on does not")
         attachScreenshot("phone-app-lock-screen", app: app)
     }
+
+    func testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath() throws {
+        let app = DemoApp.launch("next-27-phone-app-finger")
+        let felt = app.staticTexts["finger.felt"]
+        XCTAssertTrue(felt.waitForExistence(timeout: 10), "the page is not shown")
+        XCTAssertEqual(felt.label, "waiting", "something was felt before any finger came down")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { felt.label != "waiting" }, "the finger was not felt")
+        let spot = felt.label.split(separator: " ").compactMap { Double($0) }
+        XCTAssertEqual(spot.count, 2)
+        XCTAssertEqual(spot.first ?? 0, 300, accuracy: 10)
+        XCTAssertEqual(spot.last ?? 0, 600, accuracy: 10)
+        XCTAssertEqual(app.staticTexts["finger.beneath"].label, "untouched", "the finger also pressed what lies beneath the cover")
+        XCTAssertEqual(app.staticTexts["finger.left"].label, "stayed", "the app thinks it left the screen")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { app.staticTexts["finger.beneath"].label == "pressed" }, "the cover is still there")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended, "the app did not leave the screen")
+        app.activate()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { app.staticTexts["finger.left"].label == "left" }, "the app did not notice it left the screen")
+    }
 }

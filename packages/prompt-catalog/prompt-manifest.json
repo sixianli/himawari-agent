@@ -4845,9 +4845,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "cdf698c3ec379e18d0e2e068e2d2b1a7b22d48cfd8123b7b6575d0ed589cacc3",
-    "changedIn": "I-270102-v8kq",
-    "reason": "板子没连上的原因分开说：没配对好、连上又断开、没交出功能以前都被说成程序旧，用户被叫去换程序；内部英文名不许说给用户听，原因不清楚就说不清楚"
+    "sha256": "cb95c3eaa1dd78df9dc7c9a9168309717e2327c522971588dfc5bc1948b9dd7a",
+    "changedIn": "I-270102-pkvv",
+    "reason": "停下的原因改由程序先换成平常的话，模型看不到内部名；没有量到手机没收到手指，就不许叫用户去改 Zoom；说明板子办完自己断开是正常的"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",

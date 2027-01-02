@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
-import { TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP as USAGE } from "../../packages/prompt-catalog/src/phone-apps.ts";
 import { requiredContexts } from "../../scripts/ci/merge-queue.mjs";
 
 const HAND = path.resolve(import.meta.dirname, "../../hardware/phone-hand");
@@ -45,19 +44,4 @@ test("every change to the board's program is walked by a virtual iPhone before t
       optional: true,
     }),
   );
-});
-
-test("every reason the app gives for a missing board is explained to the model, and only an answer it cannot read counts as an old program", () => {
-  const trouble = readFileSync(
-    path.join(HAND, "../../clients/apple/Sources/HimawariCore/PhoneApps/PhoneHandTrouble.swift"),
-    "utf8",
-  );
-  const reasons = [...trouble.matchAll(/^ {4}case (\w+)$/gmu)].map((match) => match[1]);
-  const why = USAGE.text.split("\n").find((line) => line.startsWith("why 的意思")) ?? "";
-  expect(reasons).toContain("notPaired");
-  expect(
-    reasons.filter((reason) => reason !== "leftWhileConnecting" && !why.includes(`${reason} `)),
-  ).toEqual([]);
-  expect(why).toContain("只有 oldProgram 才说要给板子换程序");
-  expect(USAGE.text).toContain("跟用户说话时换成平常的话，不要写出来");
 });

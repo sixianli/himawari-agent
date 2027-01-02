@@ -166,11 +166,13 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
       ? (record.value["errands"] as JsonObject[])
       : [];
     if (kept.some((errand) => errand["actionId"] === actionId)) return;
+    const { refusals, start, ...rest } = numbers;
     const errand: JsonObject = {
       actionId,
       at: clock.now(),
-      ...numbers,
-      refusals: { ...numbers.refusals },
+      ...rest,
+      refusals: { ...refusals },
+      ...(start === undefined ? {} : { start: { ...start } }),
     };
     const value: JsonObject = { errands: [...kept, errand].slice(-PHONE_ERRANDS_COUNTED) };
     const commandFingerprint = parameterFingerprint(value);

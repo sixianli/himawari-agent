@@ -94,9 +94,10 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
   > &
     Pick<ProductionPerceptionToolsOptions, "handOver">;
 } {
+  const registry = options.registry ?? DEVICE_ACTION_REGISTRY;
   const service = new DeviceActionService({
     scope: options.scope,
-    registry: options.registry ?? DEVICE_ACTION_REGISTRY,
+    registry,
     store: options.store,
     devices: options.devices,
     mirror: (input) => options.perception.listMirror(input),
@@ -160,7 +161,12 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
             ? { waitingAccess: outcome.access.name["zh-CN"] ?? outcome.access.id }
             : {}),
           ...(outcome.reason === null ? {} : { reason: outcome.reason }),
-          ...(outcome.evidence === null ? {} : { evidence: outcome.evidence }),
+          ...(outcome.evidence === null
+            ? {}
+            : {
+                evidence:
+                  registry.get(request.action.name)?.tells?.(outcome.evidence) ?? outcome.evidence,
+              }),
           ...(brought ? { brought } : {}),
         };
       },

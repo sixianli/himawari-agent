@@ -94,6 +94,10 @@ export const PHONE_ERRAND_ENDS = [
   "notShared",
   "boardGone",
   "handNotFelt",
+  "touchNotFelt",
+  "handOffAim",
+  "homeIgnored",
+  "turnNotSeen",
   "noEffect",
   "typedWrong",
   "noPictures",
@@ -115,6 +119,16 @@ export const PHONE_ERRAND_REFUSALS = [
 ] as const;
 export type PhoneErrandRefusal = (typeof PHONE_ERRAND_REFUSALS)[number];
 
+export interface PhoneErrandStart {
+  readonly touches: number;
+  readonly offBy: number | null;
+  readonly homes: number;
+  readonly left: boolean;
+  readonly turns: number;
+  readonly pictures: number;
+  readonly mostChanged: number | null;
+}
+
 export interface PhoneErrandNumbers {
   readonly end: PhoneErrandEnd;
   readonly appVersion: string;
@@ -129,6 +143,7 @@ export interface PhoneErrandNumbers {
   readonly refusals: Readonly<Partial<Record<PhoneErrandRefusal, number>>>;
   readonly why?: string;
   readonly fault?: string;
+  readonly start?: PhoneErrandStart;
 }
 
 export class PhoneErrandUnreadable extends Error {
@@ -190,6 +205,52 @@ const REFUSAL_WORDS: Readonly<Record<PhoneErrandRefusal, string>> = Object.freez
   unclearRequest: "这一步写得不对",
 });
 
+type PhoneErrandStop = Exclude<PhoneErrandEnd, "finished"> | PhoneErrandStuck | "busy" | "paused";
+
+const STOPPED_WORDS: Readonly<Record<PhoneErrandStop, string>> = Object.freeze({
+  ownerStopped: "用户按了停，或者自己回到了 Himawari",
+  ownerTouched: "用户碰了屏幕",
+  phoneCall: "来电话了，或者正在通话",
+  locked: "手机锁屏了",
+  recordingStopped: "录屏断了",
+  notShared: "还没开始：用户没点共享屏幕，或者离开了 Himawari",
+  boardGone: "板子没连上，或者中途断了",
+  handNotFelt:
+    "板子连上了，开头试着翻一页主屏幕，没看到画面跟着动。这一版 App 分不清是哪一步没成，不要猜，也不要请用户改设置；请用户把 Himawari 更新到最新版再试",
+  touchNotFelt:
+    "板子连上了，也在 Himawari 自己的窗口里点了三下，但手机没把它当成手指。最常见的原因是 Zoom 没开：请用户看 Settings › Accessibility › Zoom 是不是开着，Zoom Region 是不是 Full Screen Zoom，倍数留在 1。用户说已经开着，就不是用户的问题，是板子程序要修",
+  handOffAim:
+    "手机收到了手指，但落点偏了，所以没有往下做。最常见的原因是 Zoom 正放大着：请用户三根手指双击屏幕回到 1 倍",
+  homeIgnored: "手指是好的，但按了三次回主屏幕，手机都没退回去。这是程序的毛病，用户不用改任何设置",
+  turnNotSeen:
+    "手指和回主屏幕都是好的，但翻页时程序没看出画面在动。这是程序的毛病，用户不用改任何设置",
+  noEffect: "连着三次点了没反应",
+  typedWrong: "打出来的字不对",
+  noPictures: "拿不到新画面",
+  noAnswer: "服务器没答上下一步怎么做",
+  notCovered: "没法确认画面里有没有密码，所以画面没有发出去",
+  outOfTime: "到时间了",
+  busy: "已经有一件事正在用手机",
+  paused: "连着两次因为同一个原因停下，先不再走这条路",
+  needs_owner: "接下来要登录、输密码、付款或过验证，只能用户自己来",
+  would_change: "再往下就会改动东西，只看只查时不做",
+  not_allowed: "这个 App 不许自动操作",
+  cannot: "找不到、打不开或者看不清",
+});
+const UNKNOWN_STOP = "停下了，原因没有记下来，不要猜";
+const UNKNOWN_BOARD = "为什么没连上还不清楚，不要猜";
+const BOARD_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  bluetoothOff: "手机蓝牙没开",
+  bluetoothNotAllowed: "没允许 Himawari 用蓝牙",
+  notFound: "附近没找到板子，先看它通电没有",
+  dropped: "找到了板子，但连上又断开",
+  notPaired: "手机和板子没配对好：请用户到 Settings › Bluetooth 忽略旧的 Himawari Hand，再连一次",
+  noCommands: "连上了，但板子没交出可用的功能，是板子程序的毛病",
+  noReply: "连上了，但板子不回话",
+  oldProgram: "板子听不懂，要给板子换程序",
+  leftWhileConnecting: "还在连的时候就停了",
+});
+
 const plain = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const whole = (value: unknown, least: number, most: number): value is number =>
@@ -233,22 +294,58 @@ export function parsePhoneErrandView(value: unknown): PhoneErrandView | null {
   return wordsFine && doneFine ? (value as unknown as PhoneErrandView) : null;
 }
 
+function readsAsStart(value: unknown): value is PhoneErrandStart {
+  const counted = ["touches", "homes", "turns", "pictures"];
+  const measured = ["offBy", "mostChanged"];
+  return (
+    plain(value) &&
+    only(value, [...counted, ...measured, "left"]) &&
+    typeof value["left"] === "boolean" &&
+    counted.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
+    measured.every((name) => value[name] === null || whole(value[name], 0, COUNT_AT_MOST))
+  );
+}
+
 export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | null {
-  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault"];
+  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault", "start"];
   if (!plain(value) || !only(value, [...named, ...COUNTED])) return null;
-  const { end, appVersion, boardVersion, refusals, why, fault } = value;
+  const { end, appVersion, boardVersion, refusals, why, fault, start } = value;
   const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
   const fine =
     (PHONE_ERRAND_ENDS as readonly unknown[]).includes(end) &&
     version(appVersion) &&
     (boardVersion === null || version(boardVersion)) &&
     [why, fault].every((said) => said === undefined || version(said)) &&
+    (start === undefined || readsAsStart(start)) &&
     COUNTED.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
     (value["hits"] as number) <= (value["taps"] as number) &&
     plain(refusals) &&
     only(refusals, PHONE_ERRAND_REFUSALS) &&
     Object.values(refusals).every((count) => whole(count, 0, COUNT_AT_MOST));
   return fine ? (value as unknown as PhoneErrandNumbers) : null;
+}
+
+const wordsFor = (words: Readonly<Record<string, string>>, code: unknown): string | undefined =>
+  typeof code === "string" && Object.hasOwn(words, code) ? words[code] : undefined;
+
+export function phoneErrandTold(
+  evidence: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const { done, ...others } = evidence;
+  if (!plain(done) || done["stopped"] === undefined) return evidence;
+  const { stopped, why, ...rest } = done;
+  const because =
+    wordsFor(BOARD_WORDS, why) ??
+    wordsFor(STOPPED_WORDS, why) ??
+    (stopped === "boardGone" ? UNKNOWN_BOARD : undefined);
+  return {
+    ...others,
+    done: {
+      stopped: wordsFor(STOPPED_WORDS, stopped) ?? UNKNOWN_STOP,
+      ...(because === undefined ? {} : { because }),
+      ...rest,
+    },
+  };
 }
 
 export function phoneErrandAsked(

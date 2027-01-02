@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import {
+  PHONE_ERRAND_ENDS,
+  PHONE_ERRAND_STUCK,
+  phoneErrandTold,
+} from "@himawari-agent/application";
+import { describe, expect, it } from "vitest";
+import { TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP as USAGE } from "../../packages/prompt-catalog/src/phone-apps.ts";
+
+const PHONE = path.resolve(
+  import.meta.dirname,
+  "../../clients/apple/Sources/HimawariCore/PhoneApps",
+);
+
+function casesOf(file: string, name: string): readonly string[] {
+  const code = readFileSync(path.join(PHONE, file), "utf8");
+  const body = code.split(`enum ${name}:`)[1]?.split("\n}")[0] ?? "";
+  const cases = [...body.matchAll(/^ {4}case (\w+)$/gmu)].map((found) => found[1] as string);
+  expect(cases.length).toBeGreaterThan(5);
+  return cases;
+}
+
+const told = (done: Record<string, unknown>) =>
+  phoneErrandTold({ done })["done"] as Record<string, string>;
+
+describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常的话", () => {
+  it("App 会报的每一种停法、板子的每一种毛病，都换成了话，内部名一个不剩", () => {
+    const ends = casesOf("PhoneErrand.swift", "PhoneErrandEnd");
+    expect(ends.filter((end) => !(PHONE_ERRAND_ENDS as readonly string[]).includes(end))).toEqual(
+      [],
+    );
+    const stops = [
+      ...new Set([...PHONE_ERRAND_ENDS, ...PHONE_ERRAND_STUCK, "busy", "paused"]),
+    ].filter((end) => end !== "finished");
+    for (const stopped of stops) {
+      const said = told({ stopped, steps: ["打开 App"] });
+      expect(said["stopped"], stopped).toMatch(/\p{Script=Han}{3}/u);
+      expect(said["stopped"], stopped).not.toContain("没有记下来");
+      expect(JSON.stringify(said)).not.toContain(stopped);
+      expect(said["steps"]).toEqual(["打开 App"]);
+    }
+    for (const why of casesOf("PhoneHandTrouble.swift", "PhoneHandProblem")) {
+      const said = told({ stopped: "boardGone", why, steps: [] });
+      expect(said["because"], why).toMatch(/\p{Script=Han}{3}/u);
+      expect(said["because"], why).not.toContain("还不清楚");
+      expect(JSON.stringify(said)).not.toContain(why);
+    }
+  });
+
+  it("只有真的量到手机没收到手指，才请用户看 Zoom", () => {
+    const blamesZoom = PHONE_ERRAND_ENDS.filter((stopped) =>
+      told({ stopped })["stopped"]?.includes("Zoom"),
+    );
+    expect(blamesZoom).toEqual(["touchNotFelt", "handOffAim"]);
+    expect(told({ stopped: "homeIgnored" })["stopped"]).toContain("不用改任何设置");
+  });
+
+  it("只有板子听不懂才说要换程序；给模型的用法里一个内部名都没有", () => {
+    const reasons = casesOf("PhoneHandTrouble.swift", "PhoneHandProblem");
+    expect(
+      reasons.filter((why) => told({ stopped: "boardGone", why })["because"]?.includes("换程序")),
+    ).toEqual(["oldProgram"]);
+    const names = [...reasons, ...casesOf("PhoneErrand.swift", "PhoneErrandEnd"), "handNotFelt"];
+    expect(names.filter((name) => USAGE.text.includes(name))).toEqual([]);
+  });
+
+  it("[reverse] 没见过的名字不照抄，说没记下来；查到了的结果原样不动", () => {
+    expect(told({ stopped: "brandNewEnd", why: "toString" })).toEqual({
+      stopped: "停下了，原因没有记下来，不要猜",
+    });
+    expect(told({ stopped: "boardGone" })["because"]).toBe("为什么没连上还不清楚，不要猜");
+    expect(told({ stopped: "paused", why: "homeIgnored" })["because"]).toContain("回主屏幕");
+    const found = { done: { answer: "照片，42 GB", steps: [] }, other: 1 };
+    expect(phoneErrandTold(found)).toBe(found);
+    expect(phoneErrandTold({ error: "x" })).toEqual({ error: "x" });
+  });
+});

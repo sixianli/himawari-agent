@@ -56,8 +56,8 @@ public struct PhoneLookUpReport: Sendable, Equatable {
 }
 
 extension PhoneLookUpReport {
-    public init(ended end: PhoneErrandEnd) {
-        self.init(result: .ended(end), steps: [], end: end, looks: 0, slowestLook: 0, tally: PhoneErrandTally())
+    public init(ended end: PhoneErrandEnd, tally: PhoneErrandTally = PhoneErrandTally()) {
+        self.init(result: .ended(end), steps: [], end: end, looks: 0, slowestLook: 0, tally: tally)
     }
 }
 
@@ -173,7 +173,7 @@ public struct PhoneRouteHealth: Codable, Sendable, Equatable {
     public private(set) var appVersion = ""
 
     static let pausedAfter = 2
-    private static let pathFaults: Set<PhoneErrandEnd> = [.boardGone, .noEffect, .typedWrong, .noPictures, .noAnswer, .notCovered]
+    private static let pathFaults: Set<PhoneErrandEnd> = [.boardGone, .handOffAim, .homeIgnored, .turnNotSeen, .noEffect, .typedWrong, .noPictures, .noAnswer, .notCovered]
 
     public init() {}
 

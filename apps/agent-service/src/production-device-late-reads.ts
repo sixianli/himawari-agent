@@ -125,7 +125,7 @@ export class ProductionDeviceLateReads implements DeviceActionLateReadPort {
       at: ownerLocalTimestamp(record.createdAt, this.#options.timeZone.current()),
       result: JSON.stringify({
         state: record.state,
-        ...(evidence ? { evidence } : {}),
+        ...(evidence ? { evidence: registration?.tells?.(evidence) ?? evidence } : {}),
         ...(reason ? { reason } : {}),
         ...(files.length === 0 ? {} : { file: files.join("\n") }),
       }),
