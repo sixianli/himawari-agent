@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import argparse
+import contextlib
 import datetime
 import errno
 import fcntl
@@ -9,6 +10,7 @@ import json
 import os
 import pwd
 import re
+import resource
 import secrets
 import shutil
 import sqlite3
@@ -27,6 +29,7 @@ SCHEDULED_TAGS = ("hourly", "daily", "pre-deploy", "manual")
 LIVE_DATABASES = "live-databases"
 REPLICA_DATABASE = Path("state") / "data" / "product.sqlite"
 CONFIGURATION = "configuration.json"
+HELD_IN_MEMORY = "/dev/shm"
 DELETION_LIST = Path("data") / "chat-deletions.json"
 DELETION_LIST_TAG = "chat-deletions"
 LOCK = "backup.lock"
@@ -152,6 +155,7 @@ def restic_environment(settings):
         "RESTIC_PASSWORD_FILE": settings["passwordFile"],
         "RCLONE_CONFIG": settings["rcloneConfig"],
         "RESTIC_CACHE_DIR": str(Path(settings["workRoot"]) / "cache"),
+        "TMPDIR": HELD_IN_MEMORY,
     }
 
 
@@ -395,14 +399,32 @@ def restic_excludes(settings, bundle):
     return [part for entry in settings["notBackedUp"] if not any(left_out_matcher({"notBackedUp": [entry]})(folder) for folder in holds_bundle) for part in ("--exclude", entry["path"])]
 
 
-def stage_bundle(settings, reason, clock):
+def disk_megabytes():
+    used = [resource.getrusage(who) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
+    return [sum(getattr(one, name) for one in used) / 2048 for name in ("ru_inblock", "ru_oublock")]
+
+
+@contextlib.contextmanager
+def timed(steps, name):
+    began, before = time.monotonic(), disk_megabytes()
+    try:
+        yield
+    finally:
+        read, written = (round(now - then) for now, then in zip(disk_megabytes(), before))
+        steps[name] = {"seconds": round(time.monotonic() - began, 1), "readMB": read, "writtenMB": written}
+
+
+def stage_bundle(settings, reason, clock, steps):
     backup_id = "auto-" + reason + "-" + now_compact(clock)
-    replica = refresh_replica(settings)
-    inspected = inspect_database(replica, "quick_check")
+    with timed(steps, "copyDatabase"):
+        replica = refresh_replica(settings)
+    with timed(steps, "checkDatabase"):
+        inspected = inspect_database(replica, "quick_check")
     root = replica_root(settings)
-    clear_staging(root)
-    mount_computer_disks(settings)
-    copied, as_they_are = stage_live_databases(settings, root)
+    with timed(steps, "copyOtherDatabases"):
+        clear_staging(root)
+        mount_computer_disks(settings)
+        copied, as_they_are = stage_live_databases(settings, root)
     info = {
         "schema": "himawari.offsite-backup.v3",
         "backupId": backup_id,
@@ -1020,11 +1042,12 @@ def backup(settings, reason, clock, output, errors):
         unreachable = error
     started = time.monotonic()
     began = time.time()
-    bundle, info = stage_bundle(settings, reason, clock)
+    steps = {}
+    bundle, info = stage_bundle(settings, reason, clock, steps)
     try:
         if unreachable:
             raise unreachable
-        return backup_staged(settings, reason, bundle, info, started, began, clock, output, errors)
+        return backup_staged(settings, reason, bundle, info, steps, started, began, clock, output, errors)
     finally:
         if reason == "hourly":
             try:
@@ -1038,11 +1061,12 @@ def backup(settings, reason, clock, output, errors):
                 print("BACKUP_LOCKED_FAILED " + str(error), file=errors)
 
 
-def backup_staged(settings, reason, bundle, info, started, began, clock, output, errors):
-    snapshot, added = upload(settings, bundle, reason, info["backupId"])
+def backup_staged(settings, reason, bundle, info, steps, started, began, clock, output, errors):
+    with timed(steps, "upload"):
+        snapshot, added = upload(settings, bundle, reason, info["backupId"])
     save_deletion_list(settings)
     missed = tell_not_covered(settings, not_covered(settings, snapshot, began), clock, errors)
-    summary = {"result": "passed", "reason": reason, "backupId": info["backupId"], "snapshot": snapshot, "release": info["release"], "databaseBytes": info["databaseBytes"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1), "sources": info["sources"], "liveDatabases": len(info["liveDatabases"]), "databasesCopiedAsFiles": len(info["databasesCopiedAsFiles"]), "notCovered": missed, "listedButNotHere": stale_entries(settings), "rows": largest_tables(info["rowCounts"])}
+    summary = {"result": "passed", "reason": reason, "backupId": info["backupId"], "snapshot": snapshot, "release": info["release"], "databaseBytes": info["databaseBytes"], "uploadedBytes": added, "seconds": round(time.monotonic() - started, 1), "steps": steps, "sources": info["sources"], "liveDatabases": len(info["liveDatabases"]), "databasesCopiedAsFiles": len(info["databasesCopiedAsFiles"]), "notCovered": missed, "listedButNotHere": stale_entries(settings), "rows": largest_tables(info["rowCounts"])}
     print("BACKUP_PASSED " + json.dumps(summary, sort_keys=True), file=output)
     return summary
 

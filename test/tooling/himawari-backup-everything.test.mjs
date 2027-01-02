@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -158,6 +159,22 @@ describe("[ADR-0441] everything is backed up unless it is listed", () => {
     const told = readFileSync(pushes, "utf8").trim().split("\n");
     expect(told).toHaveLength(1);
     expect(JSON.parse(told[0])).toMatchObject({ state: "uncovered", count: 1, schemaVersion: 1 });
+  });
+
+  it("writes what it uploads to the disk once, not twice, so the live database does not wait behind it", () => {
+    const host = server();
+    const megabytes = 60;
+    const fresh = put(path.join(host.data, "fresh"));
+    writeFileSync(fresh, randomBytes(megabytes * 1024 * 1024));
+    const { steps, uploadedBytes } = summary(command(host, "run", "--reason", "hourly"));
+    expect(uploadedBytes).toBeGreaterThan(megabytes * 1e6);
+    expect(Object.keys(steps)).toEqual([
+      "checkDatabase",
+      "copyDatabase",
+      "copyOtherDatabases",
+      "upload",
+    ]);
+    expect(steps.upload.writtenMB).toBeLessThan(megabytes * 1.5);
   });
 
   it("copies small databases whole while they are being written, on the server and inside a computer", async () => {
