@@ -145,26 +145,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_POST = answer
 
 
-def free_port():
-    with socket.socket() as holder:
-        holder.bind(('127.0.0.1', 0))
-        return holder.getsockname()[1]
-
-
 @unittest.skipIf(CADDY is None, 'caddy is not installed here; the deploy rehearsal installs it with door.py and runs every deploy through it')
 class LiveDoorTest(unittest.TestCase):
     def setUp(self):
         self.assertGreaterEqual(door.caddy_version(CADDY), door.settings(INSTANCE)['minimumVersion'], 'an older caddy drops a POST body when it retries; install the version the instance file names')
         self.work = tempfile.mkdtemp()
         self.socket = self.work + '/active.sock'
-        self.port = free_port()
+        self.listener = socket.socket()
+        self.listener.bind(('127.0.0.1', 0))
+        self.port = self.listener.getsockname()[1]
         values = {**door.settings(INSTANCE), 'host': '127.0.0.1', 'port': self.port, 'socket': self.socket, 'trySeconds': 10}
         text = door.caddyfile(values).replace(door.ADMIN_SOCKET, self.work + '/admin.sock')
         Path(self.work + '/Caddyfile').write_text(text)
         environment = {**os.environ, 'HOME': self.work, 'XDG_DATA_HOME': self.work, 'XDG_CONFIG_HOME': self.work}
         self.environment = {**os.environ, 'HOME': self.work, 'XDG_DATA_HOME': self.work, 'XDG_CONFIG_HOME': self.work}
-        self.listener = socket.socket()
-        self.listener.bind(('127.0.0.1', self.port))
         self.listener.listen(128)
         self.caddy = self.start_caddy()
 
