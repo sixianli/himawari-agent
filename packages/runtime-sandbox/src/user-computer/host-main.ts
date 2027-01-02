@@ -20,7 +20,7 @@ if (config.socket.groupId !== null) await chown(socketDirectory, 0, config.socke
 await chmod(socketDirectory, config.socket.groupId === null ? 0o700 : 0o750);
 await rm(config.socket.path, { force: true });
 
-const firewall = iptablesFirewall();
+const firewall = iptablesFirewall(undefined, undefined, config.firewallComment);
 await firewall.purge();
 const manager = new UserComputerManager(config, { firewall });
 const resumed = await manager.resumeProjects().catch((error: unknown) => {

@@ -9,6 +9,7 @@ usage: rehearse.sh host <old commit> <checkout> [<release package of the old com
        rehearse.sh deploy <commit> <checkout> [<release package of the commit>]
        rehearse.sh rollback
        rehearse.sh break <install|start|power> <commit> <checkout> <release package of the commit>
+       rehearse.sh beside <checkout>
        rehearse.sh restore <checkout>
        rehearse.sh erase-account <checkout>
        rehearse.sh status
@@ -17,7 +18,8 @@ off-site backup included, with local directories standing in for the object stor
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
 for production, and with a package the machine is given that package and a commit of its own that holds the same content,
 because main gets a merge commit of its own too; without one the commit is from before packages and builds on the machine;
-rollback restores the release that ran before the last deploy; restore says something, sends a file, and proves that the
+rollback restores the release that ran before the last deploy; beside opens a page in the browser that serves, walks a second
+copy of the running release beside it, and fails when that page closes, a computer restarts or a firewall rule goes; restore says something, sends a file, and proves that the
 weekly drill starts Himawari from Cloudflare alone, cut off from this machine and the network, and reads both back (ADR 0441); erase-account proves that a backup holds a folder nobody
 registered and a computer whose disk is not mounted, and leaves out what is registered (ADR 0441), then pretends the owner deleted the
 account eight days ago and proves that nothing written before is left on the disk or in the backups. deploy and rollback fail when a
@@ -260,6 +262,12 @@ go_back() {
   packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name "${running##*/}-change-packet-*" | sort | tail -1)"
   [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
   PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet"
+}
+
+what_serves() {
+  echo "service $(systemctl show -p MainPID --value himawari-computers.service)"
+  docker ps --quiet --no-trunc --filter label=io.himawari.computer | xargs -r docker inspect --format 'computer {{.Id}} {{.State.StartedAt}}'
+  iptables -S INPUT | grep ' himawari-computers-egress '
 }
 
 wait_for_line() {
@@ -581,6 +589,24 @@ case "$mode" in
     [[ "$code" -ne 0 ]] || follow_catches_up rollback || code=87
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
+    ;;
+  beside)
+    [[ "$#" -eq 1 ]] || usage
+    checkout="$(cd "$1" && pwd)"
+    step beside
+    before="$(what_serves)"
+    /opt/himawari/node/bin/node "$checkout/scripts/delivery-mode/rehearsal/page-stays-open.mjs" "$(readlink -e /etc/himawari/config.json)" \
+      /run/himawari-computers/computers.sock /var/lib/himawari-deploy/browser-walk/last.json \
+      "$checkout/scripts/operations/browser-walk-beside.sh" now --release "$(running_release)"
+    code=$?
+    after="$(what_serves)"
+    left="$(docker ps --all --quiet --filter volume=/var/lib/himawari-computers-beside | wc -l)"
+    untouched=yes
+    grep -vxFf <(printf '%s\n' "$after") <(printf '%s\n' "$before") && untouched=no
+    { [[ "$left" -eq 0 && ! -e /var/lib/himawari-computers-beside ]] && ! iptables -S INPUT | grep himawari-computers-beside; } || left=some
+    journalctl --no-pager -o cat -u himawari-computers-beside.service -n 20
+    echo "REHEARSAL_BESIDE_RESULT {\"exit\":$code,\"untouched\":\"$untouched\",\"left\":\"$left\"}"
+    [[ "$code" -eq 0 && "$untouched" == yes && "$left" == 0 ]]
     ;;
   restore)
     [[ "$#" -eq 1 ]] || usage

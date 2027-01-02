@@ -539,6 +539,12 @@
       "what": "弄坏三次之后，下一次上线照常成功",
       "line": "^DEPLOY_RESULT \\{\"result\":\"passed\",\"stoppedAt\":\"\",\"exit\":0",
       "way": "folder"
+    },
+    {
+      "id": "beside-leaves-the-open-page-alone",
+      "log": "beside.log",
+      "what": "拿上一版比对走查时，正开着的网页没有关、电脑没有重启、不留东西",
+      "line": "^REHEARSAL_BESIDE_RESULT \\{\"exit\":0,\"untouched\":\"yes\",\"left\":\"0\"\\}$"
     }
   ]
 }

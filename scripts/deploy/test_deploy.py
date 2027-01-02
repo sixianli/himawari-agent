@@ -70,6 +70,9 @@ class Host(deploy.Host):
         self.supervisor = None
         self.spoil = lambda supervisor: None
         self.walks = []
+        self.beside = []
+        self.unchanged = False
+        self.asked_beside = []
         self.before_restart = lambda: None
 
     def identity(self):
@@ -99,10 +102,13 @@ class Host(deploy.Host):
         if name.startswith('copy-check.mjs'):
             self.copied = json.loads(command[-1])
             return 0, 'COPY_CHECK_PASSED {"currentSchema":1,"targetSchema":1}\n'
+        if name.startswith('browser-walk-beside.sh'):
+            self.asked_beside.append([str(word) for word in command[2:]])
+            return self.beside.pop(0), ''
         if name.startswith('browser-walk.sh'):
             return self.walks.pop(0) if self.walks else 0, ''
         if name.startswith('install-computers.sh'):
-            return 0, 'COMPUTERS_READY image=x\n'
+            return 0, ('COMPUTERS_BROWSER_UNCHANGED image=x\n' if self.unchanged else '') + 'COMPUTERS_READY image=x\n'
         if name.startswith('embedding-artifact-check.py'):
             return 0, 'embeddingArtifact=ok\n'
         if 'runningKernel' in name or 'vmlinuz' in name:
@@ -344,7 +350,7 @@ class DeployTest(unittest.TestCase):
         original = {name: getattr(release, name) for name in ('write', 'point')}
         for lost_at in range(1, 60):
             with self.subTest(lost_at=lost_at):
-                self.setUp()
+                self.start_over()
                 program = deploy.Deployment(self.host, self.repo, self.instance, self.commits['new'], self.commits['old'])
                 left = [lost_at]
 
@@ -424,11 +430,61 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.deploy(), 5)
         self.assertRegex(self.said.getvalue(), re.compile('^CI_DEPLOY_NOT_READY', re.M))
 
-    def test_a_browser_that_did_worse_twice_goes_back(self):
-        self.host.walks = [3, 0, 3]
-        self.assertEqual(self.deploy(), 10)
-        self.assertEqual(self.host.commands.count('install-computers.sh go-back'), 2)
-        self.assertIn('BROWSER_WENT_BACK', self.said.getvalue())
+    def start_over(self):
+        self.doCleanups()
+        self.setUp()
+
+    def walk(self, walks, beside=(), unchanged=False):
+        self.host.walks, self.host.beside, self.host.unchanged = list(walks), list(beside), unchanged
+        status = self.deploy()
+        self.assertEqual((self.host.walks, self.host.beside), ([], []), self.said.getvalue())
+        return status, self.said.getvalue()
+
+    def test_a_site_the_release_before_does_not_open_either_is_said_and_the_deploy_counts(self):
+        for unchanged in (True, False):
+            with self.subTest(unchanged=unchanged):
+                self.start_over()
+                status, said = self.walk([3, 3], [1], unchanged)
+                self.assertEqual(status, 0, said)
+                self.assertIn('CI_DEPLOY_BROWSER_SITE_CHANGED', said)
+                self.assertNotIn('install-computers.sh go-back', self.host.commands)
+                self.assertEqual(self.host.asked_beside, [['before', '--release', str(self.old), *([] if unchanged else ['--earlier-image'])]])
+
+    def test_a_browser_that_did_worse_than_the_one_before_fails_and_a_changed_one_goes_back(self):
+        status, said = self.walk([3, 3], [0, 1])
+        self.assertEqual(status, 10)
+        self.assertIn('CI_DEPLOY_REFUSED BROWSER_WENT_BACK', said)
+        self.assertEqual(self.host.commands.count('install-computers.sh go-back'), 1)
+        self.assertEqual(self.host.asked_beside[1], ['now', '--release', str(self.host.serving().folder)])
+        self.start_over()
+        status, said = self.walk([3, 3], [0, 1], unchanged=True)
+        self.assertEqual(status, 10)
+        self.assertIn('CI_DEPLOY_REFUSED BROWSER_BROKEN', said)
+        self.assertNotIn('install-computers.sh go-back', self.host.commands)
+
+    def test_a_release_before_that_cannot_be_asked_excuses_nothing(self):
+        for unchanged, code in ((True, 'BROWSER_BROKEN'), (False, 'BROWSER_WENT_BACK')):
+            with self.subTest(unchanged=unchanged):
+                self.start_over()
+                status, said = self.walk([3, 3], [70], unchanged)
+                self.assertEqual(status, 10)
+                self.assertIn('CI_DEPLOY_REFUSED ' + code, said)
+
+    def test_a_browser_of_no_use_fails_even_when_the_one_before_is_of_no_use_either(self):
+        status, said = self.walk([3, 3], [3])
+        self.assertEqual(status, 10)
+        self.assertIn('CI_DEPLOY_REFUSED BROWSER_BROKEN', said)
+        self.assertNotIn('install-computers.sh go-back', self.host.commands)
+
+    def test_sites_that_open_when_asked_again_need_no_comparison_or_settle_it(self):
+        status, said = self.walk([3, 0])
+        self.assertEqual(status, 0, said)
+        self.assertEqual(self.host.asked_beside, [])
+        self.start_over()
+        status, said = self.walk([3, 3], [0, 0])
+        self.assertEqual(status, 0, said)
+        self.assertIn('CI_DEPLOY_BROWSER_SITE_RECOVERED', said)
+        self.assertNotIn('install-computers.sh go-back', self.host.commands)
 
     def test_going_back_points_to_the_release_before_and_restores_nothing_else(self):
         self.deploy()

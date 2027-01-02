@@ -35,11 +35,14 @@ serving_release() {
 same_questions=0
 own_use=0
 ask=0
+beside=""
 for option in "$@"; do
   case "$option" in
     --same-questions) same_questions=1 ;;
     --own-use) own_use=1 ;;
     --ask) ask=1 ;;
+    --beside=/*) computers_socket="${option#--beside=}" ;;
+    --before | --now) beside="${option#--}" ;;
     *) refuse BROWSER_WALK_OPTION_UNKNOWN "$option" ;;
   esac
 done
@@ -165,6 +168,13 @@ own_trouble() {
   echo "$now" > "$kept/own-use-through"
   [[ ! -s "$work/trouble" ]]
 }
+
+if [[ -n "$beside" ]]; then
+  "$node_bin" "$here/browser-walk-beside.mjs" "$beside" "$work/limits.json" "$computers_socket" "$kept/last.json" "$work/details.json"
+  status=$?
+  [[ ! -s "$work/details.json" ]] || seal
+  exit "$status"
+fi
 
 questions=()
 if [[ "$same_questions" == 0 ]]; then

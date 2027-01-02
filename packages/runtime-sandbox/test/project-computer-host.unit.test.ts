@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -32,7 +32,10 @@ async function program(file: string, script: string) {
 
 const quietDisk = { "mkfs.ext4": "exit 0", mount: "exit 0", fsfreeze: "exit 0" };
 
-async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
+async function restartedHost(
+  extra: Readonly<Record<string, string>> = {},
+  changes: Readonly<Record<string, unknown>> = {},
+) {
   const state = await mkdtemp(path.join(tmpdir(), "project-host-"));
   cleanups.push(() => rm(state, { recursive: true, force: true }));
   const key = projectLineKey(computerOwnerKey(LINE.ownerId), LINE.project, LINE.line);
@@ -106,6 +109,7 @@ async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
         relaySocket,
         keepAfterUseMs: 1000,
       },
+      ...changes,
     }),
   );
   const host = spawn(
@@ -223,4 +227,27 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
       detail: expect.stringContaining("fsfreeze --freeze"),
     });
   }, 15_000);
+
+  it("[I-261224-hvke] 在旁边另起的一份启动时只清自己记号的防火墙规则，放行也用自己的记号；平常启动的照旧", async () => {
+    const serving = "himawari-computers-egress";
+    const beside = "himawari-computers-beside";
+    const listed = [serving, beside]
+      .map((comment) => `-A INPUT -p tcp -m comment --comment ${comment} -j ACCEPT`)
+      .join("\n");
+    const iptables = `echo "$*" >> "$(dirname "$0")/../rules.log"\ncase "$*" in *"-S INPUT"*) printf '%s\\n' '${listed}' ;; esac`;
+    const marks = async (changes: Readonly<Record<string, unknown>>) => {
+      const { state } = await restartedHost({ iptables }, changes);
+      const asked = (await readFile(path.join(state, "rules.log"), "utf8")).split("\n");
+      const marked = (verb: string) =>
+        asked
+          .filter((line) => line.includes(` ${verb} `))
+          .map((line) => line.split("--comment ")[1]?.split(" ")[0]);
+      return { removed: marked("-D"), allowed: marked("-I") };
+    };
+    expect(await marks({ firewallComment: beside })).toEqual({
+      removed: [beside],
+      allowed: [beside],
+    });
+    expect(await marks({})).toEqual({ removed: [serving], allowed: [serving] });
+  });
 });

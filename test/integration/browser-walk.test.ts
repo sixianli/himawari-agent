@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { Server as SocketServer } from "node:net";
 import path from "node:path";
@@ -6,7 +6,12 @@ import { Transform } from "node:stream";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { browserAt, pause } from "../../scripts/operations/browser-walk/browser-at.mjs";
-import { walkRound } from "../../scripts/operations/browser-walk/round.mjs";
+import {
+  besideQuestions,
+  besideVerdict,
+  type LastWalk,
+  walkRound,
+} from "../../scripts/operations/browser-walk/round.mjs";
 import { type Visit, verdict, walker } from "../../scripts/operations/browser-walk/walk.mjs";
 import { CALL_MS, ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
 import { walkOnTheHost } from "../fixtures/browser-walk-host.ts";
@@ -36,6 +41,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "aside.invalid": `<title>a</title><input aria-label="Next slide" style="position:fixed;left:3000px;width:200px"><input aria-label="Search"><p>${WORDS}</p>`,
   "dials.invalid": `<title>dials</title><input type="range" min="0" max="12" aria-label="Radar time"><input type="number" aria-label="Seats"><input type="date" aria-label="Day"><input readonly value="member" aria-label="Fixed"><a href="http://search.invalid/">elsewhere</a><p>${WORDS}</p>`,
   "dial-and-search.invalid": `<title>ds</title><input type="range" min="0" max="12" aria-label="Radar time"><input type="number" aria-label="Seats"><input aria-label="Search"><p>${WORDS}</p>`,
+  "turns.invalid": `<title>t</title><input aria-label="Search"><p>${WORDS}</p>`,
   "white.invalid": "<title>w</title><body></body>",
 };
 
@@ -44,6 +50,7 @@ let computer: ComputerOnThisMachine;
 let pages: Server;
 let computers: SocketServer;
 let tapsAreLost = false;
+let siteTurnedBlank = false;
 const down = new Set(["down.invalid"]);
 
 function losingTaps(stream: NodeJS.ReadWriteStream): NodeJS.ReadWriteStream {
@@ -146,6 +153,10 @@ beforeAll(async () => {
     response.writeHead(hostname === "refuses.invalid" ? 403 : 200, {
       "content-type": "text/html; charset=utf-8",
     });
+    if (siteTurnedBlank && hostname === "turns.invalid") {
+      response.end(PAGES["white.invalid"]);
+      return;
+    }
     response.end(`<!doctype html>${PAGES[hostname] ?? "<p>no entry</p>".repeat(20)}`);
   });
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
@@ -388,4 +399,65 @@ describe("the walk that uses the browser the way the phone does", () => {
     },
     CALL_MS,
   );
+
+  it(
+    "[I-261224-hvke] a release asked beside the serving one tells a site that changed from a browser that got worse",
+    async () => {
+      const beside = (whose: "before" | "now") =>
+        onTheHost({
+          uses: [],
+          arguments: [`--beside=${path.join(directory, "computers.sock")}`, `--${whose}`],
+        });
+      const passed = async () =>
+        JSON.parse(await readFile(path.join(directory, "kept/last.json"), "utf8")).passed;
+      const uses = ["search.invalid", "turns.invalid"];
+      try {
+        expect((await onTheHost({ uses })).status).toBe(0);
+        siteTurnedBlank = true;
+        expect((await onTheHost({ uses })).status).toBe(3);
+
+        siteTurnedBlank = false;
+        const opens = await beside("before");
+        expect(opens.output).toMatch(/^OPS_WALK_BESIDE before doubted-1 PASS /mu);
+        expect(opens.output).toMatch(/^OPS_WALK_BESIDE before control-2 PASS /mu);
+        expect(opens.output).not.toMatch(/turns\.invalid|search\.invalid/u);
+        expect(opens.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
+        expect(opens.status).toBe(0);
+        expect(await passed()).toContain("http://turns.invalid/");
+        expect((await beside("now")).status).toBe(0);
+        siteTurnedBlank = true;
+        expect((await beside("now")).status).toBe(1);
+
+        const neither = await beside("before");
+        expect(neither.output).toMatch(
+          /^OPS_WALK_BESIDE_RESULT \{"whose":"before","answer":"sameTrouble"\}$/mu,
+        );
+        expect(neither.status).toBe(1);
+        expect(await passed()).toEqual(["http://search.invalid/"]);
+        expect((await onTheHost({ uses })).status).toBe(1);
+      } finally {
+        siteTurnedBlank = false;
+      }
+    },
+    CALL_MS * 2,
+  );
+
+  it("[I-261224-hvke][reverse] a comparison that proves nothing excuses nothing", () => {
+    const seen = (url: string, ok: boolean, rest: Partial<Visit> = {}) =>
+      ({ url, ok, phase: "shown", ...rest }) as Visit;
+    const last = { sites: [], passed: ["a", "c"], broken: false, worse: ["a"], opened: ["c"] };
+    const answer = (visits: readonly Visit[], changes: Partial<LastWalk> = {}) => {
+      const then = { ...last, ...changes };
+      const asked = besideQuestions("before", then);
+      return besideVerdict({ whose: "before", last: then, ...asked, visits }).answer;
+    };
+    expect(answer([seen("a", false), seen("c", true)])).toBe("sameTrouble");
+    expect(answer([seen("a", false), seen("c", false)])).toBe("notComparable");
+    expect(answer([seen("a", false)])).toBe("notComparable");
+    expect(answer([], { worse: [] })).toBe("notComparable");
+    expect(answer([seen("a", false), seen("c", true)], { broken: true })).toBe("opensNothing");
+    expect(answer([seen("a", false)], { opened: [] })).toBe("opensNothing");
+    expect(answer([seen("a", true, { siteDown: true }), seen("c", true)])).toBe("sameTrouble");
+    expect(answer([seen("a", true), seen("c", true)], { broken: true })).toBe("opens");
+  });
 });

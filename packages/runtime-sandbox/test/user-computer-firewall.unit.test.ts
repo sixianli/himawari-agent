@@ -102,6 +102,21 @@ describe("每人一台电脑的防火墙放行", () => {
     ]);
   });
 
+  it("在旁边另起的一份用自己的记号，清规则时不碰正在用的那一份", async () => {
+    const line = (comment: string) =>
+      `-A INPUT -s 172.18.0.0/16 -d 172.18.0.1/32 -p tcp -m tcp --dport 39015 -m comment --comment ${comment} -j ACCEPT`;
+    const beside = "himawari-computers-beside";
+    const serving = recorder(line(FIREWALL_COMMENT));
+    await iptablesFirewall("iptables", serving.run, beside).purge();
+    expect(serving.calls).toEqual([["-S", "INPUT"]]);
+    const left = recorder(`${line(FIREWALL_COMMENT)}\n${line(beside)}`);
+    await iptablesFirewall("iptables", left.run, beside).purge();
+    expect(left.calls.slice(1).map((call) => call.includes(beside))).toEqual([true]);
+    const release = await iptablesFirewall("iptables", left.run, beside).allow(rule);
+    await release();
+    expect(left.calls.slice(2).every((call) => call.includes(beside))).toBe(true);
+  });
+
   it("出口代理开起来时按它真实的端口放行，关掉时撤掉规则", async () => {
     const opened: number[] = [];
     let released = 0;

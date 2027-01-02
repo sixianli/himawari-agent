@@ -63,6 +63,41 @@ function render(release, imageDigest = digest, projectImageDigest = projectDiges
 }
 
 describe("每人一台电脑的生产安装", () => {
+  it("[I-261224-hvke] 在旁边另起的一份：存放处、插口和防火墙记号都是自己的，不管项目电脑，也不巡查别人的电脑", () => {
+    const { child, config } = render("/opt/himawari/releases/2026-11-27-0123abc");
+    expect(child.status, child.stderr).toBe(0);
+    const besideConfig = `${config}.beside`;
+    const made = spawnSync(
+      "/usr/bin/python3",
+      [
+        "-I",
+        path.join(path.dirname(installer), "beside-config.py"),
+        config,
+        besideConfig,
+        "/state",
+        "/run/its.sock",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(made.status, made.stderr).toBe(0);
+    const read = (file) => parseUserComputerConfig(JSON.parse(readFileSync(file, "utf8")));
+    const [serving, beside] = [read(config), read(besideConfig)];
+    expect(serving.firewallComment).toBe("himawari-computers-egress");
+    expect(beside).toEqual({
+      ...serving,
+      stateDirectory: "/state",
+      firewallComment: "himawari-computers-beside",
+      socket: { path: "/run/its.sock", groupId: 998 },
+      disk: { ...serving.disk, mode: "directory" },
+      idle: { ...serving.idle, checkIntervalMs: serving.idle.browserStopAfterMs },
+      projects: null,
+    });
+    const { firewallComment: _own, ...rest } = JSON.parse(readFileSync(besideConfig, "utf8"));
+    expect(() => parseUserComputerConfig({ ...rest, firewallComment: "-j ACCEPT" })).toThrow(
+      "firewallComment",
+    );
+  });
+
   it("写出的电脑配置能被电脑管理读进去，数值来自 settings.json", () => {
     const release = "/opt/himawari/releases/2026-11-27-0123abc";
     const { child, config, unit } = render(release);

@@ -206,6 +206,9 @@ jobs:
           if grep -q '^CI_DEPLOY_ROOM_LOW ' deploy.log; then
             echo "room=low" >> "$GITHUB_OUTPUT"
           fi
+          if grep -q '^CI_DEPLOY_BROWSER_SITE_CHANGED: ' deploy.log; then
+            echo "::warning title=BROWSER_SITE_CHANGED::有以前能过的网站现在过不了，上一版也过不了，所以不是这次上线弄坏的，上线算成功；每日走查会接着报"
+          fi
           if [ "$status" = 0 ] && grep -q '^PACKET_READY' deploy.log && ! grep '^RELEASE_PACKAGE {' deploy.log | grep -qF "$PACKAGE_SHA256"; then
             echo "::error title=DEPLOY_OTHER_PACKAGE::服务器装上的不是这次取来的那份安装包（sha256 ${PACKAGE_SHA256}）"
             exit 1

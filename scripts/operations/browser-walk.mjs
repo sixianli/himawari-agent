@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { browserAt, TEST_OWNER } from "./browser-walk/browser-at.mjs";
 import { answersWithAPage, popularSites, sitesOf } from "./browser-walk/questions.mjs";
-import { walkRound } from "./browser-walk/round.mjs";
+import { doubted, walkRound } from "./browser-walk/round.mjs";
 import { verdict, walker } from "./browser-walk/walk.mjs";
 
 const NO_QUESTIONS = 70;
@@ -72,6 +72,7 @@ writeFileSync(
   lastPath,
   JSON.stringify({
     sites,
+    ...(result.goBack ? doubted(visits, result) : {}),
     passed: result.goBack
       ? last.passed
       : [
