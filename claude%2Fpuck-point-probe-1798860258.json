@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53241770679"
+    "53241770679",
+    "53242705981"
   ],
   "current": {
     "base": null,
@@ -53,8 +54,30 @@
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeNew",
           "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53242705981",
+        "failures": 0,
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeNew",
+            "state": "passed",
+            "seconds": 47.964
+          },
+          {
+            "unit": "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld",
+            "state": "failed",
+            "seconds": 46.665
+          }
+        ]
+      },
+      {
+        "id": "rerun-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/JobsUnderTheirQuestionTests/testTouchProbeOld"
+        ],
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       }
