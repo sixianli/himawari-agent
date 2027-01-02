@@ -9,7 +9,9 @@ import {
 import { describe, expect, it } from "vitest";
 import { TOOL_RESULT_OFFER_OPTIONS_REJECTED } from "../../packages/prompt-catalog/src/inbox.ts";
 import {
+  TOOL_RESULT_PHONE_ERRAND_LEFT as LEFT,
   PHONE_ERRAND_EYE,
+  TOOL_RESULT_PHONE_ERRAND_SAY as SAY,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP as USAGE,
 } from "../../packages/prompt-catalog/src/phone-apps.ts";
 
@@ -87,8 +89,41 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
       words: "乙店冰美式 4.3 元，到店自取",
       steps: ["进结算页"],
     };
-    expect(told(ready)).toEqual({ ready: ready.words, steps: ready.steps });
+    expect(told(ready)).toEqual({
+      ready: ready.words,
+      steps: ready.steps,
+      note: `${LEFT.text}${SAY.text}`,
+    });
     expect(USAGE.text).toContain("别说已经买好");
+  });
+
+  it("[I-270102-wtfv] 只差最后一下时，结果里就写着这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他回话", () => {
+    for (const stopped of [PHONE_ERRAND_READY, "might_commit"]) {
+      const note = told({ stopped, words: "乙店冰美式 4.3 元" })["note"];
+      expect(note, stopped).toContain("只能用户自己在手机上点");
+      expect(note, stopped).toContain("可能直接扣款");
+      expect(note, stopped).toContain("别叫他回话");
+    }
+    expect(PHONE_ERRAND_EYE.text).toContain("别写“点了就进付款页”");
+    expect(TOOL_RESULT_OFFER_OPTIONS_REJECTED.text).toContain("别改成叫用户打字");
+  });
+
+  it("[I-270102-wtfv] 轮到用户的几种停法带着记号，别的停法和查到了的都不带", () => {
+    const waits = [PHONE_ERRAND_READY, ...PHONE_ERRAND_STUCK, ...PHONE_ERRAND_ENDS].filter(
+      (stopped) => phoneErrandTold({ done: { stopped } })["waits_for_user"] === true,
+    );
+    expect(new Set(waits)).toEqual(
+      new Set([
+        PHONE_ERRAND_READY,
+        "might_commit",
+        "needs_owner",
+        "would_change",
+        "ownerStopped",
+        "ownerTouched",
+      ]),
+    );
+    expect(phoneErrandTold({ done: { answer: "42 GB" } })).not.toHaveProperty("waits_for_user");
+    expect(told({ stopped: "boardGone" })["note"]).toBe(SAY.text);
   });
 
   it("[I-270102-wtfv] 没看完的查找被退回来时，告诉模型自己接着做，别再换个说法做成按钮", () => {
@@ -113,14 +148,28 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
     expect(names.filter((name) => USAGE.text.includes(name))).toEqual([]);
   });
 
-  it("[reverse] 没见过的名字不照抄，说没记下来；查到了的结果原样不动", () => {
+  it("[reverse] 没见过的名字不照抄，说没记下来；查到了的结果只多一句怎么说", () => {
     expect(told({ stopped: "brandNewEnd", why: "toString" })).toEqual({
       stopped: "停下了，原因没有记下来，不要猜",
+      note: SAY.text,
     });
     expect(told({ stopped: "boardGone" })["because"]).toBe("为什么没连上还不清楚，不要猜");
     expect(told({ stopped: "paused", why: "homeIgnored" })["because"]).toContain("回主屏幕");
     const found = { done: { answer: "照片，42 GB", steps: [] }, other: 1 };
-    expect(phoneErrandTold(found)).toBe(found);
+    expect(phoneErrandTold(found)).toEqual({
+      done: { ...found.done, note: SAY.text },
+      other: 1,
+    });
     expect(phoneErrandTold({ error: "x" })).toEqual({ error: "x" });
+  });
+
+  it("[I-270103-8jcs] 灵动岛缩成小圆时用的是写字的那个，不是只有标志", () => {
+    const widget = readFileSync(
+      path.resolve(PHONE, "../../HimawariListenUI/PhoneErrandActivityWidget.swift"),
+      "utf8",
+    );
+    expect(widget.split("minimal:")[1]?.split("}")[0]).toContain(
+      "PhoneErrandTinyIsland(state: shown(context))",
+    );
   });
 });

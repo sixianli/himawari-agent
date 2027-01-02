@@ -46,6 +46,15 @@ final class PhoneAppTests: XCTestCase {
         }
     }
 
+    func testTheIslandShrunkToOneCircleStillSaysTheStepAndWhoseTurnItIs() throws {
+        let app = DemoApp.launch("next-27-phone-app-tiny-island")
+        for said in ["准备 · 先别碰手机 · 正在叫醒", "3步 · 正在看屏幕，先别碰手机 · 正在找 5 块以下的美式", "12步 · 正在看屏幕", "该你 · 该你了，点付款 · 乙店冰美式", "好了 · 好了，手机还给你", "停了 · 停下了，手机还给你"] {
+            let circle = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", said)).firstMatch
+            XCTAssertTrue(circle.waitForExistence(timeout: 10), "the small circle does not say \(said)")
+        }
+        attachScreenshot("phone-app-tiny-island", app: app)
+    }
+
     func testSharingStaysOnUntilYouTurnItOff() throws {
         let app = DemoApp.launch("next-27-phone-app-sharing")
         let keeps = app.switches["phone-sharing.stays-on"]

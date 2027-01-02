@@ -76,7 +76,27 @@ function isGap(ending: RunEndingKind): ending is RunEndingGap {
   return (RUN_ENDING_GAPS as readonly RunEndingKind[]).includes(ending);
 }
 
+const PUSHES_PAST_THE_OWNER: ReadonlySet<RunEndingKind> = new Set(["untried", "could_start"]);
+
+function actionOf({ name, arguments: given }: RunStep): string {
+  const action = (given as { readonly action?: unknown } | null | undefined)?.action;
+  return JSON.stringify([name, action ?? null]);
+}
+
+function isLeftToOwner(steps: readonly RunStep[]): boolean {
+  const last = new Map(steps.map((step) => [actionOf(step), step.leftToOwner === true]));
+  return [...last.values()].includes(true);
+}
+
 function meaningOf(
+  choice: RunEndingChoice,
+  facts: EndingFacts,
+): Exclude<RunEndingKind, "unchecked"> {
+  const meaning = meaningOnItsOwn(choice, facts);
+  return PUSHES_PAST_THE_OWNER.has(meaning) && isLeftToOwner(facts.steps) ? "needs_owner" : meaning;
+}
+
+function meaningOnItsOwn(
   choice: RunEndingChoice,
   { steps, waiting, spokenInCall }: EndingFacts,
 ): Exclude<RunEndingKind, "unchecked"> {

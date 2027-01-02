@@ -30,8 +30,7 @@ public struct PhoneErrandActivityWidget: Widget {
                     .frame(maxWidth: DesignTokens.Chat.liveActivityIslandTrailing)
                     .environment(\.colorScheme, .dark)
             } minimal: {
-                LookMark()
-                    .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
+                PhoneErrandTinyIsland(state: shown(context))
             }
         }
     }

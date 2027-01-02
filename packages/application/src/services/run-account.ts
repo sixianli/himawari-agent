@@ -14,11 +14,13 @@ import type {
 } from "../ports/observability.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
 import { isModelVisible } from "./model-visibility.js";
+import { deviceActionLeftToOwner } from "./phone-errand.js";
 
 export const OWNER_TELL_TOOL_NAME: RuntimeOwnerTellDescriptor["name"] = "user_tell";
 export const REPLY_SKIP_TOOL_NAME: RuntimeReplySkipDescriptor["name"] = "reply_skip";
 export const END_CALL_TOOL_NAME: RuntimeEndCallDescriptor["name"] = "end_call";
 const QUIET_ENDINGS: ReadonlySet<unknown> = new Set([REPLY_SKIP_TOOL_NAME, END_CALL_TOOL_NAME]);
+const DEVICE_ACTION_TOOL_NAME = "device_action";
 const TOOL_SEARCH_TOOL_NAME: RuntimeToolSearchDescriptor["name"] = "tool_search";
 export const RESULTS_NOT_TOLD = "results_not_told";
 
@@ -56,6 +58,7 @@ export interface RunStep {
   readonly name: string;
   readonly arguments: unknown;
   readonly outcome: "succeeded" | "failed" | "unfinished";
+  readonly leftToOwner?: true;
 }
 
 export interface RunStepWithResult extends RunStep {
@@ -68,8 +71,8 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function resultExcerpt(content: unknown): string {
-  const whole = Array.isArray(content)
+function resultWords(content: unknown): string {
+  return Array.isArray(content)
     ? content
         .flatMap((item) => {
           const words = record(item)["type"] === "text" ? record(item)["text"] : undefined;
@@ -78,6 +81,10 @@ function resultExcerpt(content: unknown): string {
         .join("\n")
         .trim()
     : "";
+}
+
+function resultExcerpt(content: unknown): string {
+  const whole = resultWords(content);
   return whole.length <= RETAINED_RESULT_CHARACTERS
     ? whole
     : [
@@ -181,7 +188,13 @@ export class RunAccount {
   >();
   readonly #calls = new Map<
     string,
-    { name: string; arguments: unknown; reply: number; outcome?: RunStep["outcome"] | "held" }
+    {
+      name: string;
+      arguments: unknown;
+      reply: number;
+      outcome?: RunStep["outcome"] | "held";
+      leftToOwner?: boolean;
+    }
   >();
   readonly #beforeSteps = new Map<string, SaidWords>();
   readonly #withdrawn = new Set<string>();
@@ -250,6 +263,7 @@ export class RunAccount {
               name: call.name,
               arguments: call.arguments,
               outcome: call.outcome ?? "unfinished",
+              ...(call.leftToOwner ? { leftToOwner: true as const } : {}),
             },
           ],
     );
@@ -328,6 +342,9 @@ export class RunAccount {
     this.#calls.set(toolCallId, {
       ...call,
       outcome: judged.outcome === "succeeded" ? "succeeded" : "failed",
+      leftToOwner:
+        call.name === DEVICE_ACTION_TOOL_NAME &&
+        deviceActionLeftToOwner(resultWords(message["content"])),
     });
     this.#results.set(toolCallId, resultExcerpt(message["content"]));
     const handedBack =

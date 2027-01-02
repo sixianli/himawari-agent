@@ -156,4 +156,38 @@ struct ObservedByKeyTests {
         store.details[shown] = nil
         #expect(store.isEmptyChat(shown))
     }
+
+    private func phoneLeft(at moment: Date) -> ExecutionRecord {
+        ExecutionRecord(id: "phone", sequence: 1, itemId: "phone", kind: .tool, phase: .completed, name: "device_action", occurredAt: moment, activity: "用手机", activityIcon: "device-mobile", motion: "mobile.wait")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theRaisedHandGoesDownByItselfWhenThePhoneHasWaitedLongEnough() async throws {
+        let store = try store()
+        let (ends, end) = AsyncStream.makeStream(of: Date.self)
+        let (goOn, passes) = AsyncStream.makeStream(of: Void.self)
+        store.untilMoment = { moment in
+            end.yield(moment)
+            for await _ in goOn { return }
+        }
+        let left = Date()
+        store.details[shown] = try detail(shown, runs: [ThreadRunSummary(runId: "run", revision: 3, status: "completed")])
+        store.executions["run"] = [phoneLeft(at: left)]
+        #expect(store.phoneWaitsForYou(in: shown))
+        for await moment in ends {
+            #expect(moment == left.phoneWaitEnds)
+            break
+        }
+        await withCheckedContinuation { told in
+            withObservationTracking { _ = store.phoneWaitsForYou(in: shown) } onChange: { told.resume() }
+            passes.yield()
+        }
+        #expect(!store.phoneWaitsForYou(in: shown))
+    }
+
+    @Test func aPhoneThatWaitedLongAgoRaisesNoHand() throws {
+        let store = try store()
+        store.details[shown] = try detail(shown, runs: [ThreadRunSummary(runId: "run", revision: 3, status: "completed")])
+        store.executions["run"] = [phoneLeft(at: Date().addingTimeInterval(-PhoneErrandLiveState.keptAfter - 1))]
+        #expect(!store.phoneWaitsForYou(in: shown))
+    }
 }

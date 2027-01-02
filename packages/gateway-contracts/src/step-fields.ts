@@ -292,7 +292,7 @@ const MODEL_ONLY = [
 ] as const;
 
 const OUTPUT_ORIGIN = ["source", "url", "retrievedAt", "provider"] as const;
-const OUTPUT_MODEL_ONLY = ["note", "instructions", "hint"] as const;
+const OUTPUT_MODEL_ONLY = ["note", "instructions", "hint", "waits_for_user"] as const;
 const TOOL_OUTPUT_MODEL_ONLY: Readonly<Record<string, readonly string[]>> = {
   app_action: ["type"],
 };

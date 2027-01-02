@@ -1840,9 +1840,9 @@
     "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
   },
   "phone-errand.eye": {
-    "sha256": "401a5860d17073182316f21e5d0f312fa91cb79d730eb964c99d242ab2d98148",
-    "changedIn": "ADR 0453",
-    "reason": "走过的路手机自己照走、先试直达链接，少停下来问模型（ADR 0453 第四步）"
+    "sha256": "b947040ef5ae03ee3db4d1b14a2c243496c5fbe2306dd99be5e0343266e5768e",
+    "changedIn": "I-270102-wtfv",
+    "reason": "只差最后一下时，结果里就写明这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他打字回话"
   },
   "phone-errand.routes": {
     "sha256": "bfcd952ac789026bbe1cf80b3517b4e289e7fd9ac1f3e9639bbb5dcef14dfe0f",
@@ -4345,9 +4345,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tools.offer-options": {
-    "sha256": "02e032228fac171aff8d8a9c99ee987c3a5a553b51b8d7f71ca2d079fcaa8ec4",
-    "changedIn": "ADR 0421",
-    "reason": "不再给只表示拒绝的选项：不点、接着说别的就算不要，按钮自己收起；没点的提案当作这次不要，不追问"
+    "sha256": "758ec5019f98104a4cf3fd3538a84543d58b21ca5f892b3a61bc66b5277bfa20",
+    "changedIn": "I-270102-wtfv",
+    "reason": "只差最后一下时，结果里就写明这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他打字回话"
   },
   "tools.offer-options.answer-done": {
     "sha256": "f46af90d5684aef32ee5f83f72863228b57c47f9d7ebea44e93445ebe362a571",
@@ -4880,9 +4880,19 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "9b2666f2f54d3665882c7b6fc96ea210f328942dd0a246af5815a89d3a8c6a98",
-    "changedIn": "ADR 0453",
-    "reason": "停下时用平常的话说办到哪、有没有下单付款，不提手机和模型之间的事，也不叫用户自己去点（I-270102-1z21）"
+    "sha256": "4f9945c0e8b96840c6fc966f43f5281bb7e7a1247101917d9f784922fe01e22d",
+    "changedIn": "I-270102-wtfv",
+    "reason": "只差最后一下时，结果里就写明这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他打字回话"
+  },
+  "tools.result.phone-errand.left": {
+    "sha256": "a56fbf27cc55e45320aa099bf55d0c0e678c520897722289d7c6e322f63bf4a5",
+    "changedIn": "I-270102-wtfv",
+    "reason": "只差最后一下时，结果里就写明这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他打字回话"
+  },
+  "tools.result.phone-errand.say": {
+    "sha256": "9e8ce05e574d39695611784840148726bc395a70f086b60e11c414cb98d49673",
+    "changedIn": "I-270102-wtfv",
+    "reason": "只差最后一下时，结果里就写明这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他打字回话"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
@@ -5030,9 +5040,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "a83025002a09354ee9c5974137199a707a750c21bbf6403610cebd7bcbd20da5",
-    "changedIn": "ADR 0453",
-    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
+    "sha256": "99aa71e0a8fe78c6a25ce967250b9e49392df9b6316b9d73ed5e7c87fa61b97d",
+    "changedIn": "I-270102-wtfv",
+    "reason": "只差最后一下时，结果里就写明这一下只能用户自己点、可能直接扣款，不答应替他点，也不叫他打字回话"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",

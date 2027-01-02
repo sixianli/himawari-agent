@@ -86,6 +86,50 @@ extension PhoneErrandLiveState.Phase {
     }
 }
 
+extension PhoneErrandLiveState {
+    var tiny: String? {
+        switch phase {
+        case .working, .watching: step.map { L.format("live.errand.tiny.step", $0) } ?? L.text("live.errand.tiny.starting")
+        case .yours: L.text("live.errand.tiny.yours")
+        case .done: L.text("live.errand.tiny.done")
+        case .stopped: L.text("live.errand.tiny.stopped")
+        case .resting: nil
+        }
+    }
+}
+
+public struct PhoneErrandTinyIsland: View {
+    private let state: PhoneErrandLiveState
+
+    public init(state: PhoneErrandLiveState) {
+        self.state = state
+    }
+
+    public var body: some View {
+        Group {
+            if let words = state.tiny {
+                Text(verbatim: words)
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.hmText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(DesignTokens.Chat.liveActivityIslandTinyScale)
+            } else {
+                LookMark()
+            }
+        }
+        .frame(width: side, height: side)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [state.tiny, state.phase.title, state.line].compactMap { $0 }.joined(separator: " · ")))
+    }
+
+    private var side: CGFloat {
+        state.tiny == nil ? DesignTokens.Chat.liveActivityIslandMark : DesignTokens.Chat.liveActivityIslandTiny
+    }
+}
+
 public enum PhoneErrandWords {
     public static var waking: String { L.text("live.errand.step.waking") }
     public static var resting: String { L.text("live.errand.resting.line") }
@@ -169,7 +213,7 @@ public enum PhoneErrandActivities {
 
     public static func tell(_ line: String, watching: Bool = false) async {
         for activity in running {
-            await activity.update(ActivityContent(state: PhoneErrandLiveState(watching ? .watching : .working, line), staleDate: activity.content.staleDate))
+            await activity.update(ActivityContent(state: activity.content.state.moved(to: line, watching: watching), staleDate: activity.content.staleDate))
         }
     }
 
