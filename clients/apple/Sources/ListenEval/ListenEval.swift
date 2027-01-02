@@ -446,7 +446,6 @@ struct Run {
         let out = options.optionalPath("out") ?? folder.appendingPathComponent("observations.jsonl")
         let engines = options.list("engines", default: SpeechEngine.allCases.map(\.rawValue)).compactMap(SpeechEngine.init(rawValue:))
         let clips = try JSONDecoder().decode([ListenEvalClip].self, from: Data(contentsOf: folder.appendingPathComponent("clips.json")))
-        let names = NameCall(names: ListenResources.names())
         let embedder = CamPlusSpeakerEmbedder()
         try await embedder.prepare()
 
@@ -489,10 +488,7 @@ struct Run {
             let embedding = try? await embedder.embedding(samples: speech, sampleRate: Audio.rate)
             let score = embedding.flatMap { voiceprint.score($0, model: embedder.model) }
             let loudness = SpeechLevel.dbfs(samples: speech, sampleRate: Audio.rate).map(VoiceScore.loudness(dbfs:))
-            let call: ListenEvalCall? = [.command, .bystander, .tvMention, .ownerMention].contains(clip.purpose)
-                ? ListenEvalReplay.call(names: names, pieces: primary?.pieces ?? [])
-                : nil
-            let observation = ListenEvalObservation(clip: clip, transcripts: transcripts, speakerModel: embedder.model, speakerScore: score, loudnessScore: loudness, call: call)
+            let observation = ListenEvalObservation(clip: clip, transcripts: transcripts, speakerModel: embedder.model, speakerScore: score, loudnessScore: loudness)
             try handle.write(contentsOf: lineEncoder.encode(observation) + Data("\n".utf8))
             print("[\(index + 1)/\(pending.count)] \(clip.id) score=\(score.map(String.init) ?? "-") text=\(primary?.text ?? "")")
         }

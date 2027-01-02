@@ -28,11 +28,6 @@
       "due": "2027-02-28",
       "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
     },
-    "memory.rule.respond": {
-      "why": "旧规则页的操作：ADR 0374 起规矩就是普通记忆，App 不再调它，但已经装在手机上的旧版 App 还可能发来，服务器留着格式并拒绝（缺：调用方）。去掉规则页的新版发出满 3 天后，连同后端和测试一起删",
-      "due": "2027-01-31",
-      "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
-    },
     "perception.usage.read": {
       "why": "感知记录和用量的查询与命令：iOS 第 3 批已实现后端和测试（test/integration/production-perception-control.test.ts），调用方是 iPhone 第 5 批的“感知到的”页和用量页（缺：调用方）。Andy 2026-11-12 定有 App 版就不做网页版，所以没有网页调用方；iPhone 页面接上后移出名单",
       "due": "2027-02-28",

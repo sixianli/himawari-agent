@@ -2474,10 +2474,6 @@ export const governanceMessages = [
   }),
   fixture("command", "approval.allowance.days.set", { days: 14 }),
   fixture("command", "approval.allowance.revoke", { allowanceId: "allowance:0123456789abcdef" }),
-  fixture("command", "memory.rule.respond", {
-    target: "action_preauthorize_owner_data",
-    action: "ask_first",
-  }),
   fixture("query", "memory.review.read", {}),
   fixture("snapshot", "memory.review.snapshot", {
     memories: [

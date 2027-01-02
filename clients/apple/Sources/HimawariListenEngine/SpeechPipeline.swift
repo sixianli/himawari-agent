@@ -2,14 +2,17 @@
 @preconcurrency import AVFoundation
 import CoreMedia
 import Foundation
+import HimawariCore
 import Speech
 
 package struct TranscriptPiece: Sendable, Equatable {
-    package let text: String
+    package let words: TimedWords
     package let isFinal: Bool
     package let start: TimeInterval
     package let end: TimeInterval
     package let confidence: Double
+
+    package var text: String { words.text }
 }
 
 package enum SpeechEngine: String, Sendable, CaseIterable {
@@ -103,7 +106,10 @@ package final class SpeechPipeline: @unchecked Sendable {
             }
         }
         return TranscriptPiece(
-            text: String(text.characters),
+            words: TimedWords(text.runs.map { run in
+                let range = run[AttributeScopes.SpeechAttributes.TimeRangeAttribute.self]
+                return TimedWords.Word(String(text[run.range].characters), start: range?.start.seconds, end: range?.end.seconds)
+            }),
             isFinal: isFinal,
             start: range.start.seconds,
             end: CMTimeRangeGetEnd(range).seconds,

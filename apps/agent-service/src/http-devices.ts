@@ -13,7 +13,7 @@ import {
   PairedDeviceService,
 } from "@himawari-agent/platform-node";
 import type { HttpContext } from "./http-context.js";
-import { PushPresence } from "./production-push-outbox.js";
+import { devicePresenceId, PushPresence } from "./production-push-outbox.js";
 import { createProductionVoice } from "./production-voice.js";
 
 const VOICE_COMMAND_PATH = "/api/device/v1/voice";
@@ -123,7 +123,8 @@ export function openDevices(
     store: repository.applePush(),
     configuration: () => (applePush ? configuration.runPolicy?.applePush : undefined),
     now,
-    onPresence: (deviceId, visible, at) => pushPresence.beat(`device:${deviceId}`, visible, at),
+    onPresence: (deviceId, visible, at) =>
+      pushPresence.beat(devicePresenceId(deviceId), visible, at),
     onRegistered: (_deviceId, pushType) => {
       if (pushType === "widgets") applePush?.requestWidgetRefresh();
     },

@@ -6,7 +6,6 @@ approved_version: "b13b5a26fb30"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrYNBEY49MyRcbEv6Lob3Nk9"
 approved_at: "2026-12-30T00:14:00Z"
 approved_choice: "同意，照方案改"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0390-say-one-true-sentence-before-the-first-tool.md, docs/adr/0426-answer-in-time-when-thinking-runs-long.md"
@@ -120,5 +119,5 @@ verified_at: 352699d972fe7b2f848af97d00179c55d4806e15
 | 4 | 已做 | `packages/application/test/opening-line.unit.test.ts`「never shows it in a bubble, and drops it once the next reply starts a step」 | |
 | 5 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0429] tells a watching App what is stuck after five seconds without any new record, once, and REVERSE: not while the model is thinking」 | |
 | 6 | 已做 | `test/integration/asks-while-recalling.test.ts`「throws the first reply away, asks again with the old conversation at the end, and books both requests」；`packages/runtime-pi/test/asks-while-recalling.compat.test.ts`「[ADR-0429] runs no held tool until recall has settled」 | |
-| 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「[ADR-0429] asks for every read-only step that needs no other result to go out together, not only web searches」；模型照不照做，和决定 8 一起在生产里读回 | |
-| 8 | 没做 | 差：上线满 3 天读生产 | 2027-01-12 |
+| 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「[ADR-0429] asks for every read-only step that needs no other result to go out together, not only web searches」；模型照不照做，2027-01-02 还说不准：上线后要用工具的步骤只记到 16 批，其中 2 批一次发了不止一个（上线前 178 批里 35 批） | |
+| 8 | 已做 | 2027-01-02 读回（[运行 53232414932](https://github.com/sixianli/himawari-agent/actions/runs/53232414932)，上线两天二十一小时）：没翻到旧对话的 57 轮，从发出到问模型中位 0.75 秒（目标 1.3 秒以内）；翻到、重问过的 47 轮，第一个字中位 5.2 秒，上线前挑过的 39 轮是 7.3 秒，但中间换了模型，所以只说明没变慢；后面每圈 26 次，中位 0.11 秒、最长 0.19 秒（[运行 53232607776](https://github.com/sixianli/himawari-agent/actions/runs/53232607776)）。停线时没挑的 20 轮不算在内。以后由每日核对看着：`test/tooling/prep-time-gate.test.mjs`「[ADR-0429] [I-261222-tysi] REVERSE：同样那 15 轮每轮真慢了 0.3 秒就红，不被挑旧对话盖住」 | |

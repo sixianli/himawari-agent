@@ -40,7 +40,7 @@ export interface ActionControlNeeds {
   readonly deviceActions: {
     readonly service: DeviceActionService;
     readonly tools: Required<
-      Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "perform">
+      Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "turnedOff" | "perform">
     > &
       Pick<ProductionPerceptionToolsOptions, "handOver">;
   };

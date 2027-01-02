@@ -99,13 +99,15 @@ public struct DeviceActionReport: Codable, Sendable, Equatable {
     public let readBack: Bool
     public let evidence: JSONObject?
     public let reason: String?
+    public let needs: DeviceAccessNeed?
 
-    public init(id: String, outcome: DeviceActionOutcome, readBack: Bool, evidence: JSONObject?, reason: String?) {
+    public init(id: String, outcome: DeviceActionOutcome, readBack: Bool, evidence: JSONObject?, reason: String?, needs: DeviceAccessNeed? = nil) {
         self.id = id
         self.outcome = outcome
         self.readBack = readBack
         self.evidence = evidence
         self.reason = outcome == .succeeded ? nil : reason
+        self.needs = outcome == .failed ? needs : nil
     }
 }
 

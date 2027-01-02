@@ -37,16 +37,18 @@ public final class ListeningController {
     public private(set) var voiceprintIsOld = false
     public private(set) var startFailure: EnrollmentFailure?
     public var introShown = false
-    public var recordingKitOpen = false
+    public var recordingKitOpen = false {
+        didSet {
+            guard oldValue, !recordingKitOpen else { return }
+            Task { await comeBackAfterCall() }
+        }
+    }
 
     @ObservationIgnored private let api: DeviceAPI
-    @ObservationIgnored private let chat: ChatStore
     @ObservationIgnored private let voiceprints: VoiceprintStore
-    @ObservationIgnored private var flow: UtteranceFlow
     @ObservationIgnored private var meter: ListeningBatteryMeter
     @ObservationIgnored private var limits: ListeningLimits?
     @ObservationIgnored private var voiceprint: Voiceprint?
-    @ObservationIgnored private var pendingAsk: (message: SpokenMessage, heard: String)?
     @ObservationIgnored private var unsent: [SpeechUtteranceUpload] = []
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var enrollmentDraft: VoiceprintEnrollment?
@@ -55,18 +57,15 @@ public final class ListeningController {
     @ObservationIgnored private var enrollmentChain: Task<Void, Never>?
     @ObservationIgnored private var speechEnd = SpeechEndDetector()
     @ObservationIgnored private let policy: ListeningPolicy
-    @ObservationIgnored private var utteranceOpen = false
-    @ObservationIgnored private var touchPending = false
     @ObservationIgnored private var microphoneForEnrollmentOnly = false
     @ObservationIgnored private var steppedAsideForCall = false
     @ObservationIgnored public var endCall: (@MainActor () async -> Void)?
     #if os(iOS)
-    @ObservationIgnored private var capture: AudioCapture?
+    @ObservationIgnored public let microphone: StandbyController
+    @ObservationIgnored private var capturing = false
     @ObservationIgnored private var pipeline: SpeechPipeline?
     @ObservationIgnored private let window = SpeakerAudioWindow(seconds: 30)
     @ObservationIgnored private let embedder = CamPlusSpeakerEmbedder()
-    @ObservationIgnored private let inEar = InEarMonitor()
-    @ObservationIgnored private let reader = SpokenReplyReader()
     @ObservationIgnored private let activity = ListenActivityController()
     @ObservationIgnored private let notices = ListenNotifications()
     #endif
@@ -74,14 +73,29 @@ public final class ListeningController {
     public static let usageEvery: Duration = .seconds(300)
     public static let powerEvery: Duration = .seconds(60)
 
-    public init(api: DeviceAPI, chat: ChatStore, voiceprints: VoiceprintStore = ListeningController.defaultVoiceprintStore(), names: [String] = ListeningController.bundledNames(), policy: ListeningPolicy = .designed) {
+    #if os(iOS)
+    public init(api: DeviceAPI, standby: StandbyController, voiceprints: VoiceprintStore = ListeningController.defaultVoiceprintStore(), policy: ListeningPolicy = .designed) {
         self.api = api
-        self.chat = chat
+        microphone = standby
         self.voiceprints = voiceprints
         self.policy = policy
         session = ListeningSession(policy: policy)
-        flow = UtteranceFlow(names: NameCall(names: names))
         meter = ListeningBatteryMeter(day: Self.day(Date()))
+        settleIn()
+        standby.heardNews = { [weak self] in await self?.handle($0) }
+    }
+    #else
+    public init(api: DeviceAPI, voiceprints: VoiceprintStore = ListeningController.defaultVoiceprintStore(), policy: ListeningPolicy = .designed) {
+        self.api = api
+        self.voiceprints = voiceprints
+        self.policy = policy
+        session = ListeningSession(policy: policy)
+        meter = ListeningBatteryMeter(day: Self.day(Date()))
+        settleIn()
+    }
+    #endif
+
+    private func settleIn() {
         use(try? voiceprints.load())
         ListenCommandCenter.shared.handler = { [weak self] command in
             await self?.perform(command)
@@ -94,14 +108,6 @@ public final class ListeningController {
     public static func defaultVoiceprintStore() -> VoiceprintStore {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         return FileVoiceprintStore(url: base.appendingPathComponent("listening/voiceprint.json"))
-    }
-
-    public static func bundledNames() -> [String] {
-        #if os(iOS)
-        ListenResources.names()
-        #else
-        []
-        #endif
     }
 
     static func day(_ date: Date) -> String {
@@ -120,10 +126,9 @@ public final class ListeningController {
         case .pause: pauseOneHour()
         case .stop: stop()
         case .resume: await start()
-        case .notMe: notMe()
-        case .itsMe: await itsMe()
         case .openRecordingKit:
             if isListening { stop() }
+            await stepAsideForCall()
             recordingKitOpen = true
         }
     }
@@ -134,10 +139,8 @@ public final class ListeningController {
         await endCall?()
         do {
             await notices.prepare()
-            if !microphoneForEnrollmentOnly || capture == nil {
-                try await openMicrophone()
-            }
             microphoneForEnrollmentOnly = false
+            try await openMicrophone()
             let now = Date()
             apply(session.handle(.ownerStarted(at: now)), at: now)
             schedulePeriodicWork()
@@ -156,7 +159,14 @@ public final class ListeningController {
         tearDown()
     }
 
-    public func stepAsideForCall() {
+    public func stepAsideForCall() async {
+        stepAside()
+        #if os(iOS)
+        await microphone.stepAside()
+        #endif
+    }
+
+    private func stepAside() {
         guard session.isCapturing else { return }
         let now = Date()
         apply(session.handle(.interruptionBegan(at: now)), at: now)
@@ -168,6 +178,9 @@ public final class ListeningController {
     }
 
     public func comeBackAfterCall() async {
+        #if os(iOS)
+        await microphone.comeBack()
+        #endif
         guard steppedAsideForCall else { return }
         steppedAsideForCall = false
         #if os(iOS)
@@ -176,7 +189,7 @@ public final class ListeningController {
         let now = Date()
         guard reopened else { return apply(session.handle(.resumeFailed(at: now)), at: now) }
         apply(session.handle(.interruptionEnded(at: now, systemSuggestsResume: true)), at: now)
-        returnToListening()
+        live?.phase = .listening
         schedulePeriodicWork()
         if let live { activity.start(state: live) }
         #endif
@@ -187,29 +200,6 @@ public final class ListeningController {
         #if os(iOS)
         let until = Date().addingTimeInterval(3600)
         notices.schedulePauseEnded(at: until)
-        #endif
-    }
-
-    public func listenForCommand() {
-        touchPending = true
-        utteranceOpen = false
-    }
-
-    public func notMe() {
-        pendingAsk = nil
-        returnToListening()
-    }
-
-    public func itsMe() async {
-        #if os(iOS)
-        guard let pending = pendingAsk else { return }
-        pendingAsk = nil
-        let touched = SpokenMessage(
-            message: pending.message.message,
-            utteranceId: pending.message.utteranceId,
-            voice: VoiceEvidence(trigger: .handsOn, speakerScore: pending.message.voice.speakerScore, inputRoute: pending.message.voice.inputRoute, inEar: pending.message.voice.inEar, loudnessScore: pending.message.voice.loudnessScore)
-        )
-        await deliver(touched, heard: pending.heard)
         #endif
     }
 
@@ -255,8 +245,8 @@ public final class ListeningController {
         }
         if !isListening {
             do {
-                try await openMicrophone()
                 microphoneForEnrollmentOnly = true
+                try await openMicrophone()
             } catch {
                 closeMicrophone()
                 enrollment = .failed(EnrollmentFailure.of(error))
@@ -318,7 +308,7 @@ public final class ListeningController {
         var since = now
         if case let .listening(started, _, _) = session.state { since = started }
         #if os(iOS)
-        let route = capture?.currentRoute ?? .deviceMicrophone
+        let route = microphone.hearsSource
         #else
         let route = AudioInputRoute.deviceMicrophone
         #endif
@@ -343,36 +333,38 @@ public final class ListeningController {
         for task in tasks { task.cancel() }
         tasks.removeAll()
         #if os(iOS)
-        capture?.stop(deactivate: true)
-        capture = nil
-        inEar.stop()
-        reader.stop()
+        if capturing {
+            capturing = false
+            Task { await microphone.giveBack() }
+        }
         let pipeline = pipeline
         self.pipeline = nil
         Task { await pipeline?.finish() }
         #endif
     }
 
-    private func returnToListening() {
-        guard var live else { return }
-        live.phase = .listening
-        live.heard = ""
-        live.heardTail = ""
-        live.askReason = nil
-        self.live = live
-        #if os(iOS)
-        activity.update(live)
-        #endif
-    }
-
     #if os(iOS)
     private func openMicrophone() async throws {
         closeMicrophone()
-        let capture = AudioCapture()
-        self.capture = capture
-        try capture.configureSession()
-        try await startPipeline(capture)
-        observe(capture)
+        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "zh-Hans")
+        let created = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium)
+        window.reset(at: 0)
+        try await created.start { [weak self] piece in
+            await self?.receive(piece)
+        }
+        pipeline = created
+        let (buffers, arrive) = AsyncStream.makeStream(of: CapturedBuffer.self, bufferingPolicy: .bufferingNewest(64))
+        tasks.append(Task { [weak self] in
+            for await captured in buffers {
+                guard let self else { return }
+                self.feed(captured)
+            }
+        })
+        capturing = true
+        try await microphone.borrow(listening: !microphoneForEnrollmentOnly) { samples, rate in
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let buffer = AVAudioPCMBuffer.holding(samples, format: format) else { return }
+            arrive.yield(CapturedBuffer(buffer: buffer, hostTime: Date()))
+        }
     }
 
     private func reopenMicrophone() async -> Bool {
@@ -386,37 +378,11 @@ public final class ListeningController {
         }
     }
 
-    private func startPipeline(_ capture: AudioCapture) async throws {
-        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "zh-Hans")
-        let created = try await SpeechPipeline.make(preferred: locale, sensitivity: .medium)
-        window.reset(at: 0)
-        try await created.start { [weak self] piece in
-            await self?.receive(piece)
-        }
-        pipeline = created
-        try capture.start()
-    }
-
-    private func observe(_ capture: AudioCapture) {
-        tasks.append(Task { [weak self] in
-            for await captured in capture.buffers {
-                guard let self else { return }
-                await self.feed(captured)
-            }
-        })
-        tasks.append(Task { [weak self] in
-            for await event in capture.events {
-                guard let self else { return }
-                await self.handle(event)
-            }
-        })
-    }
-
     private func feed(_ captured: CapturedBuffer) {
         guard session.isCapturing || microphoneForEnrollmentOnly else { return }
         pipeline?.feed(captured.buffer)
         window.append(captured.buffer)
-        if live?.phase == .calling || enrollmentDraft != nil, let level = AudioCapture.dbfs(captured.buffer) {
+        if enrollmentDraft != nil, let level = AudioCapture.dbfs(captured.buffer) {
             let unit = max(0, min(1, (level + 60) / 60))
             levels = Array((levels + [unit]).suffix(levels.count))
             if case let .recording(progress) = enrollment {
@@ -429,100 +395,53 @@ public final class ListeningController {
         }
     }
 
-    private func handle(_ event: CaptureEvent) async {
+    private func handle(_ news: StandbyNews) async {
+        guard capturing else { return }
         if microphoneForEnrollmentOnly {
-            switch event {
-            case .interruptionBegan, .mediaServicesReset:
+            switch news {
+            case .interrupted, .lost:
                 closeMicrophone()
                 resetEnrollmentWork()
                 enrollmentDraft = nil
                 enrollment = .failed(.interrupted)
-            case .interruptionEnded, .routeChanged:
+            case .woke, .nearly, .back, .route:
                 break
             }
             return
         }
         let now = Date()
-        switch event {
-        case .interruptionBegan:
+        switch news {
+        case .interrupted:
             apply(session.handle(.interruptionBegan(at: now)), at: now)
-        case let .interruptionEnded(shouldResume):
-            if shouldResume {
-                do {
-                    try capture?.restart()
-                    apply(session.handle(.interruptionEnded(at: now, systemSuggestsResume: true)), at: now)
-                } catch {
-                    apply(session.handle(.resumeFailed(at: now)), at: now)
-                }
-            } else {
-                apply(session.handle(.interruptionEnded(at: now, systemSuggestsResume: false)), at: now)
-            }
-        case let .routeChanged(route):
-            if route == .airpods { inEar.start() } else { inEar.stop() }
-            if var live {
-                live.source = route.rawValue
-                self.live = live
-                activity.update(live)
-            }
-        case .mediaServicesReset:
+        case .back:
+            apply(session.handle(.interruptionEnded(at: now, systemSuggestsResume: true)), at: now)
+        case .lost:
             apply(session.handle(.resumeFailed(at: now)), at: now)
+        case let .route(route):
+            guard var live else { return }
+            live.source = route.source.rawValue
+            self.live = live
+            activity.update(live)
+        case .woke, .nearly:
+            break
         }
-    }
-
-    private func openUtterance(at now: Date) {
-        guard !utteranceOpen else { return }
-        flow.begin(touchPending ? .ownerTouched : .heard, at: now)
-        touchPending = false
-        utteranceOpen = true
     }
 
     private func receive(_ piece: TranscriptPiece) async {
-        let now = Date()
-        if enrollmentDraft != nil { return }
-        openUtterance(at: now)
-        if !piece.isFinal {
-            for step in flow.partial(piece.text, at: now) {
-                switch step {
-                case .heardName:
-                    Haptics.shared.report(.heardName)
-                    showCalling(heard: "", tail: "")
-                case let .prepare(utteranceId, text):
-                    showCalling(heard: text, tail: "")
-                    Task { [api] in _ = try? await api.prepare(utteranceId: utteranceId, partialText: text) }
-                }
-            }
-            return
-        }
-        guard case let .listening(_, mode, _) = session.state else { return }
-        let route = capture?.currentRoute ?? .deviceMicrophone
-        let samples = window.slice(from: piece.start, to: piece.end)
-        let score = await ownerScore(samples)
-        let loudness = VoiceScore.loudness(dbfs: SpeechLevel.dbfs(samples: samples, sampleRate: CamPlusSpeakerEmbedder.sampleRate) ?? SpeechLevel.silence)
-        let speech = HeardSpeech(
-            text: piece.text,
-            startedAt: now.addingTimeInterval(-(piece.end - piece.start)),
+        guard enrollmentDraft == nil, piece.isFinal, case let .listening(_, mode, _) = session.state, mode == .full else { return }
+        let text = piece.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let score = await ownerScore(window.slice(from: piece.start, to: piece.end))
+        await upload(HeardUtterance(
+            utteranceId: HeardUtterance.newUtteranceId(),
+            text: text,
+            startedAt: Date().addingTimeInterval(-(piece.end - piece.start)),
             duration: piece.end - piece.start,
             language: pipeline?.locale.identifier(.bcp47),
             confidence: piece.confidence,
-            source: route,
-            ownerScore: score
-        )
-        let result = flow.finish(speech, mode: mode, at: now)
-        utteranceOpen = false
-        switch result {
-        case let .command(request, heard, touched, heardName):
-            await upload(heard)
-            let context: CommandTriggerContext = touched
-                ? .ownerTouched
-                : .heardName(route: route, inEar: route == .airpods ? HeadphoneWear.worn(motionFresh: inEar.inEar(), playsThroughSameHeadset: capture?.playsThroughSameHeadset ?? false) : nil, loudnessScore: loudness)
-            await command(request, heard: heard, evidence: SpokenTrigger.evidence(for: context, speakerScore: score, heardName: heardName))
-        case let .calledOnly(heard):
-            await upload(heard)
-        case let .record(heard):
-            await upload(heard)
-        case .nothing:
-            break
-        }
+            source: microphone.hearsSource,
+            speaker: score.map { HeardSpeaker(kind: .owner, score: $0) } ?? HeardSpeaker(kind: .unknown, score: nil)
+        ))
     }
 
     private func submitEnrollment(_ segment: SpeechEndDetector.Segment) {
@@ -585,15 +504,6 @@ public final class ListeningController {
         return voiceprint.score(embedding, model: embedder.model)
     }
 
-    private func showCalling(heard: String, tail: String) {
-        guard var live else { return }
-        live.phase = .calling
-        live.heard = heard
-        live.heardTail = tail
-        self.live = live
-        activity.update(live)
-    }
-
     private func upload(_ heard: HeardUtterance) async {
         unsent.append(SpeechUtteranceUpload(heard, textLimit: nil))
         let batch = unsent
@@ -613,60 +523,6 @@ public final class ListeningController {
         } catch {
             return
         }
-    }
-
-    private func command(_ request: String, heard: HeardUtterance, evidence: VoiceEvidence) async {
-        do {
-            let created = try await api.createThread(requestId: OutgoingMessage.newId(), answerLocale: .matching(preferredLanguages: Locale.preferredLanguages))
-            let message = OutgoingMessage(threadId: created.threadId, expectedRevision: created.threadRevision, text: request, createdAt: Date())
-            await deliver(SpokenMessage(message: message, utteranceId: heard.utteranceId, voice: evidence), heard: request)
-        } catch {
-            returnToListening()
-        }
-    }
-
-    private func deliver(_ spoken: SpokenMessage, heard: String) async {
-        do {
-            switch try await api.send(spoken) {
-            case .sent:
-                returnToListening()
-                await readReply(threadId: spoken.message.threadId)
-            case let .askFirst(reason) where !reason.asksOwner:
-                returnToListening()
-            case let .askFirst(reason):
-                pendingAsk = (spoken, heard)
-                guard var live else { return }
-                live.phase = .asking
-                live.heard = heard
-                live.askReason = reason.rawValue
-                self.live = live
-                activity.update(live)
-                notices.ask(heard: heard, reason: reason, onAirPods: spoken.voice.inputRoute == .airpods)
-                if spoken.voice.inputRoute == .airpods { reader.say(ListenText.askQuestion) }
-            }
-        } catch {
-            returnToListening()
-        }
-    }
-
-    private func readReply(threadId: String) async {
-        chat.watch(threadId)
-        chat.prefetch(threadId)
-        reader.reset()
-        var seen = false
-        var last = ""
-        let deadline = Date().addingTimeInterval(300)
-        while Date() < deadline, !Task.isCancelled {
-            if let text = chat.streamingText(in: threadId) {
-                seen = true
-                last = text
-                reader.grow(text)
-            } else if seen {
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(150))
-        }
-        reader.finish(last)
     }
 
     private func schedulePeriodicWork() {

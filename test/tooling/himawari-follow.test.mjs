@@ -137,6 +137,16 @@ describe.concurrent("[ADR-0441] a copy of the database at Cloudflare a few secon
     }
   }, 60_000);
 
+  it("can be fetched into a folder however long its name is", async () => {
+    const host = await serverWithCloudflare();
+    write(host, 3);
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    await follower.stop();
+    const target = await restored(host, "a-long-name-".repeat(15));
+    expect(rows(path.join(target, "product.sqlite"))).toBe(written(host));
+  }, 60_000);
+
   it("lets the service account reach its own files however strict the administrator's session is", async () => {
     const host = await serverWithCloudflare();
     const usual = process.umask(0o077);
@@ -301,6 +311,27 @@ describe.concurrent("[ADR-0441] a copy of the database at Cloudflare a few secon
     expect((await runOn(host, new Date(Date.now() + 50 * 60_000), "check-follow")).status).toBe(0);
     const late = await runOn(host, new Date(Date.now() + 61 * 60_000), "check-follow");
     expect(late.stdout, late.stderr).toContain("BACKUP_FOLLOW_BEHIND");
+  }, 60_000);
+
+  it("starts even when other programs take every port the moment it is free", async () => {
+    const host = await serverWithCloudflare();
+    const settings = JSON.parse(readFileSync(host.settings, "utf8"));
+    const program = path.join(host.root, "rclone-that-comes-second");
+    writeFileSync(
+      program,
+      `#!/usr/bin/python3
+import os, re, socket, sys
+port = re.search(r"127\\.0\\.0\\.1:([0-9]+)", " ".join(sys.argv))
+if port:
+    other = socket.create_server(("127.0.0.1", int(port[1])))
+    os.set_inheritable(other.fileno(), True)
+os.execv(${JSON.stringify(settings.rclonePath)}, ["rclone", *sys.argv[1:]])
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(host.settings, JSON.stringify({ ...settings, rclonePath: program }));
+    write(host, 1);
+    await caughtUp(host, followerOf(host));
   }, 60_000);
 
   it("gives it time to catch up once a deploy has started it again, and still says so when it never does", async () => {

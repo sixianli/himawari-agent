@@ -118,17 +118,33 @@ Andy 12-30 16:41 JST 在卡（cmsg_01EE1hey9cboYNfwFnBv5dgr8YZSNr4iW9VdsF1LnMqRg
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 差：考 12 道难题，考过才把主对话换成快速版。照 80% 停线，2027-01-24 17:08 JST 套餐重算以前快速版几乎用不上，所以等重算后再考 | 2027-01-31 |
+| 1 | 没做 | 差：考 12 道难题，考过才把主对话换成快速版。2026-12-31 00:48 JST Andy 把主对话换成了 muse-ember-1.1，它没有快速版，所以现在没有可换的；换回 DeepSeek，或者 muse 出了快速版，再考 | 2027-01-31 |
 | 2 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] asks the other route when the first one stays silent, and shows one answer」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] sends one request when the first route reacts in time」；`test/integration/answers-in-time.test.ts`「keeps two requests of one round open at once, records both, and finishes with one answer」；额度紧时：`test/integration/answers-in-time.test.ts`「asks the same version again when that is the route to take, and records both」、`apps/agent-service/test/thought-teller.unit.test.ts`「asks the plain version again while the plan is nearly used up, and the quick one otherwise」 | |
 | 3 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] tells what it is thinking while it has said nothing, and takes it back once it speaks」；`test/integration/round-progress.test.ts`「[ADR-0426] says what it is thinking about once that is known, tells a watching App, and REVERSE: a step in progress and the plain line stay as they are」 | |
 | 4 | 已做 | `packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] stops thinking at the limit once and goes on from the thought」；`packages/runtime-pi/test/answers-in-time.compat.test.ts`「[ADR-0426] thinks as long as it needs when the owner chose high」 | 被判成难、按 ADR 0396 多想一档的那一句也不收 |
-| 5 | 没做 | 差：上线满 3 天的读回（运维 `run-timeline`、`developer-numbers`，诊断日志 `model.other_route_asked`、`model.thinking_stopped`） | 2027-01-05 |
+| 5 | 已做 | 2027-01-02 读回，见下面「读回」。以后由每日核对看着：`test/tooling/prep-time-gate.test.mjs`「第一个字太晚时红，都在上限以内时通过」；换路、收住的次数用运维 `run-timeline` 读：`test/tooling/production-ops.test.mjs`「[ADR-0426] [ADR-0429] run-timeline lists for seven days which rounds were asked again or had their thinking stopped, without any conversation text」 | |
 
 编码时定的细节：
 
 - 只有主对话里你在等的轮次这样做。邮件这类外来的事、子线程照旧。
 - “另一版”从网关给的型号名单里找：同名加 `-fast` 的那个。名单里没有就不换路，“在想什么”用原来那一版写。
 - 收住以后再问的那一次，前面的内容一字不变，只在末尾加已经想到的，所以缓存还读得到。
+
+<a id="readback"></a>
+
+## 读回
+
+2027-01-02 10:55 JST 读生产（[运行 53232414932](https://github.com/sixianli/himawari-agent/actions/runs/53232414932)、[运行 53226781718](https://github.com/sixianli/himawari-agent/actions/runs/53226781718)），只算你打字的轮：
+
+| 时段 | 主对话的模型 | 有回答的轮数 | 10 秒内开口 | 中位 | 最慢一次 |
+| --- | --- | --- | --- | --- | --- |
+| 12-26 到 12-29 23:43 JST，上线前 | 多半是 DeepSeek | 112 | 70% | 7.0 秒 | 180.6 秒 |
+| 上线后到 12-31 00:48 JST | DeepSeek | 13 | 11 轮 | 5.8 秒 | 13.4 秒 |
+| 12-31 00:48 JST 以后 | muse-ember-1.1 | 107 | 98% | 4.5 秒 | 11.4 秒 |
+
+- 四个数都到了目标：10 秒内开口 98%（目标 90%），10 秒内看到字至少也是 98%，最慢一次 11.4 秒（目标 40 秒以内），快速版几乎没用额度（每天不到 0.01 美元）。
+- **大半是换模型的功劳，不是本方案的。** DeepSeek 下只有 13 轮，证明不了光靠本方案能到 90%。
+- 三天里换路 2 次，想满 20 秒收住 0 次，写“在想什么” 4 次。muse 没有快速版，决定 2 在它上面不起作用；这段时间它没有一次 5 秒还没反应：从问出去到有反应，中位 2.4 秒，最长 3.4 秒。
 
 <a id="cost"></a>
 

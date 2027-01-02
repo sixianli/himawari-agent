@@ -821,6 +821,42 @@ esac
     expect(child.stdout).not.toContain("OPS_SEALED");
   });
 
+  it("[ADR-0426] [ADR-0429] run-timeline lists for seven days which rounds were asked again or had their thinking stopped, without any conversation text", () => {
+    const directory = temporary();
+    const journal = path.join(directory, "journalctl-answer-help");
+    const asked = path.join(directory, "journal-asks");
+    const line = (event, more) =>
+      JSON.stringify({
+        timestamp: "2027-01-01T09:27:03.100Z",
+        component: "agent-service",
+        event,
+        ...more,
+      });
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo "$*" >> ${JSON.stringify(asked)}
+cat <<'LINES'
+${line("model.other_route_asked", { runId: "run:aaa", modelRef: "magpie:secret-dinner" })}
+${line("model.thinking_stopped", { runId: "run:bbb" })}
+${line("model.asked_again_with_recall", { runId: "run:call:ccc" })}
+${line("run.timing", { runId: "run:ddd", note: "secret dinner" })}
+owner said model.thinking_stopped about secret dinner
+LINES
+`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("run-timeline", directory, { HIMAWARI_OPS_JOURNALCTL: journal });
+    expect(child.status).toBe(0);
+    expect(readFileSync(asked, "utf8")).toContain("--since 7 days ago");
+    expect(child.stdout.match(/^OPS_TIMELINE_ANSWER_HELP .*$/gm)).toEqual([
+      "OPS_TIMELINE_ANSWER_HELP at=2027-01-01T09:27:03.100Z what=other_route_asked run=run:aaa",
+      "OPS_TIMELINE_ANSWER_HELP at=2027-01-01T09:27:03.100Z what=thinking_stopped run=run:bbb",
+      "OPS_TIMELINE_ANSWER_HELP at=2027-01-01T09:27:03.100Z what=asked_again_with_recall run=run:call:ccc",
+    ]);
+    expect(child.stdout).not.toMatch(/secret.dinner/);
+  });
+
   it("run-timeline refuses a start time that is not a time with its zone", () => {
     const directory = temporary();
     const { child } = run("run-timeline", directory, {}, "2026-12-07; rm -rf /\n");

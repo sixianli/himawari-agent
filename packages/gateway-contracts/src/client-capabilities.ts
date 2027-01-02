@@ -175,7 +175,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "memory.reminder.respond"),
   change("v2", "memory.reminder.create"),
   query("v2", "memory.rules.read"),
-  change("v2", "memory.rule.respond"),
   change("v2", "memory.create"),
   change("v2", "memory.category.set"),
   tightenOrChange("v2", "memory.settings.set", { capturePaused: true }),

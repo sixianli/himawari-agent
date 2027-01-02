@@ -83,6 +83,13 @@ function swiftActionNames(): Set<string> {
     for (const list of source.matchAll(/public let names = \[([^\]]*)\]/gu))
       for (const name of (list[1] ?? "").matchAll(/"([^"]+)"/gu)) names.add(name[1] ?? "");
   }
+  const access = readFileSync(
+    path.join(packagePath, "Sources/HimawariCore/DeviceActions/DeviceAccess.swift"),
+    "utf8",
+  );
+  names.add(
+    /enum DeviceAccessAction \{\s+public static let name = "([^"]+)"/u.exec(access)?.[1] ?? "",
+  );
   return names;
 }
 

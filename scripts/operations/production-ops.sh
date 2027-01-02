@@ -4599,6 +4599,9 @@ report("queued", `SELECT o.created_at AS queued_at, a.updated_at AS settled_at, 
 report("held_back_by_utc_day", `SELECT substr(o.created_at, 1, 10) AS day, o.kind, count(*) AS n
   FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
   WHERE a.status = 'suppressed' GROUP BY 1, 2 ORDER BY 1, 2`);
+report("system_line", `SELECT m.committed_at AS said_at, m.thread_id IN (SELECT thread_id FROM main_threads) AS in_main,
+    m.message_status AS status, CASE WHEN m.internal = 1 THEN 'hidden' ELSE 'shown' END AS seen
+  FROM thread_messages m WHERE m.id LIKE 'message:notice:%' ORDER BY m.committed_at`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "14 days ago" --no-pager -q -o cat 2>/dev/null \
@@ -4684,12 +4687,18 @@ if [[ "$action" == developer-numbers ]]; then
   exit 0
 fi
 
+answer_help_report() {
+  "$journalctl_bin" -u "$unit" --since "7 days ago" --no-pager -q -o cat 2>/dev/null |
+    sed -nE 's/^\{"timestamp":"([0-9TZ:.-]+)",.*"event":"model\.(other_route_asked|thinking_stopped|asked_again_with_recall|call_written_in_thought|went_round_in_circles)","runId":"([A-Za-z0-9:_-]+)".*/OPS_TIMELINE_ANSWER_HELP at=\1 what=\2 run=\3/p' || true
+}
+
 if [[ "$action" == run-timeline ]]; then
   timeline_at=""
   IFS= read -r -t 2 timeline_at || true
   timeline_at="${timeline_at//[[:space:]]/}"
   [[ -z "$timeline_at" ]] || timeline_at="$(start_time_in_utc "$timeline_at")" || refuse TIMELINE_AT_INVALID "the time to start from must look like 2026-12-07T00:00Z or 2026-12-07T09:00+09:00"
   run_timeline_report
+  answer_help_report
   [[ -z "$timeline_at" ]] || window_failures_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

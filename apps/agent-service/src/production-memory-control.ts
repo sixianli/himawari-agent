@@ -96,7 +96,6 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.reminder.respond",
   "memory.reminder.create",
   "memory.rules.read",
-  "memory.rule.respond",
   "memory.review.read",
   "memory.review.respond",
   "memory.review.reportMissed",
@@ -1692,12 +1691,6 @@ export class ProductionMemoryControl {
           throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, error.code);
         throw error;
       }
-    }
-    if (command.type === "memory.rule.respond") {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "MEMORY_RULE_ACTION_UNSUPPORTED",
-      );
     }
     if (command.type === "memory.review.respond") {
       const reviews = this.#reviews();

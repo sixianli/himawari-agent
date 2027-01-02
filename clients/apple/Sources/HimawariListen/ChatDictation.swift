@@ -16,7 +16,14 @@ public final class ChatDictation: ChatVoiceInput {
     private var generation = 0
     private var recentLevels: [Double] = []
 
-    public init() {}
+    private let makeRoom: @MainActor () async -> Void
+    private let giveRoomBack: @MainActor () async -> Void
+    private var hasRoom = false
+
+    public init(makeRoom: @escaping @MainActor () async -> Void = {}, giveRoomBack: @escaping @MainActor () async -> Void = {}) {
+        self.makeRoom = makeRoom
+        self.giveRoomBack = giveRoomBack
+    }
 
     private var current: String { settled + pending }
 
@@ -27,6 +34,9 @@ public final class ChatDictation: ChatVoiceInput {
         generation += 1
         let started = generation
         guard await AVAudioApplication.requestRecordPermission() else { throw ChatVoiceProblem.microphoneDenied }
+        hasRoom = true
+        await makeRoom()
+        guard started == generation else { return }
         settled = ""
         pending = ""
         self.onText = onText
@@ -110,6 +120,9 @@ public final class ChatDictation: ChatVoiceInput {
         feeding = nil
         pipeline = nil
         recentLevels = []
+        guard hasRoom else { return }
+        hasRoom = false
+        Task { await giveRoomBack() }
     }
 }
 #endif
