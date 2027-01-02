@@ -56,8 +56,20 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let trouble: PhoneHandTrouble?
     public let start: PhoneErrandStartNumbers
     public let card: String?
+    public let times: [String: Int]?
+    public let sharing: PhoneErrandSharingNumbers?
 
-    public init(_ report: PhoneLookUpReport, appVersion: String, boardVersion: String?, trouble: PhoneHandTrouble? = nil, card: PhoneErrandCardNews? = nil) {
+    public init(
+        _ report: PhoneLookUpReport,
+        appVersion: String,
+        boardVersion: String?,
+        trouble: PhoneHandTrouble? = nil,
+        card: PhoneErrandCardNews? = nil,
+        times: PhoneErrandTimes? = nil,
+        sharing: PhoneErrandSharingNumbers? = nil
+    ) {
+        self.times = times?.milliseconds
+        self.sharing = sharing
         self.trouble = trouble
         self.card = card?.told
         start = PhoneErrandStartNumbers(report.tally.start)
@@ -77,7 +89,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     private static func milliseconds(_ seconds: TimeInterval) -> Int { Int((max(0, seconds) * 1000).rounded()) }
 
     private enum Key: String, CodingKey {
-        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card
+        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card, times, sharing
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -97,6 +109,8 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
         try values.encodeIfPresent(trouble?.fault, forKey: .fault)
         try values.encode(start, forKey: .start)
         try values.encodeIfPresent(card, forKey: .card)
+        try values.encodeIfPresent(times, forKey: .times)
+        try values.encodeIfPresent(sharing, forKey: .sharing)
     }
 }
 
@@ -108,29 +122,41 @@ public struct PhoneErrandEyes: PhoneEyes {
 
     private let actionId: String
     private let server: any PhoneErrandServer
+    private let times: PhoneErrandTimes
     private let develop: Develop
 
-    public init(actionId: String, server: any PhoneErrandServer, develop: @escaping Develop) {
+    public init(actionId: String, server: any PhoneErrandServer, times: PhoneErrandTimes = PhoneErrandTimes(), develop: @escaping Develop) {
         self.actionId = actionId
         self.server = server
+        self.times = times
         self.develop = develop
     }
 
     public func next(on frame: any ScreenFrame, done: [PhoneStepDone]) async throws -> PhoneDecision {
+        let clock = ContinuousClock()
+        var since = clock.now
+        func spent(_ part: PhoneErrandTimes.Part) {
+            let now = clock.now
+            times.add(part, (now - since) / .seconds(1))
+            since = now
+        }
         guard let picture = await develop(frame) else { throw PhoneEyesFailure.mayHoldSecrets }
         let words: [PictureLine]
         let secrets: [PictureArea]
         let jpeg: Data
         do {
             words = try await picture.readWords()
+            spent(.words)
             secrets = words.isEmpty ? [] : try await server.secrets(in: words, width: picture.width, height: picture.height)
             jpeg = try picture.jpeg(covering: secrets)
+            spent(.cover)
         } catch {
             throw PhoneEyesFailure.mayHoldSecrets
         }
         let shown = words.filter { word in !secrets.contains { Self.touch(word, $0) } }.prefix(Self.mostWords).map {
             PictureLine(text: String($0.text.prefix(Self.longestWord)), x: $0.x, y: $0.y, width: $0.width, height: $0.height)
         }
+        defer { spent(.ask) }
         return try await server.phoneErrandStep(actionId, picture: jpeg, width: picture.width, height: picture.height, words: shown, done: done)
     }
 

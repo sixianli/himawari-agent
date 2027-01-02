@@ -326,6 +326,27 @@ nonisolated func lookUp(_ manners: PhoneManners = PhoneManners(), minutes: Doubl
     return (report, phone, eyes)
 }
 
+enum Whereabouts: String { case himawari, home, otherApp }
+
+nonisolated func again(from place: Whereabouts, proven: Bool = true, withPicture: Bool = true, _ manners: PhoneManners = PhoneManners()) async throws -> (PhoneErrandTally, FakePhone, Double) {
+    var manners = manners
+    manners.quietWhenStill = true
+    let phone = FakePhone(manners)
+    if place != .himawari { phone.leaveHimawari(forHome: place == .home) }
+    let errand = PhoneErrand(hand: phone, window: phone, face: FakePhone.face, time: phone)
+    phone.errand = errand
+    phone.recordsAgain(withPicture: withPicture)
+    let began = phone.now
+    _ = try await errand.begin(proven: proven)
+    return (await errand.tally, phone, phone.now - began)
+}
+
+nonisolated func route(after report: PhoneLookUpReport, _ route: PhoneRouteHealth = PhoneRouteHealth(), app: String = "1", board: String? = "finger-4", at moment: Double = 0) -> PhoneRouteHealth {
+    var route = route
+    route.note(report, appVersion: app, boardVersion: board, at: Date(timeIntervalSince1970: moment))
+    return route
+}
+
 let openIt = PhoneDecision.steps([.tap(ScreenSpot(x: 0.5, y: 0.4))], risky: [], note: "打开 App", last: nil)
 
 cases += [
@@ -394,18 +415,66 @@ cases += [
         return "说了 outOfReach"
     }),
     Case("该停：同一个原因连着两次", {
-        var route = PhoneRouteHealth()
-        route.note(.noPictures, appVersion: "1")
-        route.note(.ownerStopped, appVersion: "1")
-        try check(!route.isPaused(appVersion: "1"), "一次就停用了")
-        route.note(.noPictures, appVersion: "1")
-        try check(route.isPaused(appVersion: "1") && !route.isPaused(appVersion: "2"), "没停用，或者换了版本还停着")
-        route.note(.finished, appVersion: "1")
-        try check(!route.isPaused(appVersion: "1"), "成了一次还停着")
-        route.note(.boardGone, appVersion: "1")
-        route.note(.noEffect, appVersion: "1")
-        try check(!route.isPaused(appVersion: "1"), "原因不同也停用了")
+        let once = route(after: PhoneLookUpReport(ended: .ownerStopped), route(after: PhoneLookUpReport(ended: .noPictures)))
+        try check(!once.isPaused(appVersion: "1"), "一次就停用了")
+        let twice = route(after: PhoneLookUpReport(ended: .noPictures), once)
+        try check(twice.isPaused(appVersion: "1") && !twice.isPaused(appVersion: "2"), "没停用，或者换了版本还停着")
+        let fine = route(after: PhoneLookUpReport(ended: .finished), twice)
+        try check(!fine.isPaused(appVersion: "1"), "成了一次还停着")
+        let other = route(after: PhoneLookUpReport(ended: .noEffect), route(after: PhoneLookUpReport(ended: .boardGone), fine))
+        try check(!other.isPaused(appVersion: "1"), "原因不同也停用了")
         return "两次同因停用，换版本或成了就恢复"
+    }),
+    Case("少检查：点中过才算，换了程序、过了 24 小时、手指出过错都重新检查", {
+        let (hit, _, _) = await lookUp { _, _, done in
+            done.isEmpty ? openIt : .answer("好了", last: .worked)
+        }
+        let (looked, _, _) = await lookUp { _, _, _ in .answer("一眼就看到了", last: nil) }
+        try check(hit.tally.hits == 1 && looked.tally.hits == 0, "\(hit.tally) \(looked.tally)")
+        let day: Double = 24 * 60 * 60
+        func proven(_ route: PhoneRouteHealth, at moment: Double = 60, app: String = "1", board: String? = "finger-4") -> Bool {
+            route.handIsProven(at: Date(timeIntervalSince1970: moment), appVersion: app, boardVersion: board)
+        }
+        let good = route(after: hit)
+        try check(proven(good) && proven(good, at: day - 1), "点中过还要重新检查")
+        try check(!proven(route(after: looked)), "一下没点也算点中过")
+        try check(!proven(good, at: day) && !proven(good, at: -1), "过了 24 小时或时间倒着走还算")
+        try check(!proven(good, app: "2") && !proven(good, board: "finger-5"), "换了程序还算")
+        try check(proven(good, board: nil), "还没连上板子时，该先当手指是好的，连上再核对")
+        try check(proven(route(after: PhoneLookUpReport(ended: .ownerStopped), good)), "你自己停的，不该重新检查")
+        for fault in [PhoneErrandEnd.boardGone, .handOffAim, .noEffect, .homeIgnored] {
+            try check(!proven(route(after: PhoneLookUpReport(ended: fault), good)), "\(fault.rawValue) 以后还当手指是好的")
+        }
+        let saved = try JSONDecoder().decode(PhoneRouteHealth.self, from: Data(#"{"inARow":1,"appVersion":"1","end":"noEffect"}"#.utf8))
+        try check(!proven(saved) && saved.inARow == 1, "读不出上一版存的")
+        return "六样都对"
+    }),
+    Case("少检查：在别的 App 里，按一次回主屏幕就开始", {
+        let (tally, phone, took) = try await again(from: .otherApp)
+        try check(tally.start.homes == 1 && tally.start.turns == 0 && phone.homePresses == 1 && phone.touches == 0, "\(tally.start)")
+        let (late, _, _) = try await again(from: .otherApp, withPicture: false)
+        try check(late.start.turns == 0, "开头没给画面就多检查了：\(late.start)")
+        let (full, _, whole) = try await again(from: .otherApp, proven: false)
+        try check(full.start.turns == 2 && took < whole / 2, "省得不够：\(took) 比 \(whole)")
+        return String(format: "%.1f 秒，全套要 %.1f 秒", took, whole)
+    }),
+    Case("少检查：刚从 Himawari 开始，看到自己退下去就开始", {
+        let (tally, phone, took) = try await again(from: .himawari)
+        try check(tally.start.left && tally.start.turns == 0 && phone.homePresses == 1, "\(tally.start)")
+        return String(format: "%.1f 秒", took)
+    }),
+    Case("少检查：本来就停在主屏幕，看不出动没动，照旧翻页核对", {
+        let (tally, _, took) = try await again(from: .home)
+        try check(tally.start.turns == 2, "没核对就开始了：\(tally.start)")
+        let (late, _, _) = try await again(from: .home, withPicture: false)
+        try check(late.start.turns == 2, "没有画面时没核对：\(late.start)")
+        return String(format: "翻了 2 页，%.1f 秒", took)
+    }),
+    Case("该停：少检查时板子其实没反应", {
+        var manners = PhoneManners()
+        manners.dropsOrders = true
+        let silent = manners
+        return try await ends(.turnNotSeen) { _ = try await again(from: .otherApp, silent) }
     }),
 ]
 

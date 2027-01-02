@@ -9,18 +9,60 @@ final class ScreenRecorder: NSObject, ScreenNews, @unchecked Sendable {
     private static let believableDelay: TimeInterval = 5
     private static let kept = 4
 
-    let news: AsyncStream<ScreenRecording>
-    private let tell: AsyncStream<ScreenRecording>.Continuation
     private let queue = DispatchQueue(label: "himawari.screen", qos: .userInitiated)
     private let lock = NSLock()
+    private var telling: (news: AsyncStream<ScreenRecording>, tell: AsyncStream<ScreenRecording>.Continuation)
     private var stream: SCStream?
     private var chosen = false
+    private var resting = false
+    private var ended: (@Sendable (String) -> Void)?
+    private var broke: String?
     private var waiting: (pixels: CVPixelBuffer, takenAt: TimeInterval)?
     private var shownAt: TimeInterval = 0
 
     override init() {
-        (news, tell) = AsyncStream.makeStream(of: ScreenRecording.self, bufferingPolicy: .bufferingNewest(Self.kept))
+        telling = Self.line()
         super.init()
+    }
+
+    var news: AsyncStream<ScreenRecording> { lock.withLock { telling.news } }
+
+    var fault: String? { lock.withLock { broke } }
+
+    private var tell: AsyncStream<ScreenRecording>.Continuation { lock.withLock { telling.tell } }
+
+    private static func line() -> (news: AsyncStream<ScreenRecording>, tell: AsyncStream<ScreenRecording>.Continuation) {
+        let (news, tell) = AsyncStream.makeStream(of: ScreenRecording.self, bufferingPolicy: .bufferingNewest(kept))
+        return (news, tell)
+    }
+
+    func rest(ended: @escaping @Sendable (String) -> Void) -> Bool {
+        let (running, tell) = lock.withLock {
+            resting = true
+            self.ended = ended
+            return (stream, telling.tell)
+        }
+        tell.finish()
+        guard let running else { return false }
+        try? running.removeStreamOutput(self, type: .screen)
+        queue.sync { waiting = nil }
+        return true
+    }
+
+    func watchAgain() -> Bool {
+        let running = lock.withLock {
+            telling = Self.line()
+            ended = nil
+            resting = false
+            return stream
+        }
+        guard let running else { return false }
+        do {
+            try running.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            return true
+        } catch {
+            return false
+        }
     }
 
     @MainActor func choose() {
@@ -36,6 +78,7 @@ final class ScreenRecorder: NSObject, ScreenNews, @unchecked Sendable {
     func stop() async {
         let running = lock.withLock {
             chosen = true
+            ended = nil
             defer { stream = nil }
             return stream
         }
@@ -91,7 +134,7 @@ extension ScreenRecorder: SCContentSharingPickerObserver {
 @available(iOS 27.0, *)
 extension ScreenRecorder: SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen else { return }
+        guard type == .screen, !lock.withLock({ resting }) else { return }
         let now = HostTime().now
         let stamped = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         let takenAt = stamped.isFinite && abs(now - stamped) < Self.believableDelay ? stamped : now
@@ -106,8 +149,15 @@ extension ScreenRecorder: SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        lock.withLock { self.stream = nil }
-        tell.yield(.stopped)
+        let fault = error as NSError
+        let why = "\(fault.domain) \(fault.code)"
+        let ended = lock.withLock {
+            self.stream = nil
+            broke = why
+            return self.ended
+        }
+        ended?(why)
+        tell.yield(.stopped(why))
     }
 }
 #endif

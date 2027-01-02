@@ -60,6 +60,7 @@ struct PhoneManners {
     var sheetLasts: TimeInterval = 0
     var ignoresHome = false
     var aimsOff = 0.0
+    var quietWhenStill = false
 }
 
 extension HandOrder {
@@ -111,6 +112,8 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
     private var waiting: [(arrives: TimeInterval, frame: FakeFrame)] = []
     private var dice: Dice
     private var sceneCount = 1
+    private var given: String?
+    private var closing: (from: [UInt8], began: TimeInterval)?
     private var drawn: (key: String, shades: ScreenShades)?
     private let homes: [Scene]
     private var pageSlide: (from: Int, began: TimeInterval)?
@@ -139,12 +142,29 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             if !recordingStalls, now - delivered >= manners.betweenPictures {
                 delivered = now
                 let late = manners.pictureLag + manners.pictureLagJitter * dice.next()
-                waiting.append((now + late, FakeFrame(takenAt: now, shades: draw(), sceneNumber: scene.number)))
+                let frame = FakeFrame(takenAt: now, shades: draw(), sceneNumber: scene.number)
+                if manners.quietWhenStill, given == drawn?.key {
+                    await errand.seeNothingNew(at: now)
+                } else {
+                    given = drawn?.key
+                    waiting.append((now + late, frame))
+                }
             }
             let ready = waiting.filter { $0.arrives <= now }
             waiting.removeAll { $0.arrives <= now }
             for item in ready.sorted(by: { $0.arrives < $1.arrives }) { await errand.see(item.frame) }
         }
+    }
+
+    func recordsAgain(withPicture: Bool) {
+        guard !withPicture else { return }
+        _ = draw()
+        given = drawn?.key
+    }
+
+    func leaveHimawari(forHome: Bool) {
+        onHome = forHome
+        inHimawari = false
     }
 
     func openApp() {
@@ -188,6 +208,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
         case .home:
             homePresses += 1
             if !manners.ignoresHome, now >= sheetUntil {
+                if !onHome { closing = (scene.base, now) }
                 onHome = true
                 inHimawari = false
                 homePage = 0
@@ -230,11 +251,13 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
         let scrolled = fingerScroll.map { Int((now - $0.began) * $0.speed) } ?? 0
         let caret = manners.field && Int(now * 2) % 2 == 0
         let sweep = inHimawari ? Int(now * 20) % 32 : 0
-        let key = "\(sweep) \(onHome) \(homePage) \(page) \(scene.number) \(slide) \(turn) \(show) \(scrolled) \(alert) \(banner) \(call) \(sideways) \(caret) \(typed.count) \(changesLate)"
+        let left = closing.map { min(1, (now - $0.began) / 0.3) } ?? 1
+        let key = "\(left) \(sweep) \(onHome) \(homePage) \(page) \(scene.number) \(slide) \(turn) \(show) \(scrolled) \(alert) \(banner) \(call) \(sideways) \(caret) \(typed.count) \(changesLate)"
         if let drawn, drawn.key == key { return drawn.shades }
         var pixels: [UInt8]
         if onHome {
             pixels = Self.slid(homes[homePage].base, over: homes[pageSlide?.from ?? homePage].base, by: page, leftwards: homePage == 1)
+            if let closing, left < 1 { pixels = Self.slid(pixels, over: closing.from, by: left, leftwards: true) }
         } else if let slidingFrom, slide < 1 {
             pixels = Self.slid(scene.base, over: slidingFrom.scene.base, by: slide, leftwards: true)
         } else {

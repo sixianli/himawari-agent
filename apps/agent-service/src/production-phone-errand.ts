@@ -87,6 +87,7 @@ export interface ProductionPhoneErrandsOptions {
 
 export class ProductionPhoneErrands implements DevicePhoneErrands {
   readonly #options: ProductionPhoneErrandsOptions;
+  readonly #thinking = new Map<string, number>();
 
   constructor(options: ProductionPhoneErrandsOptions) {
     this.#options = options;
@@ -124,10 +125,12 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
     let problem: string | null = null;
     for (let tried = 0; tried < TRIES; tried += 1) {
       try {
-        const answer = await this.#options.eye(
-          modelRefs,
-          { lead, picture, tail: phoneErrandWords(view, problem) },
-          signal,
+        const answer = await this.#timed(actionId, () =>
+          this.#options.eye(
+            modelRefs,
+            { lead, picture, tail: phoneErrandWords(view, problem) },
+            signal,
+          ),
         );
         if (answer === null) return { kind: "cannot_see" };
         const decision = readPhoneErrandDecision(answer, view);
@@ -144,6 +147,19 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
     return { kind: "no_answer" };
   }
 
+  async #timed<T>(actionId: string, work: () => Promise<T>): Promise<T> {
+    const began = performance.now();
+    try {
+      return await work();
+    } finally {
+      const sofar = this.#thinking.get(actionId) ?? 0;
+      this.#thinking.delete(actionId);
+      this.#thinking.set(actionId, sofar + performance.now() - began);
+      for (const oldest of [...this.#thinking.keys()].slice(0, -PHONE_ERRANDS_COUNTED))
+        this.#thinking.delete(oldest);
+    }
+  }
+
   async numbers({
     deviceId,
     actionId,
@@ -153,6 +169,7 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
     for (let write = 1; ; write += 1)
       try {
         await this.#keep(actionId, numbers);
+        this.#thinking.delete(actionId);
         return true;
       } catch (error) {
         if (!isConflict(error) || write >= WRITES) throw error;
@@ -168,13 +185,17 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
       ? (record.value["errands"] as JsonObject[])
       : [];
     if (kept.some((errand) => errand["actionId"] === actionId)) return;
-    const { refusals, start, ...rest } = numbers;
+    const { refusals, start, times, sharing, ...rest } = numbers;
+    const thinking = this.#thinking.get(actionId);
     const errand: JsonObject = {
       actionId,
       at: clock.now(),
       ...rest,
       refusals: { ...refusals },
       ...(start === undefined ? {} : { start: { ...start } }),
+      ...(times === undefined ? {} : { times: { ...times } }),
+      ...(sharing === undefined ? {} : { sharing: { ...sharing } }),
+      ...(thinking === undefined ? {} : { modelMs: Math.round(thinking) }),
     };
     const value: JsonObject = { errands: [...kept, errand].slice(-PHONE_ERRANDS_COUNTED) };
     const commandFingerprint = parameterFingerprint(value);

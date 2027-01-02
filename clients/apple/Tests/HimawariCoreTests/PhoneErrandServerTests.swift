@@ -175,6 +175,32 @@ private actor Server: PhoneErrandServer {
         #expect(try task(5, expiresIn: 3600).seconds(from: now) == 600)
         #expect(try task(5, expiresIn: 400).seconds(from: now) == 340)
     }
+
+    @Test func aKeptScreenIsGivenUpADayAfterItWasLastUsed() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var kept = ScreenSharing(began: start)
+        #expect(kept.endsUnusedAt == start.addingTimeInterval(86400))
+        kept.used(at: start.addingTimeInterval(3600))
+        #expect(kept.endsUnusedAt == start.addingTimeInterval(90000))
+        #expect(kept.ended(at: start.addingTimeInterval(7200), why: "com.apple.Stream:Error -3821 “x”") == EndedScreenSharing(minutes: 120, errands: 1, why: "com.apple.StreamError -3821 x"))
+    }
+
+    @MainActor @Test func sharingStaysOnUnlessYouSaidToEndItEachTime() {
+        let store = MemoryLocalStore()
+        let choice = PhoneSharingChoice(store: store)
+        var told = 0
+        choice.turnedOff = { told += 1 }
+        #expect(choice.staysOn && choice.ended == nil)
+        choice.ended = EndedScreenSharing(minutes: 5, errands: 2, why: "unused")
+        choice.staysOn = false
+        #expect(told == 1)
+        let later = PhoneSharingChoice(store: store)
+        #expect(!later.staysOn && later.ended?.why == "unused")
+        later.ended = nil
+        later.staysOn = true
+        let last = PhoneSharingChoice(store: store)
+        #expect(last.staysOn && last.ended == nil && told == 1)
+    }
 }
 
 func phoneDelivery(id: String = "dact_00000000000000000000000000000077", mode: DeviceActionMode = .perform, minutes: Double = 1, expires: Date) -> DeviceActionDelivery {

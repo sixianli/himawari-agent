@@ -8,9 +8,10 @@ struct DemoPhoneAppLockScreen: View {
     var body: some View {
         LockScreenBackdrop {
             VStack(spacing: DesignTokens.Size.rowGap) {
-                card(PhoneErrandLiveState(.working, "正在找 5 块以下的美式"))
+                card(PhoneErrandLiveState(.watching, "正在找 5 块以下的美式"))
                 card(PhoneErrandLiveState(.done, "乙店冰美式 4.3 元，最便宜"))
                 card(PhoneErrandLiveState(.stopped, PhoneErrandWords.because(.boardGone)))
+                card(PhoneErrandLiveState(.resting, PhoneErrandWords.resting))
             }
         }
     }

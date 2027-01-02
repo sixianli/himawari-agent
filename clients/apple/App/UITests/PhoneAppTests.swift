@@ -19,11 +19,11 @@ final class PhoneAppTests: XCTestCase {
 
     func testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain() throws {
         let app = DemoApp.launch("next-27-phone-app-lock-screen")
-        for (title, line) in [("先别碰手机", "正在找 5 块以下的美式"), ("好了，手机还给你", "乙店冰美式"), ("停下了，手机还给你", "板子断开了")] {
+        for (title, line) in [("正在看屏幕，先别碰手机", "正在找 5 块以下的美式"), ("好了，手机还给你", "乙店冰美式"), ("停下了，手机还给你", "板子断开了"), ("屏幕共享着，没在看", "不用再点共享")] {
             let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, line))
             XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10), "the card does not say \(title) with \(line)")
         }
-        XCTAssertEqual(app.buttons.matching(identifier: "errand.card.stop").count, 1, "an errand that is over still offers to stop, or one that is on does not")
+        XCTAssertEqual(app.buttons.matching(identifier: "errand.card.stop").count, 2, "only an errand under way and a screen still shared can be stopped")
         attachScreenshot("phone-app-lock-screen", app: app)
     }
 
@@ -33,11 +33,22 @@ final class PhoneAppTests: XCTestCase {
         attachScreenshot("phone-app-at-work", app: app)
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for (title, name) in [("先别碰", "working"), ("还给你", "done")] {
+        for (title, name) in [("先别碰", "working"), ("还给你", "done"), ("没在看", "resting")] {
             let island = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
             XCTAssertTrue(island.waitForExistence(timeout: 20), "the island does not say \(title)")
             attachScreenshot("phone-app-island-\(name)", app: springboard)
         }
+    }
+
+    func testSharingStaysOnUntilYouTurnItOff() throws {
+        let app = DemoApp.launch("next-27-phone-app-sharing")
+        let keeps = app.switches["phone-sharing.stays-on"]
+        XCTAssertTrue(keeps.waitForExistence(timeout: 10), "there is no way to end sharing each time")
+        XCTAssertEqual(keeps.value as? String, "1", "sharing does not stay on by itself")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "没在办事时 Himawari 不看")).firstMatch.exists)
+        attachScreenshot("phone-app-sharing", app: app)
+        keeps.switches.firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { keeps.value as? String == "0" }, "turning it off did nothing")
     }
 
     func testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath() throws {

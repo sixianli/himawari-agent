@@ -4850,9 +4850,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "66637ff65757da193f51e5c995b06439a70abf43804d10a5ca18057fe83946b5",
+    "sha256": "7f716055b0093773df9e2e4135c7a4c8b0a28fff994eff66e1482408b89cf05f",
     "changedIn": "ADR 0453",
-    "reason": "操作手机时那一轮一直等到办完，做到哪一步实时说；用户点了停就不再开始（ADR 0453）"
+    "reason": "操作手机时那一轮一直等到办完；共享屏幕头一次点过就留着，不再每次叫用户去点（ADR 0453）"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",

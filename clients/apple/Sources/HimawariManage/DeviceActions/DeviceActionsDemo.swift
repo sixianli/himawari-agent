@@ -1,6 +1,17 @@
 #if DEBUG
 import Foundation
 import HimawariCore
+import SwiftUI
+
+public struct DemoPhoneSharingPage: View {
+    @State private var actions = DeviceActionsModel.demoPhoneSharing()
+
+    public init() {}
+
+    public var body: some View {
+        NavigationStack { PermissionAbilitiesPage(model: actions, permissionId: "phone-hand") }
+    }
+}
 
 public extension DeviceActionsModel {
     static func demo(empty: Bool = false, calendarAllowed: Bool = false, abilitiesRead: Bool = true, offline: Bool = false, refused: Bool = false) -> DeviceActionsModel {
@@ -117,6 +128,13 @@ public extension DeviceActionsModel {
 
     static func demoPhoneApp() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.phoneApp, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
+    }
+
+    static func demoPhoneSharing() -> DeviceActionsModel {
+        let board = PermissionState(id: "phone-hand", name: "蓝牙", purpose: "要在别的 App 里替你看或查东西时，Himawari 用蓝牙叫醒那块小板子，由它点这台 iPhone。平时不连。", settingsPath: "“设置 › Himawari”", status: .authorized)
+        let model = DeviceActionsModel(pending: [], handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [board], permissionOfAction: ["phone_apps.look_up": board.id])
+        model.sharing = PhoneSharingChoice(store: MemoryLocalStore())
+        return model
     }
 
     static func demoAccess(runIds: [String]) -> DeviceActionsModel {

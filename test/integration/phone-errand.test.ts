@@ -67,6 +67,24 @@ const TROUBLE = {
   why: "notPaired",
   fault: "CBATTErrorDomain 15",
   card: "failed targetMaximumExceeded",
+  times: {
+    wake: 2100,
+    share: 0,
+    feel: 0,
+    start: 1900,
+    words: 640,
+    cover: 300,
+    ask: 5200,
+    hand: 210,
+    wait: 1400,
+  },
+  sharing: {
+    again: true,
+    proven: true,
+    earlierMinutes: 95,
+    earlierErrands: 3,
+    earlierEnd: "SCStreamErrorDomain -3821",
+  },
 };
 const START = {
   touches: 1,
@@ -197,7 +215,12 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     expect(seen[0]?.tail).toContain("1 [200,263] 通用\n2 [200,888] 登出");
     const kept = await h.repository.readScopedState(ownerId, agentId, PHONE_ERRAND_NUMBERS_KEY);
     expect(kept?.value["errands"]).toEqual([
-      expect.objectContaining({ ...NUMBERS, ...TROUBLE, start: START }),
+      expect.objectContaining({
+        ...NUMBERS,
+        ...TROUBLE,
+        start: START,
+        modelMs: expect.any(Number),
+      }),
     ]);
     expect(JSON.stringify(kept)).not.toContain("设置");
     await device.close();
@@ -277,6 +300,10 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
         { hits: 9 },
         { why: "" },
         { card: "加购物车" },
+        { times: { ...TROUBLE.times, wake: -1 } },
+        { times: { wake: 2100 } },
+        { sharing: { ...TROUBLE.sharing, earlierEnd: "看见了设置" } },
+        { sharing: { ...TROUBLE.sharing, screen: 1 } },
         { fault: { code: 15 } },
         { start: { ...START, homes: -1 } },
         { start: { ...START, screen: "设置" } },

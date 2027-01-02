@@ -2,6 +2,7 @@
 @preconcurrency import CoreBluetooth
 import Foundation
 import HimawariCore
+import UIKit
 
 @MainActor
 final class PhoneHandBoard: NSObject, PhoneHand {
@@ -139,6 +140,14 @@ final class PhoneHandBoard: NSObject, PhoneHand {
         if let paired = known.first(where: { $0.name == Self.name }) { take(paired) }
     }
 
+    private func look(with central: CBCentralManager) {
+        let away = UIApplication.shared.applicationState == .background
+        central.scanForPeripherals(
+            withServices: away ? [Self.restingService, Self.pointer] : nil,
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
+        )
+    }
+
     private func take(_ found: CBPeripheral) {
         guard board == nil else { return }
         central?.stopScan()
@@ -161,7 +170,7 @@ extension PhoneHandBoard: @preconcurrency CBCentralManagerDelegate {
         case .poweredOn:
             takeIfConnected()
             if board == nil {
-                central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+                look(with: central)
             }
         case .poweredOff: fail(PhoneHandTrouble(.bluetoothOff))
         case .unauthorized: fail(PhoneHandTrouble(.bluetoothNotAllowed))
@@ -172,7 +181,8 @@ extension PhoneHandBoard: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let called = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
-        if called == Self.restingName { wake(peripheral) } else if called == Self.name { take(peripheral) }
+        let offers = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
+        if called == Self.restingName || offers.contains(Self.restingService) { wake(peripheral) } else if called == Self.name { take(peripheral) }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -198,7 +208,7 @@ extension PhoneHandBoard: @preconcurrency CBCentralManagerDelegate {
             if ready == nil {
                 gone?()
             } else {
-                central?.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+                if let central { look(with: central) }
             }
         }
     }

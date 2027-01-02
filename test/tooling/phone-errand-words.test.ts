@@ -59,6 +59,11 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
     expect(USAGE.text).not.toContain("晚一点送回来");
   });
 
+  it("[ADR-0453] 共享一次就留着用，模型不再每次都叫用户去点共享", () => {
+    expect(USAGE.text).toContain("一般只在头一次");
+    expect(USAGE.text).not.toContain("用户要在手机上点一次系统的 Share Entire Screen");
+  });
+
   it("[I-270102-wtfv] 只准看和查的时候，动手前先照实说，不先答应加购物车", () => {
     expect(PHONE_ERRAND_EYE.text).toContain("加购物车");
     expect(USAGE.text).toContain("不加购物车、不下单");

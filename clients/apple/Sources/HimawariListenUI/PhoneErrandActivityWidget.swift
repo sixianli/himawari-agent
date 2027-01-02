@@ -37,7 +37,7 @@ public struct PhoneErrandActivityWidget: Widget {
     }
 
     private func shown(_ context: ActivityViewContext<PhoneErrandAttributes>) -> PhoneErrandLiveState {
-        context.isStale && context.state.phase == .working ? PhoneErrandLiveState(.stopped, PhoneErrandWords.because(.outOfTime)) : context.state
+        context.isStale && context.state.phase.isUnderWay ? PhoneErrandLiveState(.stopped, PhoneErrandWords.because(.outOfTime)) : context.state
     }
 
     private func card(_ context: ActivityViewContext<PhoneErrandAttributes>) -> some View {

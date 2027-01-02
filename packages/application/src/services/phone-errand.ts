@@ -129,6 +129,27 @@ export interface PhoneErrandStart {
   readonly mostChanged: number | null;
 }
 
+export const PHONE_ERRAND_TIMES = [
+  "wake",
+  "share",
+  "feel",
+  "start",
+  "words",
+  "cover",
+  "ask",
+  "hand",
+  "wait",
+] as const;
+export type PhoneErrandTimes = Readonly<Record<(typeof PHONE_ERRAND_TIMES)[number], number>>;
+
+export interface PhoneErrandSharing {
+  readonly again: boolean;
+  readonly proven: boolean;
+  readonly earlierMinutes: number | null;
+  readonly earlierErrands: number | null;
+  readonly earlierEnd: string | null;
+}
+
 export interface PhoneErrandNumbers {
   readonly end: PhoneErrandEnd;
   readonly appVersion: string;
@@ -145,6 +166,8 @@ export interface PhoneErrandNumbers {
   readonly fault?: string;
   readonly start?: PhoneErrandStart;
   readonly card?: string;
+  readonly times?: PhoneErrandTimes;
+  readonly sharing?: PhoneErrandSharing;
 }
 
 export class PhoneErrandUnreadable extends Error {
@@ -307,17 +330,52 @@ function readsAsStart(value: unknown): value is PhoneErrandStart {
   );
 }
 
+const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
+
+function readsAsTimes(value: unknown): value is PhoneErrandTimes {
+  return (
+    plain(value) &&
+    only(value, PHONE_ERRAND_TIMES) &&
+    PHONE_ERRAND_TIMES.every((name) => whole(value[name], 0, COUNT_AT_MOST))
+  );
+}
+
+function readsAsSharing(value: unknown): value is PhoneErrandSharing {
+  const earlier = ["earlierMinutes", "earlierErrands"];
+  return (
+    plain(value) &&
+    only(value, ["again", "proven", ...earlier, "earlierEnd"]) &&
+    typeof value["again"] === "boolean" &&
+    typeof value["proven"] === "boolean" &&
+    earlier.every((name) => value[name] === null || whole(value[name], 0, COUNT_AT_MOST)) &&
+    (value["earlierEnd"] === null || version(value["earlierEnd"]))
+  );
+}
+
 export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | null {
-  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault", "start", "card"];
+  const named = [
+    "end",
+    "appVersion",
+    "boardVersion",
+    "refusals",
+    "why",
+    "fault",
+    "start",
+    "card",
+    "times",
+    "sharing",
+  ];
   if (!plain(value) || !only(value, [...named, ...COUNTED])) return null;
-  const { end, appVersion, boardVersion, refusals, why, fault, start, card } = value;
-  const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
+  const { end, appVersion, boardVersion, refusals, why, fault, start, card, times, sharing } =
+    value;
   const fine =
     (PHONE_ERRAND_ENDS as readonly unknown[]).includes(end) &&
     version(appVersion) &&
     (boardVersion === null || version(boardVersion)) &&
     [why, fault, card].every((said) => said === undefined || version(said)) &&
     (start === undefined || readsAsStart(start)) &&
+    (times === undefined || readsAsTimes(times)) &&
+    (sharing === undefined || readsAsSharing(sharing)) &&
     COUNTED.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
     (value["hits"] as number) <= (value["taps"] as number) &&
     plain(refusals) &&

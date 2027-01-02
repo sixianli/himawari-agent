@@ -3,8 +3,13 @@ import Foundation
 public struct PhoneErrandLiveState: Codable, Hashable, Sendable {
     public enum Phase: String, Codable, Hashable, Sendable {
         case working
+        case watching
         case done
         case stopped
+        case resting
+
+        public var canStop: Bool { self != .done && self != .stopped }
+        public var isUnderWay: Bool { self == .working || self == .watching }
     }
 
     public static let longestLine = 80

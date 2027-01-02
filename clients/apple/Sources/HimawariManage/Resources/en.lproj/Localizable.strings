@@ -91,3 +91,5 @@
 "access.turnOn" = "Turn On";
 "access.drop" = "Dismiss";
 "access.systemAsksNext" = "After you agree, the system asks once about %@.";
+"phoneSharing.staysOn" = "Keep sharing the screen afterwards";
+"phoneSharing.note" = "You won't need to tap Share again next time. Himawari doesn't watch while idle, and sharing ends after 24 hours without use.";

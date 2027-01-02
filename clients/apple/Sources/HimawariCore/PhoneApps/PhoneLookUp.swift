@@ -70,12 +70,14 @@ public struct PhoneLookUp: Sendable {
     private let errand: PhoneErrand
     private let eyes: any PhoneEyes
     private let time: any PhoneTime
+    private let proven: Bool
     private let about: @Sendable (String) async -> Void
 
-    public init(errand: PhoneErrand, eyes: any PhoneEyes, time: any PhoneTime, about: @escaping @Sendable (String) async -> Void = { _ in }) {
+    public init(errand: PhoneErrand, eyes: any PhoneEyes, time: any PhoneTime, proven: Bool = false, about: @escaping @Sendable (String) async -> Void = { _ in }) {
         self.errand = errand
         self.eyes = eyes
         self.time = time
+        self.proven = proven
         self.about = about
     }
 
@@ -85,7 +87,7 @@ public struct PhoneLookUp: Sendable {
         var slowest: TimeInterval = 0
         let result: PhoneLookUpReport.Result
         do {
-            var picture = try await errand.begin()
+            var picture = try await errand.begin(proven: proven)
             var found: PhoneLookUpReport.Result?
             while found == nil {
                 guard time.now < deadline else { throw await over(.outOfTime) }
@@ -171,12 +173,21 @@ public struct PhoneLookUp: Sendable {
 }
 
 public struct PhoneRouteHealth: Codable, Sendable, Equatable {
+    public struct Proof: Codable, Sendable, Equatable {
+        let at: Date
+        let appVersion: String
+        let boardVersion: String?
+    }
+
     public private(set) var end: String?
     public private(set) var inARow = 0
     public private(set) var appVersion = ""
+    private var proof: Proof?
 
     static let pausedAfter = 2
+    static let provenFor: TimeInterval = 24 * 60 * 60
     private static let pathFaults: Set<PhoneErrandEnd> = [.boardGone, .handOffAim, .homeIgnored, .turnNotSeen, .noEffect, .typedWrong, .noPictures, .noAnswer, .notCovered]
+    private static let handFaults: Set<PhoneErrandEnd> = [.boardGone, .touchNotFelt, .handOffAim, .homeIgnored, .turnNotSeen, .noEffect, .typedWrong, .noPictures]
 
     public init() {}
 
@@ -184,12 +195,22 @@ public struct PhoneRouteHealth: Codable, Sendable, Equatable {
         inARow >= Self.pausedAfter && self.appVersion == appVersion
     }
 
-    public mutating func note(_ end: PhoneErrandEnd, appVersion: String) {
-        if end == .finished {
-            self = PhoneRouteHealth()
-        } else if Self.pathFaults.contains(end) {
-            inARow = self.end == end.rawValue && self.appVersion == appVersion ? inARow + 1 : 1
-            self.end = end.rawValue
+    public func handIsProven(at moment: Date, appVersion: String, boardVersion: String?) -> Bool {
+        guard let proof, proof.appVersion == appVersion, boardVersion == nil || proof.boardVersion == boardVersion else { return false }
+        return (0 ..< Self.provenFor).contains(moment.timeIntervalSince(proof.at))
+    }
+
+    public mutating func note(_ report: PhoneLookUpReport, appVersion: String, boardVersion: String?, at moment: Date) {
+        if Self.handFaults.contains(report.end) {
+            proof = nil
+        } else if report.tally.hits > 0 {
+            proof = Proof(at: moment, appVersion: appVersion, boardVersion: boardVersion)
+        }
+        if report.end == .finished {
+            (end, inARow, self.appVersion) = (nil, 0, "")
+        } else if Self.pathFaults.contains(report.end) {
+            inARow = end == report.end.rawValue && self.appVersion == appVersion ? inARow + 1 : 1
+            end = report.end.rawValue
             self.appVersion = appVersion
         }
     }

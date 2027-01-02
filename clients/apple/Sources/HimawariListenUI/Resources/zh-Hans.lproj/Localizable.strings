@@ -95,6 +95,10 @@
 "live.phone.over" = "打完了";
 "live.phone.hangUp" = "挂断";
 "live.errand.working" = "先别碰手机";
+"live.errand.watching" = "正在看屏幕，先别碰手机";
+"live.errand.resting" = "屏幕共享着，没在看";
+"live.errand.resting.line" = "下次办事不用再点共享";
+"live.errand.short.resting" = "没在看";
 "live.errand.done" = "好了，手机还给你";
 "live.errand.stopped" = "停下了，手机还给你";
 "live.errand.short.working" = "先别碰";
