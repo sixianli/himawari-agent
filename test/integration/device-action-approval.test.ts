@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
   ApprovalService,
+  DEVICE_ACTION_REGISTRY,
   type DeviceAbilityChoice,
   type DeviceActionIntent,
   deviceAbilityKey,
@@ -212,6 +213,7 @@ function intent(overrides: Partial<DeviceActionIntent> = {}): DeviceActionIntent
     firstUse: null,
     ownerPresence: false,
     ownerChoice: null,
+    card: null,
     title: { "zh-CN": "添加日程", en: "Add event", ja: "予定を追加" },
     detail: { "zh-CN": "交周报", en: "Weekly report", ja: "週報" },
     dataClassification: "private",
@@ -248,6 +250,44 @@ it("[ADR-0285] asks before a device action that sends something to named people 
         toolCallId,
       ).toMatchObject({ decision: "approval" });
     expect((await s.approvals()).map(({ status }) => status)).toEqual(["pending", "pending"]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0399] the card for a Mac app names the app and what will be done in it, and says which Mac may put it on its own list, while no other device card offers that", async () => {
+  const s = await setup();
+  try {
+    const args = {
+      bundleId: "com.example.sheets",
+      app: "表格",
+      task: "打开“家庭账本”，改 10 月房租那一格。不发给任何人。",
+    };
+    const allow = DEVICE_ACTION_REGISTRY.get("mac_app.allow");
+    if (!allow) throw new Error("mac_app.allow is not registered");
+    await s.authorization.authorize(
+      intent({
+        action: allow.name,
+        arguments: args,
+        actionKind: allow.actionKind,
+        reversible: allow.reversible,
+        target: null,
+        title: allow.title,
+        detail: allow.detail(args, { target: null, localTime: String }),
+        card: allow.card?.(args) ?? null,
+      }),
+    );
+    await s.authorization.authorize(
+      intent({ toolCallId: "call:device-delete", actionKind: "DELETE", card: null }),
+    );
+    const displays = (await s.approvals()).map(({ display }) => display);
+    expect(displays.find((display) => display?.macApp)).toMatchObject({
+      displayTitle: "要用你 Mac 上的 表格",
+      bodyPreview: args.task,
+      macApp: { deviceId: DEVICE_ID, bundleId: args.bundleId, name: args.app },
+    });
+    expect(displays.filter((display) => display?.macApp)).toHaveLength(1);
+    expect(displays).toHaveLength(2);
   } finally {
     await s.close();
   }

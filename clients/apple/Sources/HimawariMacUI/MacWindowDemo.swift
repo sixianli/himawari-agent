@@ -31,6 +31,8 @@ enum MacWindowShot {
         case payment
         case handOver = "hand-over"
         case chrome
+        case macApp = "mac-app"
+        case macAppElsewhere = "mac-app-elsewhere"
         case phone
     }
 
@@ -239,6 +241,8 @@ enum MacWindowDemo {
         case .payment: .demoPayment(runId: DemoChatFixtures.opensSiteRunId)
         case .handOver: .demoHandOver(runId: DemoChatFixtures.opensSiteRunId)
         case .chrome: .demoMacChrome(away: false)
+        case .macApp: .demoMacApp(runId: DemoChatFixtures.opensSiteRunId, onThisMac: true)
+        case .macAppElsewhere: .demoMacApp(runId: DemoChatFixtures.opensSiteRunId, onThisMac: false)
         case .phone: .demoPhoneCard(runId: DemoChatFixtures.opensSiteRunId)
         }
     }

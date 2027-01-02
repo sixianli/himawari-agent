@@ -74,6 +74,18 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
+    public struct MacApp: Codable, Sendable, Equatable {
+        public let deviceId: String
+        public let bundleId: String
+        public let name: String
+
+        public init(deviceId: String, bundleId: String, name: String) {
+            self.deviceId = deviceId
+            self.bundleId = bundleId
+            self.name = name
+        }
+    }
+
     public struct Display: Codable, Sendable, Equatable {
         public let displayTitle: String?
         public let bodyPreview: String?
@@ -85,6 +97,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public var card: Card? = nil
         public var phoneCallId: String? = nil
         public var macChrome: MacChrome? = nil
+        public var macApp: MacApp? = nil
         public var purchase: Purchase? = nil
     }
 

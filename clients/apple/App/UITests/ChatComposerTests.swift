@@ -737,6 +737,18 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("mac away card", app: app)
     }
 
+    func testAMacAppAskedAboutOnThePhoneCanOnlyBeAllowedOnceAndSaysWhereAlwaysIs() {
+        let app = DemoApp.launch("next-21-chat-mac-app-card")
+        XCTAssertTrue(app.staticTexts["要用你 Mac 上的 WPS Office"].waitForExistence(timeout: 10), "no card names the Mac app")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(said("改 10 月房租那一格").exists, "the card does not say what will be done")
+        XCTAssertTrue(said(SourceText.zh("HimawariManage", "macApp.elsewhere")).exists, "the card does not say where always can be chosen")
+        XCTAssertTrue(app.buttons["只这一次"].exists && app.buttons["不用"].exists, "the card does not offer once or no")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "macApp.always")].exists, "the phone offers an answer that only the Mac can keep")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.thisTask")].exists, "the card also shows the general picker")
+        attachScreenshot("mac app card", app: app)
+    }
+
     func testTheWorkingRowOpensThisRoundsSteps() {
         let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch

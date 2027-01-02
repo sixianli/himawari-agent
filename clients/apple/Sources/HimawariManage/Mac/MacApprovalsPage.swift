@@ -272,8 +272,15 @@ private struct MacApprovalDetail: View {
                     AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                         .fixedSize(horizontal: approval.allowanceLimit == nil, vertical: false)
                 }
+                if let macApp = approval.display?.macApp, model.choice(for: macApp) == .onThatMac { MacAppElsewhereNote() }
                 DetailButtons {
-                    if approval.asksForPassword {
+                    if let macApp = approval.display?.macApp, model.choice(for: macApp) == .here {
+                        Button(L.text("macApp.always")) { Task { await model.alwaysUse(macApp, answering: approval) } }
+                            .prominentButton(.bordered)
+                            .accessibilityIdentifier("macApp.always")
+                        Button(ApprovalWords.confirm(approval)) { decide(true) }
+                            .accessibilityIdentifier("approval.confirm")
+                    } else if approval.asksForPassword {
                         Button(approval.display?.passwordAsk == nil ? L.text("handOver.signIn") : ApprovalWords.confirm(approval), action: enterPassword)
                             .prominentButton(.bordered)
                             .accessibilityIdentifier("approval.password")

@@ -80,6 +80,13 @@ import Testing
         #expect(try approval().display?.macChrome == nil)
     }
 
+    @Test func aCardAboutAMacAppNamesTheAppAndItsMacAndOtherCardsNameNone() throws {
+        let json = #"{"displayTitle":"t","askedBecause":{"kind":"no_rule_allows"},"macApp":{"deviceId":"dev_mac","bundleId":"com.example.sheets","name":"表格"}}"#
+        let display = try JSONDecoder().decode(PendingApproval.Display.self, from: Data(json.utf8))
+        #expect(display.macApp == .init(deviceId: "dev_mac", bundleId: "com.example.sheets", name: "表格"))
+        #expect(try approval().display?.macApp == nil)
+    }
+
     @Test(arguments: [(ApprovalAnswer.approved, ["design/cover-2.png"]), (.approved, []), (.denied, ["design/cover-2.png"])])
     func onlyAgreeingNamesTheFilesThatStay(answer: ApprovalAnswer, kept: [String]) async throws {
         let exchange = RecordingExchange([ok])

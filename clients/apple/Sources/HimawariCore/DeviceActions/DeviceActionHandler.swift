@@ -158,6 +158,7 @@ public enum DeviceActionReason: Sendable, Equatable {
     case cutOff
     case cannotChange(LocalizedLine)
     case system(String)
+    case said(LocalizedLine)
 
     public func text(_ locale: AnswerLocale = .matching(preferredLanguages: Locale.preferredLanguages)) -> String {
         switch self {
@@ -227,6 +228,8 @@ public enum DeviceActionReason: Sendable, Equatable {
             return Self.pick(locale, "这台设备的系统不让 App 改\(what)，没有做", "This device's system doesn't let apps change \(what), so nothing was done", "この端末のシステムではアプリから\(what)を変更できないため、何もしていません")
         case let .system(message):
             return message
+        case let .said(line):
+            return line.localized(locale)
         }
     }
 

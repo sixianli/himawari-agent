@@ -52,6 +52,7 @@ final class MacSoftwareTrialRun {
             try await waitUntilOurWindowIsInFront()
             watch.begin(simulating: simulatingTyping)
             try await useBothApps()
+            try await goThroughTheGate()
         } catch let problem as Problem {
             report.problem = problem.text
         } catch {
@@ -195,6 +196,90 @@ final class MacSoftwareTrialRun {
             ]))
             return (answer, try await self.shows(driver, window, Self.pressedDigits.joined() + Self.clickedDigit))
         }
+    }
+
+    private func goThroughTheGate() async throws {
+        let app = Self.textEditor
+        phase = .working(name(of: app))
+        report.guardedApps = Self.installedApps().compactMap(MacAppRegistration.init(app:)).filter { $0.kind != .ordinary }.map { "\($0.bundleId): \($0.kind.rawValue)" }.sorted()
+        let documents = FileManager.default.temporaryDirectory.appendingPathComponent("Himawari \(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: documents) }
+        let file = documents.appendingPathComponent("gate.txt")
+        let original = Data("1\n".utf8)
+        try original.write(to: file)
+        let kept = MacKeptFiles(folder: documents.appendingPathComponent("kept"))
+        var settings = MacAccessSettings()
+        let job = MacSoftwareJob(settings: { settings }, keptFiles: kept)
+        let calculatorWasOpen = isRunning(Self.calculator)
+        try await gateStep("an app nobody allowed stays closed") {
+            let refused = try await self.isRefused(.askAboutTheApp) { _ = try await job.open(Self.calculator, file: nil) }
+            return refused && self.isRunning(Self.calculator) == calculatorWasOpen
+        }
+        settings.add(AppGrant(bundleId: app, name: name(of: app)))
+        let wasRunning = isRunning(app)
+        defer {
+            if !wasRunning { NSRunningApplication.runningApplications(withBundleIdentifier: app).forEach { $0.terminate() } }
+        }
+        var copies: [UUID] = []
+        do {
+            let opened = try await job.open(app, file: file)
+            guard let area = opened.elements.first(where: { $0.role == "AXTextArea" }) else { throw Problem(text: "no text area") }
+            try await gateStep("a step that sends something waits for a yes") {
+                let sends = MacStep(bundleId: app, kind: .type(Self.writtenText, into: area), consequence: .sends)
+                let refused = try await self.isRefused(.askAboutTheStep) { _ = try await job.change(sends) }
+                let now = try await job.look(app).elements.first { $0.role == "AXTextArea" }?.value ?? ""
+                return refused && !now.contains(Self.writtenText)
+            }
+            try await gateStep("change the file and save it") {
+                guard let area = try await job.look(app).elements.first(where: { $0.role == "AXTextArea" }) else { return false }
+                _ = try await job.change(MacStep(bundleId: app, kind: .type(Self.writtenText, into: area), consequence: .none))
+                for _ in 0..<Self.saveAttempts {
+                    _ = try await job.change(MacStep(bundleId: app, kind: .shortcut(["cmd", "s"]), consequence: .none))
+                    if try String(contentsOf: file, encoding: .utf8).contains(Self.writtenText) { return true }
+                }
+                return false
+            }
+        } catch {
+            _ = await job.finish()
+            throw error
+        }
+        copies = await job.finish()
+        try await gateStep("put the file back as it was") {
+            guard copies.count == 1 else { return false }
+            try kept.putBack(copies[0])
+            return try Data(contentsOf: file) == original
+        }
+    }
+
+    private func gateStep(_ name: String, _ work: () async throws -> Bool) async throws {
+        watch.during = "gate: \(name)"
+        let clock = ContinuousClock()
+        let started = clock.now
+        var passed = false
+        var note = ""
+        do {
+            passed = try await work()
+        } catch {
+            note = String(describing: error)
+        }
+        report.steps.append(.init(app: "gate", name: name, passed: passed, milliseconds: Int((clock.now - started) / .milliseconds(1)), path: nil, effect: nil, note: note, keysPressedSoFar: watch.pressed, keysArrivedSoFar: watch.arrived))
+        watch.notePointer()
+    }
+
+    private func isRefused(_ decision: MacStepDecision, _ work: () async throws -> Void) async throws -> Bool {
+        do {
+            try await work()
+            return false
+        } catch let problem as MacSoftwareProblem where problem == .refused(decision) {
+            return true
+        }
+    }
+
+    private static func installedApps() -> [URL] {
+        ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/System/Library/CoreServices/Applications"].flatMap { folder in
+            (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)) ?? []
+        }.filter { $0.pathExtension == "app" }
     }
 
     private func step(_ driver: MacDriver, _ app: String, _ name: String, _ work: () async throws -> (MacDriverAnswer?, Bool)) async throws {

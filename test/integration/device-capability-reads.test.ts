@@ -27,12 +27,13 @@ function quoted(text: string): string[] {
 function appleSide(): AppleSide {
   const handled = new Set<string>();
   const readOnly = new Set<string>();
-  const directory = path.join(appleSources, "HimawariActions");
-  for (const file of readdirSync(directory).filter((name) => name.endsWith(".swift"))) {
-    const source = readFileSync(path.join(directory, file), "utf8");
-    for (const list of source.matchAll(/public let names = \[([^\]]*)\]/gu))
+  const directories = ["HimawariActions", "HimawariCore/MacSoftware"];
+  for (const source of directories.flatMap((name) => swiftSources(path.join(appleSources, name)))) {
+    for (const list of source.matchAll(/public (?:static )?let names = \[([^\]]*)\]/gu))
       for (const name of quoted(list[1] ?? "")) handled.add(name);
-    for (const list of source.matchAll(/public let readOnly: Set<String> = \[([^\]]*)\]/gu))
+    for (const list of source.matchAll(
+      /public (?:static )?let readOnly: Set<String> = \[([^\]]*)\]/gu,
+    ))
       for (const name of quoted(list[1] ?? "")) readOnly.add(name);
   }
   const access =

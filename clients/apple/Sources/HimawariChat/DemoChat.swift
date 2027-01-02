@@ -789,6 +789,15 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func opensMacApp() -> DemoChatState {
+        let start = todayAt(14, 20)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: opensSiteRunId, at: start)],
+            runs: [.waiting(opensSiteRunId, for: "m1")],
+            texts: ["text:m1": "把家庭账本里 10 月的房租改成 12.5 万"]
+        )
+    }
+
     public static let browsingRunId = "run:own:demo-browsing"
 
     public static func beforeTheBrowserStarts() -> DemoChatState {

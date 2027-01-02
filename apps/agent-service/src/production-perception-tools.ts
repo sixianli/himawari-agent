@@ -691,7 +691,7 @@ export class ProductionPerceptionTools {
       return switchedOff(target.id, definition);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
-    if (outcome.state === "succeeded" && definition.outsideContent)
+    if (definition.outsideContent && outcome.evidence !== undefined)
       await hooks.markExternalContent();
     if (action === MESSAGES_FIND) return this.#messages(request, outcome, hooks);
     if (action.startsWith(FILE_ACTIONS)) return this.#files(request, outcome, hooks);
@@ -705,7 +705,7 @@ export class ProductionPerceptionTools {
         device: target.id,
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
-        note: deviceActionNote(outcome.state, outcome.awaitingDevice),
+        note: noteFor(outcome),
       },
     };
   }
@@ -853,7 +853,7 @@ export class ProductionPerceptionTools {
     hooks: PerceptionToolHooks,
   ): Promise<PerceptionToolResult> {
     const known = outcome.reason === undefined ? undefined : FILE_REASONS.get(outcome.reason);
-    const notes = [known?.note ?? deviceActionNote(outcome.state, outcome.awaitingDevice)];
+    const notes = [noteFor(outcome)];
     const succeeded = outcome.state === "succeeded";
     const done = outcome.evidence?.["done"] as Readonly<Record<string, unknown>> | undefined;
     if (succeeded && typeof done?.["found"] === "number")
@@ -1030,6 +1030,9 @@ const FILE_REASONS: ReadonlyMap<string, { readonly note: string; readonly state?
     ["FILES_CHANGED_SINCE", { note: TOOL_RESULT_FILES_CHANGED_SINCE.text }],
     ["FILES_NOT_FETCHED", { note: TOOL_RESULT_FILES_NOT_FETCHED.text }],
   ]);
+const noteFor = ({ reason, state, awaitingDevice }: DeviceActionOutcome) =>
+  (reason === undefined ? undefined : FILE_REASONS.get(reason)?.note) ??
+  deviceActionNote(state, awaitingDevice);
 const HEALTH_LOCKED = "HEALTH_LOCKED";
 const HEALTH_SWITCHED_OFF = "HEALTH_SWITCHED_OFF";
 const PHOTOS_NOT_ALL_SEARCHED = ["placeNotFound", "unknownScenes", "withoutPlace"] as const;

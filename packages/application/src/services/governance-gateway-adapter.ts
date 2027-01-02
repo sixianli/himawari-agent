@@ -375,6 +375,13 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     url: approval.display.macChrome.url,
                   }
                 : null,
+              macApp: approval.display.macApp
+                ? {
+                    deviceId: approval.display.macApp.deviceId,
+                    bundleId: approval.display.macApp.bundleId,
+                    name: approval.display.macApp.name,
+                  }
+                : null,
               purchase: approval.display.purchase
                 ? {
                     site: approval.display.purchase.site,

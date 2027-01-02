@@ -28,6 +28,16 @@
 "settings.folder.missing" = "This folder can't be found";
 "settings.apps" = "Apps it can operate";
 "settings.apps.add" = "Add App…";
+"settings.apps.always" = "Always allowed";
+"settings.apps.onlyReads" = "Only reads it";
+"settings.apps.never" = "Himawari never touches it";
+"settings.apps.missing" = "Not on this Mac";
+"settings.system" = "System permissions";
+"settings.system.control" = "Control the apps above";
+"settings.system.given" = "Given";
+"settings.system.notGiven" = "Not given yet";
+"settings.system.waiting" = "Still missing: %@";
+"settings.system.open" = "Open";
 "settings.sees" = "What it can see";
 "settings.sees.frontmost" = "Which app and file I'm using";
 "settings.sees.messages" = "Messages";

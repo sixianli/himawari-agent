@@ -135,6 +135,15 @@ public struct FolderFiles: Sendable {
         }
     }
 
+    public func changeablePlace(of fileId: String) throws -> URL? {
+        let (address, folder) = try target(fileId)
+        guard folder.canChange else { return nil }
+        return try inside(folder, locked: false) { root in
+            guard let place = FilePath.find(FilePath.parts(address.path) ?? [], in: root) else { throw DeviceActionFailure(.targetMissing) }
+            return place
+        }
+    }
+
     public func snapshot(_ delivery: DeviceActionDelivery) throws -> JSONObject {
         let plan = try FileChangePlan(delivery)
         let folder = try folder(plan.address.folderId)

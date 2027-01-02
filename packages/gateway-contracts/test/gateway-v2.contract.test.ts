@@ -226,6 +226,7 @@ describe("Gateway v2 approval display limits", () => {
     accessAsk: null,
     purchase: null,
     macChrome: null,
+    macApp: null,
     ...overrides,
   });
 
@@ -302,6 +303,17 @@ describe("Gateway v2 approval display limits", () => {
     expect(() => gatewayV2MessageSchema.parse(mac("away", "x".repeat(501)))).toThrow(
       ContractValidationError,
     );
+  });
+
+  it("[ADR-0399] lets a card say which app on which Mac it is about, and refuses one that leaves any of it out", () => {
+    const app = { deviceId: "device-mac", bundleId: "com.example.sheets", name: "表格" };
+    const about = (macApp: object) => withDisplay(display({ macApp }));
+    expect(() => gatewayV2MessageSchema.parse(about(app))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(about({ ...app, name: "x".repeat(201) }))).toThrow(
+      ContractValidationError,
+    );
+    const { deviceId: _, ...nowhere } = app;
+    expect(() => gatewayV2MessageSchema.parse(about(nowhere))).toThrow(ContractValidationError);
   });
 
   it("[ADR-0330] lets a hand-over card ask for a typed login by site and box names, and refuses any other box", () => {

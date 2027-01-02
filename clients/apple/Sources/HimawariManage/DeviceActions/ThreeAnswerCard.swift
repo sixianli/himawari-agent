@@ -36,6 +36,14 @@ struct ThreeAnswers: View {
     var answered: () -> Void = {}
 
     var body: some View {
+        if let macApp = approval.display?.macApp {
+            MacAppActions(model: model, approval: approval, macApp: macApp, answered: answered)
+        } else {
+            kept
+        }
+    }
+
+    private var kept: some View {
         VStack(spacing: 10) {
             Button(ApprovalWords.confirm(approval)) {
                 answer { await model.respond(approval, approved: true) }
@@ -81,7 +89,7 @@ struct MiddleAnswer: View {
                 }
                 .accessibilityIdentifier("macChrome.openMyself")
             }
-        } else if approval.allowanceChoices(days: model.allowanceDays).contains(.always) {
+        } else if approval.display?.macApp == nil, approval.allowanceChoices(days: model.allowanceDays).contains(.always) {
             Button(approval.display?.card?.always ?? L.text("macChrome.always")) {
                 answer { await model.respond(approval, approved: true, allowFor: .always) }
             }
@@ -97,9 +105,9 @@ struct MiddleAnswer: View {
 }
 
 extension PendingApproval {
-    var hasThreeAnswers: Bool { display?.macChrome != nil || display?.card?.always != nil }
+    var hasThreeAnswers: Bool { display?.macChrome != nil || display?.macApp != nil || display?.card?.always != nil }
 
     fileprivate func answersId(_ part: String) -> String {
-        "\(display?.macChrome == nil ? "threeAnswers" : "macChrome").\(part)"
+        "\(display?.macApp != nil ? "macApp" : display?.macChrome != nil ? "macChrome" : "threeAnswers").\(part)"
     }
 }

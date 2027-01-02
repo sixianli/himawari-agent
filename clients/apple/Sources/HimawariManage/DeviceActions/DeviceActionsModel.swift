@@ -41,6 +41,8 @@ public final class DeviceActionsModel {
     typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?, _ keptFiles: [String]) async throws -> ApprovalResponse
 
     @ObservationIgnored public let phoneCards: PhoneCards?
+    @ObservationIgnored private let macApps: MacAppKeeper?
+    @ObservationIgnored private let thisDevice: @MainActor () -> String?
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let send: Send?
     #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
@@ -56,8 +58,10 @@ public final class DeviceActionsModel {
     @ObservationIgnored private var answered: Set<String> = []
     @ObservationIgnored private var runner: DeviceActionRunner?
 
-    public init(api: DeviceAPI, executor: DeviceActionExecutor, confirm: DeviceKeySigner, store: LocalStore) {
+    public init(api: DeviceAPI, executor: DeviceActionExecutor, confirm: DeviceKeySigner, store: LocalStore, macApps: MacAppKeeper? = nil) {
         self.api = api
+        self.macApps = macApps
+        thisDevice = { api.http.currentCredentials?.deviceId }
         phoneCards = PhoneCards(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
         self.executor = executor
         self.confirm = confirm
@@ -72,8 +76,10 @@ public final class DeviceActionsModel {
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil, phoneCards: PhoneCards? = nil, access: AccessAsks? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], abilityStore: AbilitiesStore, permissions: [PermissionState], sourceNames: [String: String] = [:], permissionOfAction: [String: String] = [:], readOnlyActions: Set<String> = [], allowanceDays: Int? = nil, waiting: WaitingStore? = nil, send: Send? = nil, phoneCards: PhoneCards? = nil, macApps: MacAppKeeper? = nil, thisDevice: String? = nil, access: AccessAsks? = nil) {
         api = nil
+        self.macApps = macApps
+        self.thisDevice = { thisDevice }
         self.send = send
         self.phoneCards = phoneCards
         executor = nil
@@ -241,6 +247,18 @@ public final class DeviceActionsModel {
     @discardableResult
     public func respond(_ approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once, keeping keptFiles: [String] = []) async -> Bool {
         await respond(approval, answer: approved ? .approved : .denied, allowFor: allowFor, keeping: keptFiles)
+    }
+
+    func choice(for app: PendingApproval.MacApp) -> MacAppChoice {
+        guard let macApps, thisDevice() == app.deviceId else { return .onThatMac }
+        return macApps.canKeep(app) ? .here : .onceOnly
+    }
+
+    @discardableResult
+    func alwaysUse(_ app: PendingApproval.MacApp, answering approval: PendingApproval) async -> Bool {
+        guard choice(for: app) == .here, await respond(approval, approved: true) else { return false }
+        macApps?.keep(app)
+        return true
     }
 
     @discardableResult

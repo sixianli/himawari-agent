@@ -28,6 +28,16 @@
 "settings.folder.missing" = "このフォルダが見つかりません";
 "settings.apps" = "操作してよい App";
 "settings.apps.add" = "App を追加…";
+"settings.apps.always" = "今後も許可";
+"settings.apps.onlyReads" = "見るだけ";
+"settings.apps.never" = "Himawari は触りません";
+"settings.apps.missing" = "この Mac にありません";
+"settings.system" = "システムの許可";
+"settings.system.control" = "上の App を操作";
+"settings.system.given" = "許可済み";
+"settings.system.notGiven" = "まだ許可していません";
+"settings.system.waiting" = "まだの App：%@";
+"settings.system.open" = "開く";
 "settings.sees" = "見てよいもの";
 "settings.sees.frontmost" = "いま使っている App とファイル";
 "settings.sees.messages" = "メッセージ";

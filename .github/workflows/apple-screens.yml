@@ -92,6 +92,23 @@ jobs:
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens/mac"
       - run: clients/apple/scripts/spotlight-off.sh
         if: ${{ inputs.mac_driver }}
+      - name: 取存下的、操作 Mac 软件的引擎
+        id: mac-driver
+        if: ${{ inputs.mac_driver }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/himawari/mac-driver
+          key: mac-driver-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/mac-driver/source.json', 'clients/apple/mac-driver/*.patch', 'clients/apple/scripts/build-mac-driver.sh') }}
+      - name: 核对引擎；没存过就从固定的那份源码编
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 40
+        run: clients/apple/scripts/ready-mac-driver.sh clients/apple/mac-driver/source.json "$RUNNER_TEMP/himawari/mac-driver"
+      - name: 把刚编好的引擎存起来
+        if: ${{ inputs.mac_driver && steps.mac-driver.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/himawari/mac-driver
+          key: mac-driver-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/mac-driver/source.json', 'clients/apple/mac-driver/*.patch', 'clients/apple/scripts/build-mac-driver.sh') }}
       - name: 试 Mac App 里操作别的软件的引擎
         if: ${{ inputs.mac_driver }}
         timeout-minutes: 45

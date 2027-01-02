@@ -35,9 +35,18 @@ public struct MacFrame: Sendable, Equatable {
     public let y: Double
     public let width: Double
     public let height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
 }
 
 public struct MacElement: Sendable, Equatable {
+    static let passwordField = "AXSecureTextField"
+
     public let role: String
     public let subrole: String?
     public let token: String?
@@ -46,18 +55,24 @@ public struct MacElement: Sendable, Equatable {
     public let value: String?
     public let frame: MacFrame?
 
-    public init?(_ value: DeviceActionValue) {
-        guard let object = value.object, let role = object["role"]?.string else { return nil }
+    public init?(_ item: DeviceActionValue) {
+        guard let object = item.object, let role = object["role"]?.string else { return nil }
         self.role = role
         subrole = object["subrole"]?.string
         token = object["element_token"]?.string
         identifier = object["automation_id"]?.string
         label = object["label"]?.string
-        self.value = object["value"]?.string
+        value = [role, subrole].contains(Self.passwordField) ? nil : object["value"]?.string
         frame = object["frame"]?.object.flatMap { frame in
             guard let x = frame["x"]?.number, let y = frame["y"]?.number, let width = frame["w"]?.number, let height = frame["h"]?.number else { return nil }
             return MacFrame(x: x, y: y, width: width, height: height)
         }
+    }
+
+    public var holdsPassword: Bool { [role, subrole].contains(Self.passwordField) }
+
+    func isTheSameControl(as other: MacElement) -> Bool {
+        role == other.role && subrole == other.subrole && identifier == other.identifier && label == other.label
     }
 }
 

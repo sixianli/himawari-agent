@@ -18,6 +18,13 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_CONTROL,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HOME_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_ALLOW,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_CHANGE,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_COMMIT,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_FINISH,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_LIST,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_LOOK,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_OPEN,
   TOOL_RESULT_DEVICE_ACTION_USAGE_MESSAGES_FIND,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP,
   TOOL_RESULT_DEVICE_ACTION_USAGE_PHOTOS_FIND,
@@ -26,6 +33,7 @@ import {
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ActionKind } from "../ports/authorization.js";
+import type { DeviceActionCard } from "../ports/device-actions.js";
 import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devices.js";
 import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { PUSH_LOCALES } from "../ports/push-outbox.js";
@@ -175,6 +183,7 @@ export interface DeviceActionRegistration {
   readonly abilityTitle?: DeviceActionDetail;
   readonly followsAbility?: string;
   readonly title: DeviceActionDetail;
+  readonly card?: (args: DeviceActionArguments) => DeviceActionCard;
   readonly confirmLabel: DeviceActionLabel;
   readonly declineLabel: DeviceActionDetail;
   readonly detail: (
@@ -588,6 +597,56 @@ const HOME_TARGET: DeviceActionTarget = {
   idKey: "accessoryId",
   listedBy: { action: "home.read", list: "accessories" },
 };
+const MAC: readonly PairedDeviceKind[] = ["mac"];
+const MAC_APP_STEPS = ["click", "type", "shortcut"] as const;
+const MAC_APP_CONSEQUENCES = {
+  spends: "PURCHASE_OR_FUNDS",
+  sends: "COMMUNICATE",
+  deletes: "DELETE",
+  unsure: "COMMUNICATE",
+} as const satisfies Readonly<Record<string, ActionKind>>;
+const MAC_APP_STEP_PARAMETERS: DeviceActionParameters = Object.freeze({
+  job: text(64),
+  app: text(200),
+  step: choice(MAC_APP_STEPS, true),
+  element: text(200, false),
+  label: text(200, false),
+  text: text(4000, false),
+  keys: { type: "string_list", required: false, maxItems: 5, maxLength: 20 },
+});
+
+function macAppStep(args: DeviceActionArguments): DeviceActionDetail {
+  const app = String(args["app"]);
+  const place = typeof args["label"] === "string" ? args["label"] : "";
+  const written = typeof args["text"] === "string" ? args["text"] : "";
+  const keys = Array.isArray(args["keys"]) ? args["keys"].join("+") : "";
+  return detail((locale) => {
+    if (locale === "en") {
+      if (args["step"] === "type")
+        return joined([joined([`Type in ${app}`, place && `(${place})`], " "), written], ": ");
+      if (args["step"] === "shortcut") return `Press ${keys} in ${app}`;
+      return place ? `Click "${place}" in ${app}` : `Click something without a name in ${app}`;
+    }
+    if (locale === "ja") {
+      if (args["step"] === "type")
+        return joined([joined([`${app} に入力`, place && `（${place}）`], ""), written], "：");
+      if (args["step"] === "shortcut") return `${app} で ${keys} を押す`;
+      return place ? `${app} の「${place}」をクリック` : `${app} の名前のない項目をクリック`;
+    }
+    if (args["step"] === "type")
+      return joined([joined([`在 ${app} 里填字`, place && `（${place}）`], ""), written], "：");
+    if (args["step"] === "shortcut") return `在 ${app} 里按 ${keys}`;
+    return place ? `点 ${app} 里的“${place}”` : `点 ${app} 里一处没写名字的地方`;
+  });
+}
+
+const undoMacAppChange: DeviceActionUndo = (_args, evidence) => {
+  const copy = recordOf(evidence["done"])?.["copy"];
+  return typeof copy === "string" && copy !== ""
+    ? { action: "mac_app.put_back", arguments: { copy } }
+    : null;
+};
+
 const FILE_FIELDS = Object.freeze({
   listedBy: { action: "files.find", list: "files" },
   mirrorKind: null,
@@ -1584,6 +1643,209 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         if (locale === "ja") return joined(["家の状態を読む", where], "：");
         return joined(["读取家居状态", where], "：");
       }),
+  },
+  {
+    name: "mac_app.allow",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: { bundleId: text(200), app: text(200), task: text(300) },
+    target: null,
+    actionKind: "CREDENTIAL_OR_ACCESS",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: false,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_ALLOW.text,
+    title: label("用你 Mac 上的软件", "Use an app on your Mac", "Mac のアプリを使う"),
+    card: (args) => {
+      const [name, task] = [String(args["app"]), String(args["task"])];
+      return {
+        title: label(
+          `要用你 Mac 上的 ${name}`,
+          `Use ${name} on your Mac?`,
+          `Mac の ${name} を使います`,
+        ),
+        body: label(task, task, task),
+        macApp: { bundleId: String(args["bundleId"]), name },
+      };
+    },
+    confirmLabel: label("只这一次", "Just this once", "今回だけ"),
+    declineLabel: label("不用", "Don't", "使わない"),
+    detail: (args) =>
+      label(
+        `用你 Mac 上的 ${args["app"]}：${args["task"]}`,
+        `Use ${args["app"]} on your Mac: ${args["task"]}`,
+        `Mac の ${args["app"]} を使う：${args["task"]}`,
+      ),
+  },
+  {
+    name: "mac_app.change",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: MAC_APP_STEP_PARAMETERS,
+    target: null,
+    actionKind: "CREATE_OR_UPDATE",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    undo: undoMacAppChange,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_CHANGE.text,
+    title: label("在 Mac 软件里改东西", "Change things in a Mac app", "Mac のアプリで変更"),
+    confirmLabel: label("照做", "Do it", "実行"),
+    declineLabel: label("不做", "Don't", "しない"),
+    detail: macAppStep,
+  },
+  {
+    name: "mac_app.commit",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: {
+      ...MAC_APP_STEP_PARAMETERS,
+      consequence: choice(Object.keys(MAC_APP_CONSEQUENCES), true),
+    },
+    target: null,
+    actionKind: "COMMUNICATE",
+    escalation: (args) =>
+      MAC_APP_CONSEQUENCES[args["consequence"] as keyof typeof MAC_APP_CONSEQUENCES] ?? null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: false,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_COMMIT.text,
+    title: label(
+      "在 Mac 软件里做撤不回的一步",
+      "Take a step in a Mac app that can't be undone",
+      "Mac のアプリで取り消せない操作",
+    ),
+    confirmLabel: label("照做", "Do it", "実行"),
+    declineLabel: label("不做", "Don't", "しない"),
+    detail: macAppStep,
+  },
+  {
+    name: "mac_app.finish",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: { job: text(64) },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_FINISH.text,
+    title: label("用完 Mac 软件", "Finish with a Mac app", "Mac のアプリを終える"),
+    confirmLabel: label("收好", "Finish", "終える"),
+    declineLabel: label("不收", "Don't", "しない"),
+    detail: () =>
+      label("用完了，把 Mac 软件还给你", "Done with the Mac app", "Mac のアプリの操作を終える"),
+  },
+  {
+    name: "mac_app.list",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: { query: text(100, false) },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_LIST.text,
+    title: label("看 Mac 上有哪些软件", "See which apps are on your Mac", "Mac のアプリ一覧を見る"),
+    confirmLabel: label("看", "Look", "見る"),
+    declineLabel: label("不看", "Don't", "見ない"),
+    detail: () =>
+      label(
+        "看你 Mac 上装了哪些软件",
+        "See which apps are on your Mac",
+        "Mac に入っているアプリを見る",
+      ),
+  },
+  {
+    name: "mac_app.look",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: { job: text(64), query: text(100, false) },
+    target: null,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_LOOK.text,
+    title: label("看 Mac 软件的窗口", "Read a Mac app's window", "Mac のアプリの画面を読む"),
+    confirmLabel: label("看", "Look", "見る"),
+    declineLabel: label("不看", "Don't", "見ない"),
+    detail: () =>
+      label("看它正在用的那个窗口", "Read the window it is using", "操作中のウィンドウを読む"),
+  },
+  {
+    name: "mac_app.open",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: { bundleId: text(200), app: text(200), fileId: text(FILE_ID_MAXIMUM, false) },
+    target: FILE_FIELDS,
+    actionKind: "READ",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "external",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    usage: TOOL_RESULT_DEVICE_ACTION_USAGE_MAC_APP_OPEN.text,
+    title: label(
+      "在后台打开 Mac 软件",
+      "Open a Mac app in the background",
+      "Mac のアプリをバックグラウンドで開く",
+    ),
+    confirmLabel: label("打开", "Open", "開く"),
+    declineLabel: label("不打开", "Don't", "開かない"),
+    detail: (args, context) =>
+      detail((locale) => {
+        const what = joined([String(args["app"]), named(context, "name")], "，");
+        if (locale === "en") return `Open in the background: ${what}`;
+        if (locale === "ja") return `バックグラウンドで開く：${what}`;
+        return `在后台打开：${what}`;
+      }),
+  },
+  {
+    name: "mac_app.put_back",
+    schemaVersion: 1,
+    deviceKinds: MAC,
+    parameters: { copy: text(64) },
+    target: null,
+    actionKind: "CREATE_OR_UPDATE",
+    escalation: null,
+    ownerPresence: never,
+    recipients: null,
+    resultOrigin: "owner",
+    readBack: "none",
+    snapshotBefore: false,
+    reversible: true,
+    title: label("把文件放回去", "Put a file back", "ファイルを元に戻す"),
+    confirmLabel: label("放回去", "Put back", "戻す"),
+    declineLabel: label("不放", "Don't", "戻さない"),
+    detail: () =>
+      label("把文件放回改之前的样子", "Put the file back as it was", "ファイルを変更前に戻す"),
   },
 ]);
 

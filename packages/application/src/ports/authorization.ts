@@ -231,6 +231,12 @@ export interface ApprovalMacChrome {
   readonly standingTitle: string;
 }
 
+export interface ApprovalMacApp {
+  readonly deviceId: string;
+  readonly bundleId: string;
+  readonly name: string;
+}
+
 export const APPROVAL_PASSWORD_USES = ["vault", "file"] as const;
 export const APPROVAL_PASSWORD_TARGET = "password-card";
 
@@ -277,6 +283,7 @@ export interface ApprovalDisplay {
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
   readonly macChrome?: ApprovalMacChrome;
+  readonly macApp?: ApprovalMacApp;
   readonly passwordAsk?: ApprovalPasswordAsk;
   readonly accessAsk?: ApprovalAccessAsk;
   readonly card?: ApprovalCard;

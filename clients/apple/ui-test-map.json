@@ -541,6 +541,14 @@
       ]
     },
     {
+      "feature": "第一次用你 Mac 上的某个软件先问你（ADR 0399 决定 5）",
+      "scenes": ["next-21-chat-mac-app-card"],
+      "checks": "手机上的卡写明是哪个软件、要做什么，只有“只这一次”和“不用”，另有一句说在那台 Mac 上能选“以后都行”；没有“以后都行”按钮，也没有通用的放行选择",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAMacAppAskedAboutOnThePhoneCanOnlyBeAllowedOnceAndSaysWhereAlwaysIs"
+      ]
+    },
+    {
       "feature": "网站不让云端浏览器进时换到你 Mac 的 Chrome（ADR 0381 决定 6～8）",
       "scenes": ["next-21-chat-mac-card", "next-21-chat-mac-away-card"],
       "checks": "Mac 连着时卡上写要做什么、会用到什么、会留下什么，按钮是“只这一次”“这个网站以后都用 Mac”“不用”，没有通用的放行选择；Mac 没连着时写明没连着，按钮是“Mac 连上后接着办”“我自己打开网站”“不用”，没有“以后都用”，也没有正在办的那一行",

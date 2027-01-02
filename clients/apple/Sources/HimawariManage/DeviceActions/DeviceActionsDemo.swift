@@ -141,6 +141,14 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [])
     }
 
+    static func demoMacApp(runId: String, onThisMac: Bool) -> DeviceActionsModel {
+        DeviceActionsModel(
+            pending: DeviceActionsDemo.macApp(runId: runId), handled: [], abilityStore: AbilitiesDemoServer.store([]), permissions: [],
+            macApps: onThisMac ? MacAppKeeper(canKeep: { _ in true }, keep: { _ in }) : nil,
+            thisDevice: onThisMac ? DeviceActionsDemo.macAppDevice : nil
+        )
+    }
+
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions()[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions()[2] }
 }
@@ -363,6 +371,22 @@ enum DeviceActionsDemo {
            "display":{"displayTitle":"用浏览器打开 jal.co.jp","bodyPreview":"用你登录着的浏览器打开，只看不改","askedBecause":{"kind":"no_rule_allows"}},
            "intent":{"capabilityRef":"browser","operation":"open","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"},
            "confirmLabel":{"zh-CN":"同意打开","en":"Open it","ja":"開く"}}
+        ]
+        """)
+    }
+
+    static let macAppDevice = "dev_demo_mac"
+
+    static func macApp(runId: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_mac_app","revision":1,"status":"pending","semanticSnapshotHash":"h8","finalRisk":"medium",
+           "recentAuthenticationRequired":false,"requestedAt":"2026-12-30T05:20:00.000Z","expiresAt":"2027-01-06T05:20:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"要用你 Mac 上的 WPS Office","bodyPreview":"打开“家庭账本”，改 10 月房租那一格，存好。不发给任何人。","askedBecause":{"kind":"no_rule_allows"},
+                      "macApp":{"deviceId":"\(macAppDevice)","bundleId":"com.kingsoft.wpsoffice.mac","name":"WPS Office"}},
+           "intent":{"capabilityRef":"device","operation":"mac_app.allow","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)","credentialOrAccessChange":true},
+           "confirmLabel":{"zh-CN":"只这一次","en":"Just this once","ja":"今回だけ"},
+           "declineLabel":{"zh-CN":"不用","en":"Don't","ja":"使わない"}}
         ]
         """)
     }

@@ -38,12 +38,20 @@ struct MacAccessSettingsPage: View {
             Section {
                 ForEach(store.settings.apps) { app in
                     LabeledContent(app.name) {
+                        Text(L.text(AppsPermissionRow.words(store.standing(of: app))))
                         RemoveButton(name: app.name) { store.removeApp(app.bundleId) }
                     }
                 }
                 AddRow(title: L.text("settings.apps.add"), add: addApps)
             } header: {
                 header("settings.apps")
+            }
+            if !store.usableApps.isEmpty {
+                Section {
+                    AppsPermissionRow(store: store)
+                } header: {
+                    header("settings.system")
+                }
             }
         }
         .onAppear { store.refreshPermissions() }
@@ -71,8 +79,49 @@ struct MacAccessSettingsPage: View {
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
+        let onlyAllowable = OnlyAllowableApps()
+        panel.delegate = onlyAllowable
+        defer { panel.delegate = nil }
         guard panel.runModal() == .OK else { return }
         store.addApps(panel.urls)
+    }
+}
+
+@MainActor
+private final class OnlyAllowableApps: NSObject, NSOpenSavePanelDelegate {
+    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+        url.pathExtension != "app" || MacSettingsStore.mayBeAllowed(url)
+    }
+}
+
+struct AppsPermissionRow: View {
+    let store: MacSettingsStore
+
+    private var waiting: [AppGrant] { store.usableApps.filter { store.uncontrolled.contains($0.bundleId) } }
+
+    var body: some View {
+        LabeledContent {
+            Text(L.text(waiting.isEmpty ? "settings.system.given" : "settings.system.notGiven"))
+            if let first = waiting.first {
+                Button(L.text("settings.system.open")) { store.askToControl(first) }
+                    .accessibilityIdentifier("settings.system.open")
+            }
+        } label: {
+            Text(L.text("settings.system.control"))
+            if !waiting.isEmpty {
+                Text(L.format("settings.system.waiting", waiting.map(\.name).formatted(.list(type: .and))))
+                    .foregroundStyle(Color.hmDanger)
+            }
+        }
+    }
+
+    static func words(_ standing: MacAppStanding) -> String {
+        switch standing {
+        case .always: "settings.apps.always"
+        case .onlyReads: "settings.apps.onlyReads"
+        case .never: "settings.apps.never"
+        case .missing: "settings.apps.missing"
+        }
     }
 }
 

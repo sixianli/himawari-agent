@@ -28,6 +28,16 @@
 "settings.folder.missing" = "找不到这个文件夹了";
 "settings.apps" = "能操作的 App";
 "settings.apps.add" = "添加 App…";
+"settings.apps.always" = "以后都行";
+"settings.apps.onlyReads" = "只看不改";
+"settings.apps.never" = "Himawari 不碰它";
+"settings.apps.missing" = "没装在这台 Mac 上";
+"settings.system" = "系统权限";
+"settings.system.control" = "控制上面这些 App";
+"settings.system.given" = "已给";
+"settings.system.notGiven" = "还没给";
+"settings.system.waiting" = "还差：%@";
+"settings.system.open" = "去打开";
 "settings.sees" = "能看到的";
 "settings.sees.frontmost" = "我正在用哪个 App、哪个文件";
 "settings.sees.messages" = "信息";

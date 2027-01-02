@@ -1,0 +1,14 @@
+{
+  "name": "cua-driver-0.84.1-himawari.1-darwin-arm64",
+  "repository": "https://github.com/trycua/cua",
+  "commit": "7146d0d8ae3869bc5ddff8738603231f3a50bcbc",
+  "patch": "wait-for-typing.patch",
+  "workspace": "libs/cua-driver/rust",
+  "package": "cua-driver",
+  "target": "aarch64-apple-darwin",
+  "deploymentTarget": "13.0",
+  "notices": {
+    "LICENSE": "LICENSE.md",
+    "THIRD_PARTY_NOTICES.md": "libs/cua-driver/rust/THIRD_PARTY_NOTICES.md"
+  }
+}

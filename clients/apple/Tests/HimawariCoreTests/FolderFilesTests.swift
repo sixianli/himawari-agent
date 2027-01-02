@@ -300,6 +300,20 @@ struct FolderChangeTests {
         #expect(try desk.files.book.read().folders.first?.canChange == true)
     }
 
+    @Test("在软件里打开只给能改的文件夹里真有的文件，只能看的、没有的、想跑出去的都不给")
+    func placesToOpenInAnApp() throws {
+        let desk = try Desk()
+        try desk.put("账/家庭账本.txt", "房租")
+        let place = try desk.files.changeablePlace(of: "docs:账/家庭账本.txt")
+        #expect(place?.resolvingSymlinksInPath() == desk.place("账/家庭账本.txt").resolvingSymlinksInPath())
+        #expect(throws: DeviceActionFailure(.targetMissing)) { try desk.files.changeablePlace(of: "docs:没有.txt") }
+        #expect(throws: DeviceActionFailure(.badArguments)) { try desk.files.changeablePlace(of: "docs:../store") }
+        fails(.unreachable) { try desk.files.changeablePlace(of: "other:a.txt") }
+        let onlyReads = try Desk(canChange: false)
+        try onlyReads.put("a.txt", "字")
+        #expect(try onlyReads.files.changeablePlace(of: "docs:a.txt") == nil)
+    }
+
     @Test("[reverse] 名字和路径想跑出文件夹就不做")
     func escaping() throws {
         let desk = try Desk()

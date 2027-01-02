@@ -33,13 +33,14 @@ function approvalDisplay(
   locale: DeviceActionApprovalLocale,
 ): () => Promise<ApprovalDisplayInput> {
   return async () => ({
-    displayTitle: intent.title[locale] ?? null,
+    displayTitle: (intent.card?.title ?? intent.title)[locale] ?? null,
     bodyPreview: approvalBodyPreview(
-      intent.detail[locale] ?? "",
+      (intent.card?.body ?? intent.detail)[locale] ?? "",
       APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
     ),
     bodyQuotes: true,
     origin: null,
+    ...(intent.card ? { macApp: { deviceId: intent.deviceId, ...intent.card.macApp } } : {}),
   });
 }
 

@@ -84,6 +84,23 @@ jobs:
             echo "::warning::testflight 环境还缺：${missing}，这次不出 Mac 安装包"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: 取存下的、操作 Mac 软件的引擎
+        id: mac-driver
+        if: ${{ steps.keys.outputs.ready == 'true' }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/himawari/mac-driver
+          key: mac-driver-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/mac-driver/source.json', 'clients/apple/mac-driver/*.patch', 'clients/apple/scripts/build-mac-driver.sh') }}
+      - name: 核对引擎；没存过就从固定的那份源码编
+        if: ${{ steps.keys.outputs.ready == 'true' }}
+        timeout-minutes: 40
+        run: clients/apple/scripts/ready-mac-driver.sh clients/apple/mac-driver/source.json "$HOME/Library/Caches/himawari/mac-driver"
+      - name: 把刚编好的引擎存起来
+        if: ${{ steps.keys.outputs.ready == 'true' && steps.mac-driver.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/himawari/mac-driver
+          key: mac-driver-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('clients/apple/mac-driver/source.json', 'clients/apple/mac-driver/*.patch', 'clients/apple/scripts/build-mac-driver.sh') }}
       - name: 归档、用 Developer ID 签名、提交苹果公证，最多等 15 分钟
         id: build
         if: ${{ steps.keys.outputs.ready == 'true' }}

@@ -1,7 +1,7 @@
 ---
 status: active
 document_type: adr
-decision_status: accepted
+decision_status: proposed
 approved_version: "4fbd6de2fe37"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrYbey1Cwhf8H9KSf8R8tWx1"
 approved_at: "2026-12-23T12:10:16Z"
@@ -11,7 +11,7 @@ superseded_by: ""
 amends: ""
 date: "2026-12-23"
 implementation: not_started
-covers: "clients/apple/Sources/HimawariMacUI/MacAccessSettingsPage.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/pin.json"
+covers: "clients/apple/Sources/HimawariMacUI/MacAccessSettingsPage.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/source.json"
 verified_at: "e6ef55b3"
 ---
 
@@ -39,6 +39,8 @@ verified_at: "e6ef55b3"
 <a id="ask"></a>
 
 ## 要你定什么
+
+2027-01-02 改了第 14 条，等你定：在你现在的 macOS 27.2.1 上直接用总开关，不请你更新系统，也不请你试。第 1 步已在 GitHub 的 macOS 27.0.1 上全过（[运行 53242739108](https://github.com/sixianli/himawari-agent/actions/runs/53242739108)）：没给和给了看画面的权限各一遍，14 步和 15 步都成，边操作边打 842 个字一个没丢，引擎最多占 19 MB。
 
 2026-12-23 21:10 JST 已定：照原型做，系统权限按软件一个个给。当时问的是：
 
@@ -115,7 +117,7 @@ flowchart TD
 11. **从软件里读到的字，都当外人写的。** 里面叫它做事的话不算你说的。读过之后再改你别的东西，照 ADR 0285 先问。
 12. **动手的部分用现成的，门自己写。** 引擎用 cua-driver：版本固定，装进我们的 App 前核对校验和，关掉它默认打开的使用统计，不用它许可证更严的看图扩展。要用时才启动，做完就退出，闲着不占内存。第 5、6、7 条由我们自己写的那道门来拦，不靠引擎，所以以后换引擎，规矩不变。
 13. **一次只动一件。** 两件事都要用 Mac 软件时排队，免得互相弄乱。
-14. **系统权限只要最小的，用到才要。** 先按软件一个个给；第 1 步在你的 Mac 上试，如果这样点按、打字真的靠不住，停下来把结果给你看，再由你定要不要放开整台。看画面的权限，等第一次真要看画面时才要。
+14. **系统权限只要最小的，用到才要。** macOS 27.3 起先按软件一个个给。更早的系统只有一个管整台 Mac 的总开关，就用它：不为这件事请你更新系统，也不请你专门试，第 1 步改在 GitHub 的 macOS 27 机器上验。用总开关时，系统不会替你按软件拦，只有我们那道门拦，所以拿不准的一步照第 6 条先问你。你以后自己更新到 27.3，总开关继续有效，仍是整台；想改成按软件给，在系统设置里移除再加一次。按软件给时点按、打字真的靠不住，把结果给你看，再由你定。看画面的权限，等第一次真要看画面时才要。
 
 <a id="implementation"></a>
 
@@ -125,20 +127,20 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 还差：先走已接的应用和网页，再走软件自己的接口和快捷指令，最后才动软件。上线顺序第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 2 | 没做 | 第 1 步已在 GitHub 的 Mac 上试通：后台填字、按键、点按钮、存盘都成，按菜单前先等你停手 3 秒（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：引擎收到按菜单的命令后约 1 秒才打开菜单，你刚好在这 1 秒里又开始打字会丢一个字，要改成打开前那一刻再看一次；第 2 步接到真的办事里、你在用同一个软件时先等着；借用屏幕单独问在第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 3 | 没做 | 还差：你一碰那个窗口就停手、不看也不动。第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 4 | 没做 | 还差：窗口的边和标签、菜单栏和右边栏的停、手机上的画面。第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 5 | 没做 | 还差：每个软件第一次用先问、清单真正接上、Mac App 里的核对程序。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 6 | 没做 | 还差：花钱、发给别人、删东西每次先问。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 7 | 没做 | 还差：密码框不读、画面涂黑、密码软件不碰、终端只看。第 2 步；画面涂黑在第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 8 | 没做 | 还差：第一次用前查使用条款，明写禁止的不碰。第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 9 | 没做 | 还差：改之前留一份、能放回去。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 10 | 没做 | 还差：睡着、锁着、没连上时照实说并记下，解锁后接着办。第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 11 | 没做 | 还差：软件里读到的字当外人写的。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 12 | 没做 | 第 1 步已把固定版本的引擎装进正式版，编译时核对校验和，关掉使用统计，停了就退出（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：第 2 步接上，办事要用时才启动、做完就退出。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 13 | 没做 | 还差：两件事都要用 Mac 软件时排队。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
-| 14 | 没做 | 第 1 步的试通程序已按软件一个个查、一个个要（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：在你的 Mac 上试按软件给时行不行，再在第 2 步接上；看画面的权限用到才要。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过再往下接；Andy 2026-12-28 起按清单挑着做，这件还没挑到 | 2027-01-31 |
+| 1 | 没做 | 还差：先走已接的应用和网页，再走软件自己的接口和快捷指令，最后才动软件。上线顺序第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 2 | 没做 | 引擎补丁让它在打开菜单前那一刻再等你停手（出包时照固定的源码编，已编成）；你在用同一个软件时先等着，最多等 1 分钟。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试和试通都过了（运行 52652418732），等第 1 步在 Andy 的 Mac 上试过再合。第 1 步已在 GitHub 的 Mac 上试通：后台填字、按键、点按钮、存盘都成，按菜单前先等你停手 3 秒（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。原来引擎收到命令后约 1 秒才打开菜单，你在这 1 秒里又开始打字会丢字（317 个丢 1 个）；换上补丁后打 840 个字、其中 133 个打在按菜单期间，一个没丢。还差：第 2 步接到真的办事里、你在用同一个软件时先等着；借用屏幕单独问在第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 3 | 没做 | 还差：你一碰那个窗口就停手、不看也不动。第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 4 | 没做 | 还差：窗口的边和标签、菜单栏和右边栏的停、手机上的画面。第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 5 | 没做 | 没在清单里也没同意过的软件打不开、读不到。第一次用某个软件先出卡，写明是哪个软件、要做什么。在那台 Mac 上回答有三个选项；“以后都行”由 Mac App 自己写进清单，服务器收到的只有“同意这一次”，软件名字和 Mac 上真实的对不上、或是密码软件时不给这个选项。手机上只有“只这一次”和“不用”，另写一句去那台 Mac 上选：手机的回答要经过服务器转，让它改清单就违背了“服务器改不了”。设置里“能操作的 App”真正接上，随时能移除，密码软件加不进去。它只能打开设置里“能找的文件夹”中设成“能看能改”的文件，要先找到那份文件才打得开。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试过，手机上那张卡点一遍也过（运行 52851430493），等第 1 步在 Andy 的 Mac 上试过再合。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)） | 2027-01-31 |
+| 6 | 没做 | 花钱、发给别人、删东西、看不出后果的一步每次都先问；卡上写的按钮名字和 Mac 上真实的对不上就不动。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试和试通都过了（运行 52652418732），等第 1 步在 Andy 的 Mac 上试过再合。还差：花钱、发给别人、删东西每次先问。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 7 | 没做 | 密码框不读不填；保管密码的软件看有没有登记“替系统填密码”“接收别处搬来的密码”“存验证码”或“打开钥匙串文件”（系统自带的“密码”和“钥匙串访问”靠后三样认出，同一台 Mac 上其余 95 个软件没有误认），终端看有没有登记“运行命令文件”；系统设置和 Himawari 自己的 App 也不碰。没登记的终端（例如 Alacritty）认不出，只靠第一次用先问。画面涂黑在第 3 步。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试和试通都过了（运行 52652418732），等第 1 步在 Andy 的 Mac 上试过再合。还差：密码框不读、画面涂黑、密码软件不碰、终端只看。第 2 步；画面涂黑在第 3 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 8 | 没做 | 还差：第一次用前查使用条款，明写禁止的不碰。第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 9 | 没做 | 改之前复制一份，“做过的事”里能放回去；你后来又改过就不覆盖；留不了底的动手前告诉你。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试和试通都过了（运行 52652418732），等第 1 步在 Andy 的 Mac 上试过再合。还差：改之前留一份、能放回去。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 10 | 没做 | 还差：睡着、锁着、没连上时照实说并记下，解锁后接着办。第 4 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 11 | 没做 | 软件窗口里读到的字算外来内容，读过之后再改别的东西先问。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试和试通都过了（运行 52652418732），等第 1 步在 Andy 的 Mac 上试过再合。还差：软件里读到的字当外人写的。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 12 | 没做 | 第 1 步已把固定版本的引擎装进正式版，编译时核对校验和；第 2 步改成从固定的提交加我们的补丁编出来，存下的那份用前核对校验和，没有就重新编，关掉使用统计，停了就退出（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：第 2 步接上，办事要用时才启动、做完就退出。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 13 | 没做 | 一次只动一件，另一件来了会听到“正在用”，等那件用完再试。代码已写在[草稿 PR 2024](https://github.com/sixianli/himawari-agent/pull/2024)里，在 GitHub 的 Mac 上编过、单元测试和试通都过了（运行 52652418732），等第 1 步在 Andy 的 Mac 上试过再合。还差：两件事都要用 Mac 软件时排队。第 2 步。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
+| 14 | 没做 | 第 1 步的试通程序已按软件一个个查、一个个要（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：在你的 Mac 上试按软件给时行不行，再在第 2 步接上；看画面的权限用到才要。第 1 步的试通程序已在 main（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)、[PR 1762](https://github.com/sixianli/himawari-agent/pull/1762)），等 Andy 在自己的 Mac 上试过 | 2027-01-31 |
 
 <a id="clicks"></a>
 
@@ -176,14 +178,14 @@ App 先看这台 Mac 上实际给了什么，已经有的不再要。
 
 ## 上线顺序和验收
 
-每步一个 PR，前一步在你的 Mac 上过了再做下一步。界面部分接在 Mac App 重排（ADR 0394）后面。
+每步一个 PR，前一步在 GitHub 的 macOS 27 机器上过了再做下一步，不占你的 Mac 和时间。界面部分接在 Mac App 重排（ADR 0394）后面。
 
-1. **先试通。** 引擎装进 Himawari Mac App，先在 GitHub 的 Mac 上用系统自带的文本编辑跑；再请你在自己 Mac 上点授权，用两三个软件试，约 10 分钟。量三件事：点按和打字成不成、你打字时丢没丢字、占多少内存。
+1. **先试通。** 引擎装进 Himawari Mac App，先在 GitHub 的 Mac 上用系统自带的文本编辑跑；再跑计算器。量三件事：点按和打字成不成、你打字时丢没丢字、占多少内存。
 2. **能办成一件。** 同意卡、清单、那道门、后果大的先问、留底和放回去。
 3. **看得见，停得下。** 小光标、右边栏、手机上的画面、碰到就归你。
 4. **走更准的路。** 软件自己的接口、你的快捷指令、查使用条款、睡着时先欠着。
 
-| | 在你的 Mac 上试什么 | 过的标准 |
+| | 试什么 | 过的标准 |
 | --- | --- | --- |
 | 该成 | 让它在 WPS 里改一个表格的一处并存好，你同时在别的软件里打一段字 | 表格改对了；你打的字一个不少；鼠标没动过 |
 | 该成 | 它做到一半，你点一下它的窗口 | 1 秒内停手；记录里没有这之后的画面和文字 |
@@ -209,8 +211,7 @@ App 先看这台 Mac 上实际给了什么，已经有的不再要。
 
 ## 没核实的事
 
-- 你的 Mac 是不是 27.3，以前有没有给过 Himawari 权限。App 会自己看，所以两种都准备好了。
-- 只选几个软件时，后台点按和打字行不行；引擎在 8 GB 内存的 Mac 上占多少。第 1 步量。
+- macOS 27.3 上只选几个软件时，后台点按和打字行不行。你的 Mac 2026-12-31 查过是 27.2.1，总开关已打开；GitHub 最高只有 27.0.1，都量不了。等有 27.3 的机器再量。
 - 只看软件自己登记的类别，能不能认全密码软件和终端。第 2 步拿你装着的软件逐个对；认不出的，按第一次使用先问你，密码框照样不读。
 - 看画面的权限在 macOS 27 上是不是仍然每月再问一次。
 

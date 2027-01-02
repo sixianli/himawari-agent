@@ -4619,6 +4619,41 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "tools.result.device-action.usage.mac-app-allow": {
+    "sha256": "22743c0a9c9ec0688fc2b95136ae9a3b4b141106c9578e6516f18b7af2681cc1",
+    "changedIn": "2024",
+    "reason": "ADR 0399：卡上说清要在那个软件里做什么，并让用户能选以后都行"
+  },
+  "tools.result.device-action.usage.mac-app-change": {
+    "sha256": "217fa14203110f96f25c40a87a9c70f2cf12c8344fa79bd6987deae73c7518f7",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-commit": {
+    "sha256": "c7bd84291b4b56c4197a0726417f0428eee1e696f4ee59c84409589146a4d628",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-finish": {
+    "sha256": "8dbf6b69a8602470336c619c041738fe2ab760322dae7311e34833a1da04b478",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-list": {
+    "sha256": "3d37cbb68efc366d246a5f83177b9ca322cde060c3b1924887454f349112a5cb",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-look": {
+    "sha256": "1be77ac60256e07ecf973338dcc1c61b27261c7dfb3433c007db4f8ead4e798c",
+    "changedIn": "ADR 0399 第 2 步",
+    "reason": "新增 Mac 软件的一步步动作：先问才用、能撤回的和撤不回的分开、窗口里的字当外来内容"
+  },
+  "tools.result.device-action.usage.mac-app-open": {
+    "sha256": "3ef6f97f2437dc248627482f16c18833b4e76a5900250c77f6aed73e2965d07c",
+    "changedIn": "PR 2024",
+    "reason": "在 Mac 软件里打开的文件改成照抄 files.find 的 fileId"
+  },
   "tools.result.device-action.describe": {
     "sha256": "a24802f68cf03cd059ee643a76a5f2e96399360f392a8913b3d383b0c71bbad6",
     "changedIn": "ADR 0449",

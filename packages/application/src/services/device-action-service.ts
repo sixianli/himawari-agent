@@ -825,6 +825,7 @@ export class DeviceActionService {
               revision: chosen.revision,
             },
       title: registration.title,
+      card: registration.card?.(args) ?? null,
       detail,
       dataClassification: input.dataClassification,
       requestedAt: now,

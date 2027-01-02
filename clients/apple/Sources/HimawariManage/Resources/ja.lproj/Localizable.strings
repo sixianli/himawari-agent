@@ -77,6 +77,8 @@
 "handOver.filePasswordNotSaved" = "ファイルは開きましたが、パスワードは金庫に保存できませんでした。";
 "macChrome.always" = "このサイトは今後も Mac を使う";
 "macChrome.openMyself" = "自分でサイトを開く";
+"macApp.always" = "今後も許可";
+"macApp.elsewhere" = "今後確認しないようにするには、その Mac で「今後も許可」を選んでください。";
 "permission.status.switchedOff" = "オフ";
 "access.line.allowed" = "許可しました：%@";
 "access.line.refused" = "許可しませんでした：%@";

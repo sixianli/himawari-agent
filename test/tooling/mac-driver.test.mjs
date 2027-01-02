@@ -1,100 +1,148 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
 const read = (file) => readFileSync(path.join(repositoryRoot, file), "utf8");
-const root = "cua-driver-rs-9.9.9-darwin-arm64-cli";
-const executable = "CuaDriver.app/Contents/MacOS/cua-driver";
+const { homedir } = userInfo();
+const env = {
+  ...process.env,
+  PATH: `${process.env.PATH}:${path.join(homedir, ".cargo/bin")}`,
+  RUSTUP_HOME: process.env.RUSTUP_HOME ?? path.join(homedir, ".rustup"),
+};
+const host = /^host: (\S+)$/mu.exec(
+  spawnSync("rustc", ["-vV"], { encoding: "utf8", env }).stdout ?? "",
+)?.[1];
 
 let work;
-let pin;
+let source;
 
-const fetchDriver = (name, changes = {}) => {
-  const pinFile = path.join(work, `${name}.json`);
-  writeFileSync(pinFile, JSON.stringify({ ...pin, ...changes }));
+const git = (...args) => {
+  const result = spawnSync(
+    "git",
+    ["-C", path.join(work, "upstream"), "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+    { encoding: "utf8" },
+  );
+  expect(result.stderr).toBe("");
+  return result.stdout.trim();
+};
+
+const readyDriver = (name, { cache = "cache", ...changes } = {}) => {
+  const recipe = path.join(work, "recipe");
+  writeFileSync(path.join(recipe, "source.json"), JSON.stringify({ ...source, ...changes }));
   const out = path.join(work, name);
   const result = spawnSync(
     "bash",
-    [path.join(scripts, "fetch-mac-driver.sh"), pinFile, path.join(work, "cache"), out],
-    { encoding: "utf8" },
+    [
+      path.join(scripts, "ready-mac-driver.sh"),
+      path.join(recipe, "source.json"),
+      path.join(work, cache),
+      out,
+    ],
+    { encoding: "utf8", env },
   );
-  return { ...result, out };
+  return { ...result, out, cache: path.join(work, cache) };
 };
+const says = ({ out }) =>
+  spawnSync(path.join(out, "cua-driver"), { encoding: "utf8" }).stdout.trim();
 
 beforeAll(() => {
   work = mkdtempSync(path.join(tmpdir(), "mac-driver-"));
-  const source = path.join(work, "source");
-  mkdirSync(path.join(source, root, path.dirname(executable)), { recursive: true });
-  writeFileSync(path.join(source, root, executable), "driver bytes");
-  writeFileSync(path.join(source, root, "LICENSE"), "MIT");
-  writeFileSync(path.join(source, root, "THIRD_PARTY_NOTICES.md"), "notices");
-  const archive = path.join(work, "driver.tar.gz");
-  expect(spawnSync("tar", ["-czf", archive, "-C", source, root]).status).toBe(0);
-  pin = {
-    version: "9.9.9",
-    url: `file://${archive}`,
-    sha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
-    root,
-    executable,
-    notices: ["LICENSE", "THIRD_PARTY_NOTICES.md"],
+  const upstream = path.join(work, "upstream");
+  mkdirSync(path.join(upstream, "rust/src"), { recursive: true });
+  mkdirSync(path.join(work, "recipe"));
+  const manifest = '[package]\nname = "cua-driver"\nversion = "9.9.9"\nedition = "2021"\n';
+  writeFileSync(path.join(upstream, "rust/Cargo.toml"), manifest);
+  writeFileSync(
+    path.join(upstream, "rust/Cargo.lock"),
+    'version = 3\n\n[[package]]\nname = "cua-driver"\nversion = "9.9.9"\n',
+  );
+  const main = path.join(upstream, "rust/src/main.rs");
+  writeFileSync(main, 'fn main() {\n    println!("as published");\n}\n');
+  writeFileSync(path.join(upstream, "LICENSE.md"), "MIT");
+  git("init", "--quiet");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "published");
+  writeFileSync(main, 'fn main() {\n    println!("with our patch");\n}\n');
+  writeFileSync(path.join(work, "recipe/ours.patch"), `${git("diff")}\n`);
+  source = {
+    name: "cua-driver-9.9.9-himawari.1",
+    repository: `file://${upstream}`,
+    commit: git("rev-parse", "HEAD"),
+    patch: "ours.patch",
+    workspace: "rust",
+    package: "cua-driver",
+    target: host,
+    deploymentTarget: "13.0",
+    notices: { LICENSE: "LICENSE.md" },
   };
 });
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-describe("操作 Mac 软件的引擎装进 App 之前先核对", () => {
-  it("校验和对不上就失败，不留下程序，也不留进缓存", () => {
-    const result = fetchDriver("wrong", { sha256: "0".repeat(64) });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("MAC_DRIVER_CHECKSUM_MISMATCH");
+describe("操作 Mac 软件的引擎从固定的源码编，用之前先核对", () => {
+  it("没存过就编出带补丁的程序和它的许可证；第二次用存下的，不再取源码", () => {
+    const first = readyDriver("first");
+    expect(first.status, first.stderr).toBe(0);
+    expect(says(first)).toBe("with our patch");
+    expect(readFileSync(path.join(first.out, "notices/LICENSE"), "utf8")).toBe("MIT");
+    renameSync(path.join(work, "upstream"), path.join(work, "away"));
+    const again = readyDriver("again");
+    renameSync(path.join(work, "away"), path.join(work, "upstream"));
+    expect(again.status, again.stderr).toBe(0);
+    expect(again.stdout).toContain("MAC_DRIVER_FROM_CACHE");
+    expect(says(again)).toBe("with our patch");
+  });
+
+  it("存下的包被改过，或者整个没了，都重新编一份", () => {
+    const before = readyDriver("before");
+    const [archive] = readdirSync(before.cache).filter((file) => file.endsWith(".tar.gz"));
+    writeFileSync(path.join(before.cache, archive), "changed");
+    const changed = readyDriver("changed");
+    expect(changed.status, changed.stderr).toBe(0);
+    expect(changed.stdout).not.toContain("MAC_DRIVER_FROM_CACHE");
+    expect(says(changed)).toBe("with our patch");
+    rmSync(before.cache, { recursive: true });
+    expect(says(readyDriver("gone"))).toBe("with our patch");
+  });
+
+  it.each([
+    ["会变的名字", { commit: "main" }, "MAC_DRIVER_NOT_ONE_COMMIT"],
+    ["取不到的提交", { commit: "0".repeat(40) }, "not our ref"],
+  ])("源码写的是%s就失败，不留下程序，也不留进缓存", (_, changes, reason) => {
+    const result = readyDriver("refused", { ...changes, cache: "refused-cache" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(reason);
     expect(existsSync(result.out)).toBe(false);
-    expect(readdirSync(path.join(work, "cache"))).toEqual([]);
+    expect(readdirSync(result.cache)).toEqual([]);
   });
 
-  it("对得上才取出程序和它的许可证；第二次用缓存，不再下载", () => {
-    const first = fetchDriver("right");
-    expect(first.stderr).toBe("");
-    expect(first.status).toBe(0);
-    expect(readFileSync(path.join(first.out, "cua-driver"), "utf8")).toBe("driver bytes");
-    expect(statSync(path.join(first.out, "cua-driver")).mode & 0o111).not.toBe(0);
-    expect(readdirSync(path.join(first.out, "notices")).sort()).toEqual([
-      "LICENSE",
-      "THIRD_PARTY_NOTICES.md",
-    ]);
-    const again = fetchDriver("again", { url: "file:///nonexistent.tar.gz" });
-    expect(again.status).toBe(0);
-    expect(readFileSync(path.join(again.out, "cua-driver"), "utf8")).toBe("driver bytes");
-  });
-
-  it("缓存里的包被改过就重新下载", () => {
-    expect(fetchDriver("before").status).toBe(0);
-    writeFileSync(path.join(work, "cache", `${pin.sha256}.tar.gz`), "changed");
-    const result = fetchDriver("after");
-    expect(result.status).toBe(0);
-    expect(readFileSync(path.join(result.out, "cua-driver"), "utf8")).toBe("driver bytes");
-  });
-
-  it("仓库锁的是一个写死版本的下载地址，版本、地址和目录名一致", () => {
-    const locked = JSON.parse(read("clients/apple/mac-driver/pin.json"));
-    expect(locked.sha256).toMatch(/^[0-9a-f]{64}$/u);
-    expect(locked.url).toBe(
-      `${locked.repository}/releases/download/cua-driver-rs-v${locked.version}/cua-driver-rs-${locked.version}-darwin-arm64-cli.tar.gz`,
+  it("仓库写死了用哪一份源码，出包和试引擎用的是同一份", () => {
+    const locked = JSON.parse(read("clients/apple/mac-driver/source.json"));
+    expect(locked.commit).toMatch(/^[0-9a-f]{40}$/u);
+    expect(locked.target).toBe("aarch64-apple-darwin");
+    expect(existsSync(path.join(repositoryRoot, "clients/apple/mac-driver", locked.patch))).toBe(
+      true,
     );
-    expect(locked.root).toBe(`cua-driver-rs-${locked.version}-darwin-arm64-cli`);
+    const build = "ready-mac-driver.sh clients/apple/mac-driver/source.json";
+    const release = read(".github/workflows/mac-release.yml");
+    expect(release.indexOf(build)).toBeGreaterThan(0);
+    expect(release.indexOf(build)).toBeLessThan(release.indexOf("mac-release.sh release"));
+    expect(read(".github/workflows/apple-screens.yml")).toContain(build);
+    expect(read("clients/apple/scripts/embed-mac-driver.sh")).toContain("mac-driver/source.json");
   });
 
   it("正式版带引擎，出包时查它的签名；调试版默认不带", () => {

@@ -9,11 +9,12 @@ if [ "${HIMAWARI_EMBED_MAC_DRIVER:-NO}" != "YES" ]; then
   exit 0
 fi
 
-fetched="$DERIVED_FILE_DIR/mac-driver"
-"$here/fetch-mac-driver.sh" "$here/../mac-driver/pin.json" "${HIMAWARI_APPLE_CACHE:-$HOME/Library/Caches/himawari}/mac-driver" "$fetched"
+ready="$DERIVED_FILE_DIR/mac-driver"
+outside_xcode="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/Contents/Developer/' | paste -sd: -)"
+env -i HOME="$HOME" PATH="$outside_xcode:$HOME/.cargo/bin" "$here/ready-mac-driver.sh" "$here/../mac-driver/source.json" "${HIMAWARI_APPLE_CACHE:-$HOME/Library/Caches/himawari}/mac-driver" "$ready"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/ThirdParty"
 rm -rf "$app/Contents/Resources/ThirdParty/cua-driver"
-cp "$fetched/cua-driver" "$app/Contents/Helpers/cua-driver"
-cp -R "$fetched/notices" "$app/Contents/Resources/ThirdParty/cua-driver"
+cp "$ready/cua-driver" "$app/Contents/Helpers/cua-driver"
+cp -R "$ready/notices" "$app/Contents/Resources/ThirdParty/cua-driver"
 identity="${EXPANDED_CODE_SIGN_IDENTITY:-}"
 "$here/sign-mac-driver.sh" sign "$app" "${identity:--}"

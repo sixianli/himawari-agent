@@ -77,6 +77,8 @@
 "handOver.filePasswordNotSaved" = "The file is open, but the password was not saved to the vault.";
 "macChrome.always" = "Always use my Mac for this site";
 "macChrome.openMyself" = "I’ll open the site myself";
+"macApp.always" = "Always allow";
+"macApp.elsewhere" = "To stop being asked, answer on that Mac and click “Always allow”.";
 "permission.status.switchedOff" = "Off";
 "access.line.allowed" = "Allowed: %@";
 "access.line.refused" = "Not allowed: %@";
