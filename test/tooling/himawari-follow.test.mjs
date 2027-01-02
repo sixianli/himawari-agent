@@ -137,6 +137,16 @@ describe.concurrent("[ADR-0441] a copy of the database at Cloudflare a few secon
     }
   }, 60_000);
 
+  it("can be fetched into a folder however long its name is", async () => {
+    const host = await serverWithCloudflare();
+    write(host, 3);
+    const follower = followerOf(host);
+    await caughtUp(host, follower);
+    await follower.stop();
+    const target = await restored(host, "a-long-name-".repeat(15));
+    expect(rows(path.join(target, "product.sqlite"))).toBe(written(host));
+  }, 60_000);
+
   it("lets the service account reach its own files however strict the administrator's session is", async () => {
     const host = await serverWithCloudflare();
     const usual = process.umask(0o077);

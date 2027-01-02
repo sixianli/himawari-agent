@@ -42,6 +42,7 @@ PASSED_ON = ("GET", "HEAD", "DELETE", "MKCOL", "PROPFIND", "OPTIONS")
 CHUNK = 1 << 20
 NEVER_FORCE_THE_LOG_EMPTY = -1
 STORE_ANSWERS_WITHIN_SECONDS = 30
+STORE_SOCKET = "store"
 ASK_GIVES_UP_SECONDS = 25
 LAST_UPLOAD_BEFORE_STOPPING = "10s"
 STOPS_WITHIN_SECONDS = 20
@@ -71,17 +72,18 @@ class SocketConnection(http.client.HTTPConnection):
 
 
 class Store:
-    def __init__(self, settings, place):
+    def __init__(self, settings, folder):
         plan = backup.follow_plan(settings)
         program = settings.get("rclonePath", "/usr/local/bin/rclone")
         secret = Path(settings["passwordFile"]).read_text(encoding="utf-8").strip()
         obscured = backup.run([program, "obscure", "-"], {"PATH": "/usr/bin:/bin", "HOME": "/root"}, input_text=secret).stdout.strip()
         name = "RCLONE_CONFIG_" + REMOTE.upper()
         entry_word = secrets.token_urlsafe(32)
-        self.place = place
+        self.folder = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+        self.place = "/proc/self/fd/" + str(self.folder) + "/" + STORE_SOCKET
         self.headers = {"Authorization": basic(entry_word)}
         self.process = subprocess.Popen(
-            [program, "serve", "webdav", REMOTE + ":", "--addr", "unix://" + str(self.place), "--contimeout", "15s", "--timeout", "1m", "--log-level", "CRITICAL"],
+            [program, "serve", "webdav", REMOTE + ":", "--addr", "unix://" + STORE_SOCKET, "--contimeout", "15s", "--timeout", "1m", "--log-level", "CRITICAL"],
             env={
                 "PATH": "/usr/local/bin:/usr/bin:/bin",
                 "HOME": "/root",
@@ -92,6 +94,7 @@ class Store:
                 name + "_REMOTE": backup.CLOUDFLARE_REMOTE + ":" + plan["bucket"],
                 name + "_PASSWORD": obscured,
             },
+            cwd=folder,
         )
 
     def ask(self, method, place, body=None, headers=None):
@@ -150,6 +153,7 @@ class Store:
 
     def stop(self):
         stop(self.process)
+        os.close(self.folder)
 
 
 def whole_files_only(store, entry_word):
@@ -271,7 +275,7 @@ class Follower:
             folder.mkdir(exist_ok=True)
             owned_by_service(settings, folder, 0o700)
         entry_word = secrets.token_urlsafe(32)
-        self.store = Store(settings, self.scratch / "store")
+        self.store = Store(settings, self.scratch)
         self.gate = None
         try:
             self.store.wait()
