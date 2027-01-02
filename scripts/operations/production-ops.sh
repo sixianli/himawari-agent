@@ -2982,11 +2982,11 @@ handoff_failures_report() {
   local deploy_base="${HIMAWARI_OPS_DEPLOY_BASE:-}"
   [[ -n "$deploy_base" || -z "$lock_file" ]] || deploy_base="$(dirname "$lock_file")"
   [[ -n "$deploy_base" ]] || deploy_base=/var/lib/himawari-deploy
-  "$python_bin" -I - "$deploy_base/production" <<'PY'
+  "$python_bin" -I - "$deploy_base/runs" <<'PY'
 import json, re, sys
 from pathlib import Path
 clean = lambda value: re.sub(r"[^A-Za-z0-9._-]", "?", str(value))[:120]
-paths = sorted(Path(sys.argv[1]).glob("*/run-logs/handoff-probe-*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)[:20]
+paths = sorted(Path(sys.argv[1]).glob("*/handoff-probe.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)[:20]
 print("OPS_DEPLOY_HANDOFF_FILES " + str(len(paths)))
 for path in paths:
     requests = []
@@ -3001,7 +3001,7 @@ for path in paths:
     for sample in failed[:5]:
         later = [other["end"] for other in requests if other.get("ok") and other["end"] >= sample["end"]]
         after = str(round((min(later) - sample["end"]) * 1000)) if later else "never"
-        print("OPS_DEPLOY_HANDOFF_FAILED packet=%s answer=%s waitedMs=%d nextGoodAnswerAfterMs=%s failed=%d of=%d" % (clean(path.parent.parent.name), clean(sample.get("status", sample.get("error", "unknown"))), round((sample["end"] - sample["start"]) * 1000), after, len(failed), len(requests)))
+        print("OPS_DEPLOY_HANDOFF_FAILED run=%s answer=%s waitedMs=%d nextGoodAnswerAfterMs=%s failed=%d of=%d" % (clean(path.parent.name), clean(sample.get("status", sample.get("error", "unknown"))), round((sample["end"] - sample["start"]) * 1000), after, len(failed), len(requests)))
 PY
 }
 

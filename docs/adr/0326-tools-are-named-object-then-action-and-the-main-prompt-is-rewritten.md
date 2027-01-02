@@ -37,7 +37,7 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 1. 工具名集合一变，对话的冻结记录下一轮就换新，不等压缩：`packages/application/src/services/thread-prompt-bundle-service.ts` 第 95 行“`if (!sameNames(record.identity.toolNames, identity.toolNames)) return "tool_set_changed";`”。
 2. Pi（Himawari 用的 Agent 运行库）把每个工具的 `promptGuidelines` 去重后拼成系统提示里的“工具用法”一节，只有这一轮给了这个工具才出现：`apps/agent-service/src/tool-guidelines.ts` 按工具名挂上用法；`packages/runtime-pi/src/pi-runtime-adapter.ts` 把 `promptGuidelines` 交给 Pi。
 3. 主对话的系统提示在 ADR 0321 之前有三段来源（身份、生产配置的文件安全一行、回答语言），ADR 0321 第 5 条把配置那一行搬进目录成了 `chat.file-safety`：[ADR 0321](0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md#decision) 第 5 条“`systemInstruction` 的内容变成目录包里一条有编号的提示词”。
-4. 生产机开了每人一台电脑时，`move_directory` 和 `save_copy` 不能打开：`packages/platform-node/src/strict-configuration.ts` 第 2116 到 2120 行“move_directory and save_copy work on the original host directory, so they cannot be enabled while tools run in each user's computer”；上线包开浏览器时一定写 `userComputers`（`scripts/delivery-mode/make-packet.py` 第 547 行）。
+4. 生产机开了每人一台电脑时，`move_directory` 和 `save_copy` 不能打开：`packages/platform-node/src/strict-configuration.ts` 第 2116 到 2120 行“move_directory and save_copy work on the original host directory, so they cannot be enabled while tools run in each user's computer”；上线包开浏览器时一定写 `userComputers`（[scripts/delivery-mode/make-packet.py](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/make-packet.py) 第 547 行）。
 
 <a id="decision"></a>
 

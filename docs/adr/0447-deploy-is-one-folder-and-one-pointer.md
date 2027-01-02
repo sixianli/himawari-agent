@@ -85,7 +85,7 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 | 2 | 上线只留必要的 | [ADR 0293](0293-how-production-deploys-work.md#preflight) 记的 Andy 2026-11-30 原话：“只留下必要的步骤就行了，其他全部删掉。”必要＝有备份、迁移成功、新版本健康、不健康能退回 |
 | 3 | 上线脚本有 19,379 行 | `scripts/delivery-mode/` 在提交 6403af0ad8 的行数；其中测试和固定样例约 7,700，上线包模板约 4,200，演练约 1,600 |
 | 4 | 上线脚本和生产是同一台机器 | `scripts/install/deploy-entry/` 里有把 ssh、scp 转成本机执行的两个转接脚本 |
-| 5 | 安装时先还原整份源码和依赖，只为了跑安装程序 | `scripts/delivery-mode/packet-template/install/__PKT_LABEL__-artifact-install.mjs`；运行 53138067745 的清理日志里这份临时目录是 790 MB，装好的版本只有 243 MB |
+| 5 | 安装时先还原整份源码和依赖，只为了跑安装程序 | [scripts/delivery-mode/packet-template/install/__PKT_LABEL__-artifact-install.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/install/__PKT_LABEL__-artifact-install.mjs)；运行 53138067745 的清理日志里这份临时目录是 790 MB，装好的版本只有 243 MB |
 | 6 | 清理慢在每次把整台机器扫一遍 | 运行 53138067745：三次清理分别 26、26、35 秒，前两次一个字节都没删 |
 | 7 | 现在的上线是可靠的，不能改坏 | 最近 100 次上线运行 95 次成功、5 次取消、0 次失败（2026-12-31 11:21 JST 起约 32 小时） |
 | 8 | 退回旧版本不用还原数据库 | [ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md#decision) 决定 4：“表结构只做‘老版本也能用’的改动” |
@@ -112,10 +112,10 @@ verified_at: 6403af0ad891311126c92d5adc4be0f1c88578d7
 | 1 | 已做 | `scripts/deploy/test_deploy.py`「test_the_first_folder_deploy_takes_the_running_release_along_and_points_to_the_new_one」 | — |
 | 2 | 已做 | `scripts/deploy/test_deploy.py`「test_losing_power_at_any_moment_of_taking_the_old_release_along_still_starts_it_and_the_next_deploy_goes_through」；`scripts/deploy/test_deploy.py`「test_losing_power_between_the_handover_and_the_pointer_starts_the_old_release」 | — |
 | 3 | 已做 | `scripts/deploy/test_deploy.py`「test_the_pre_deploy_backup_ends_and_every_check_passes_before_the_old_release_is_touched」 | — |
-| 4 | 没做 | 第三步删，等第二步连续 20 次上线成功 | 2027-01-15 |
+| 4 | 已做 | 不再出现「deployProgram、packet-parameters、rollback-remote」 | — |
 | 5 | 已做 | `scripts/deploy/test_deploy.py`「test_the_next_deploy_keeps_two_releases_and_removes_the_one_before_them」 | — |
 | 6 | 已做 | `scripts/deploy/test_deploy.py`「test_going_back_points_to_the_release_before_and_restores_nothing_else」 | — |
-| 7 | 没做 | 第三步之后，新做法稳定一周再删 | 2027-01-15 |
+| 7 | 没做 | 第三步之后，新做法稳定一周再删：`/opt/himawari/operations`、`/var/lib/himawari-deploy/production` 里除 `release-commits` 以外的目录、`/var/lib/himawari/release-cleanup`、`/var/lib/himawari/qualification` 和上线日志；先逐个看清里面没有数据库副本 | 2027-01-15 |
 | 8 | 已做 | `scripts/deploy/test_deploy.py`「test_it_says_every_line_the_rehearsal_looks_for」；`scripts/deploy/test_deploy.py`「test_a_new_release_that_stops_answering_hands_back」 | — |
 
 <a id="checks"></a>

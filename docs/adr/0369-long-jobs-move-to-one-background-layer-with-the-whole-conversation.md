@@ -75,7 +75,7 @@ flowchart LR
 
 | 编号 | 前提 | 来源和原话 |
 | --- | --- | --- |
-| 1 | 主对话自己做的一轮，到 5 分钟直接记成失败，不接着做 | `scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json` 第 129 行 `"runMs": 300000`；`packages/application/src/services/run-coordinator.ts` 第 473 行 `RUN_EXECUTION_DEADLINE_EXCEEDED`；`apps/agent-service/src/developer-screens/failed.ts` 第 35 行“跑太久，超过时限”。生产当前值没有直接读回（未核实） |
+| 1 | 主对话自己做的一轮，到 5 分钟直接记成失败，不接着做 | [scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json) 第 129 行 `"runMs": 300000`；`packages/application/src/services/run-coordinator.ts` 第 473 行 `RUN_EXECUTION_DEADLINE_EXCEEDED`；`apps/agent-service/src/developer-screens/failed.ts` 第 35 行“跑太久，超过时限”。生产当前值没有直接读回（未核实） |
 | 2 | 只有子线程被掐断后会接着做 | `apps/agent-service/src/production-inbox-delivery.ts` 第 345 到 347 行，`cutOff` 只在交给子线程的那条路里判断 |
 | 3 | 生产上几乎不开子线程 | 一共 11 个，全在第 1 层，12-08 以后没再开；其中 4 个是定时任务自带的，4 个是你明说要拆，模型自己决定拆的只有 3 个（[子任务用量报告](https://claude.ai/artifact/VT94wwZ1B8vQmqiM7eLpPu)，12-22 的生产只读查询） |
 | 4 | 评测里也不稳：该拆的 9 次只开了 4 次、过了 2 次；改过提示词后会开 3 到 4 个，但 4 次都没在 8 分钟内交回 | 12-06、12-09 任务树题集实跑（题集在 `scripts/evals/task-tree-live.eval.ts`），当时用的是 DeepSeek V4.1 Flash，不是现在的主模型 |

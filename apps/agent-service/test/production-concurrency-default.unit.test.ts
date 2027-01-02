@@ -7,13 +7,10 @@ import { parseProductConfiguration } from "@himawari-agent/platform-node";
 import { describe, expect, it } from "vitest";
 
 const TEMPLATE_PATH = fileURLToPath(
-  new URL(
-    "../../../scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json",
-    import.meta.url,
-  ),
+  new URL("../../../scripts/delivery-mode/rehearsal/production-shape-config.json", import.meta.url),
 );
 
-const DELIVERY = path.resolve(path.dirname(TEMPLATE_PATH), "../..");
+const SCRIPTS = path.resolve(path.dirname(TEMPLATE_PATH), "../..");
 
 describe("production configuration template", () => {
   it("只写现在的版本认得的字段，照它全新安装装得上", () => {
@@ -27,11 +24,11 @@ describe("production configuration template", () => {
       const seed = path.join(directory, "seed");
       execFileSync("python3", [
         "-I",
-        path.join(DELIVERY, "rehearsal/make-seed.py"),
+        path.join(SCRIPTS, "delivery-mode/rehearsal/make-seed.py"),
         TEMPLATE_PATH,
-        path.join(DELIVERY, "instances/andy-production.json"),
+        path.join(SCRIPTS, "delivery-mode/instances/andy-production.json"),
         seed,
-        path.join(DELIVERY, "make-packet.py"),
+        path.join(SCRIPTS, "deploy/config_targets.py"),
       ]);
       const seeded: unknown = JSON.parse(
         readFileSync(path.join(seed, "etc/himawari/config.json"), "utf8"),

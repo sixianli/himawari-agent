@@ -5,7 +5,7 @@ version: "0.2"
 supersedes: ""
 superseded_by: ""
 date: "2026-12-17"
-covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/service-main.ts, apps/agent-service/src/production-run-composition.ts, packages/runtime-pi/src/pi-round.ts, packages/runtime-pi/src/model-ask.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-model-connections.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
+covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/deploy/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/service-main.ts, apps/agent-service/src/production-run-composition.ts, packages/runtime-pi/src/pi-round.ts, packages/runtime-pi/src/model-ask.ts, apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/production-model-connections.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Package.swift, clients/chrome-extension/manifest.json"
 verified_at: "a0f2206a344b39eaf527a74fef8720def92a5d8a"
 ---
 

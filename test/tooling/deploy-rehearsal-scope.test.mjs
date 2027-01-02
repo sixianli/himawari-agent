@@ -19,7 +19,7 @@ const tracked = String(execFileSync("git", ["ls-files", "-z"], { cwd: repository
   .split("\0")
   .filter(Boolean);
 const trackedSet = new Set(tracked);
-const deployRoots = /^scripts\/(delivery-mode|install)\//u;
+const deployRoots = /^scripts\/(delivery-mode|deploy|install)\//u;
 const notExecuted = /(^|\/)(test_[^/]*|[^/]*\.test\.[^/]+|fixtures\/.*|[^/]*\.md)$/u;
 const repositoryPath =
   /\b(?:apps|packages|scripts|ci|clients)\/[A-Za-z0-9_./-]+\.(?:mjs|js|ts|py|sh|json|service)\b/gu;
@@ -53,9 +53,11 @@ describe("上线演练的路径表", () => {
       replay: false,
       erase: false,
     });
-    expect(
-      rehearsalScope(["scripts/delivery-mode/packet-template/systemd/S7-handover.py"], table),
-    ).toEqual({ run: true, replay: false, erase: false });
+    expect(rehearsalScope(["scripts/deploy/handover.py"], table)).toEqual({
+      run: true,
+      replay: false,
+      erase: false,
+    });
     expect(rehearsalScope(["scripts/delivery-mode/rehearsal/replay.json"], table)).toEqual({
       run: true,
       replay: true,
@@ -86,7 +88,7 @@ describe("上线演练的路径表", () => {
       outputs: ["erase=1"],
       log: [`REHEARSAL_ERASE_HIT ${eraser}`],
     });
-    expect(candidatePlan(["scripts/delivery-mode/deploy.sh"], table)).toEqual({
+    expect(candidatePlan(["scripts/delivery-mode/ci-deploy.sh"], table)).toEqual({
       outputs: ["erase=0"],
       log: [],
     });
@@ -116,10 +118,10 @@ describe("上线演练的路径表", () => {
   });
 
   it("PR 上：改上线包不跑，日志写明由合并队列演练；改演练本身就跑；只改界面什么都不说", () => {
-    const deploy = pullRequestPlan(["scripts/delivery-mode/deploy.sh"], table);
+    const deploy = pullRequestPlan(["scripts/delivery-mode/ci-deploy.sh"], table);
     expect(deploy.outputs).toEqual(["run=false", "replay=0", "erase=0"]);
     expect(deploy.log).toEqual([
-      "REHEARSAL_PATH_HIT scripts/delivery-mode/deploy.sh",
+      "REHEARSAL_PATH_HIT scripts/delivery-mode/ci-deploy.sh",
       expect.stringContaining("REHEARSAL_ON_CANDIDATE"),
     ]);
     const rehearsal = pullRequestPlan(["scripts/delivery-mode/rehearsal/replay.json"], table);

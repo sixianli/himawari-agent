@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { commentsIn, findComments } from "../../scripts/check-code-comments.mjs";
+import { findComments } from "../../scripts/check-code-comments.mjs";
 
 const roots = [];
 afterEach(() => {
@@ -63,14 +63,6 @@ describe("code comments", () => {
     ).toEqual([]);
     expect(texts("Package.swift", "// swift-tools-version: 6.2\n")).toEqual([]);
     expect(texts("a.py", "import x  # noqa: F401\n")).toEqual([]);
-  });
-
-  it("skips frozen copies whose bytes are pinned by digest", () => {
-    const root = repository({
-      "src/a.ts": "// live\nexport {};\n",
-      "scripts/delivery-mode/packet-template/b.mjs": "// pinned\n",
-    });
-    expect(commentsIn(root).map(({ file, line }) => `${file}:${line}`)).toEqual(["src/a.ts:1"]);
   });
 
   it("fails the check with the location when a comment is added and passes on this repository", () => {

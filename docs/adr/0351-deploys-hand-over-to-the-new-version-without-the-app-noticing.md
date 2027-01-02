@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md"
 date: "2026-12-17"
-covers: "scripts/deploy/handover.py, scripts/delivery-mode/deploy.sh, scripts/delivery-mode/rollback.sh, scripts/delivery-mode/packet-template/systemd/**, scripts/delivery-mode/packet-template/maintenance/**, apps/agent-service/src/service-main.ts, packages/platform-node/src/device-api-routes.ts, .github/workflows/deploy-rehearsal.yml"
+covers: "scripts/deploy/handover.py, scripts/deploy/pair-supervisor.mjs, scripts/deploy/copy-check.mjs, scripts/deploy/deploy.py, scripts/operations/door/**, apps/agent-service/src/service-main.ts, packages/platform-node/src/device-api-routes.ts, .github/workflows/deploy-rehearsal.yml"
 verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 ---
 
@@ -56,7 +56,7 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 
 1. 2026-12-17 21:00 JST 的“正在重连”是上线停服：[运行 50043717881](https://github.com/sixianli/himawari-agent/actions/runs/50043717881) 日志 `DEPLOY_STEP_START S2_STOP 2026-12-17T11:59:12Z` 到 `DEPLOY_STEP_PASSED S7_SWITCH_START` 在 `12:00:11Z`，停服 59 秒。四步分别是停旧服务 7 秒、备份 27 秒、换配置和迁移 14 秒、启动和健康检查 12 秒。
 2. 2026-12-17（JST）一天成功上线 24 次，其中 20 次真的停了服（另 4 次是已在跑、跳过），每次 54–81 秒，合计约 21 分钟；09:38 到 20:59 之间 11 次。数据取自这 24 次运行的日志里 `S2_STOP` 和 `S7_SWITCH_START` 两行的时间。
-3. 上线步骤顺序（`scripts/delivery-mode/deploy.sh` 第 110 行）：`actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)`。
+3. 上线步骤顺序（[scripts/delivery-mode/deploy.sh](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/deploy.sh) 第 110 行）：`actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)`。
 4. 公网入口（`docs/runbooks/production-web-entry-runbook.md` 第 55 行）：“`himawari.siyi.win` 经隧道 `himawari-prod` … 转到生产机 `http://127.0.0.1:8400`”。服务停着时这个端口没人监听。
 5. App 断线超过 3 秒才显示“正在重连”（`clients/apple/Sources/HimawariCore/OfflineNotice.swift` 第 5 行 `graceSeconds: TimeInterval = 3`）。
 6. App 已经认得“服务端让你换线”：收到 `device.reconnect` 事件就当计划内断开，立即重连、不报断线（`clients/apple/Sources/HimawariCore/DeviceEvents.swift` 第 231 行 `if event.event == "device.reconnect" { return .reconnect(.serverRotated) }`，第 192 行 `if reason.planned { continue }`）。服务端现在只在连接到最长时限时发它（`packages/platform-node/src/device-api-routes.ts` 第 881 行 `reasonCode: "CONNECTION_MAX_LIFETIME"`）。重连时带断点补发（`DeviceEvents.swift` 的 `CursorStore`）。
@@ -106,10 +106,10 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 | --- | --- | --- | --- |
 | 1 | 已做 | `scripts/operations/door/test_door.py`「test_requests_sent_while_no_release_listens_wait_and_reach_the_release_that_starts」；`scripts/operations/door/test_door.py`「test_the_door_waits_as_long_as_cloudflare_waits_for_the_origin_minus_the_margin」 | |
 | 2 | 已做 | `test/tooling/pair-supervisor-handover.test.mjs`「starts the new pair beside the running one, then retires the old pair and keeps serving」；`apps/agent-service/test/service-orchestration.unit.test.ts`「[ADR 0351] stands by while the running release holds the state root, then takes over once it lets go」 | |
-| 3 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[ADR-0351] stops before the next tool when the service hands over, and the next service runs it once」；`test/integration/sqlite-run-dispatch-lease.test.ts`「[ADR-0351] resumes a Run paused for handover instead of reconciling it, until it moves on」；`packages/platform-node/test/http-gateway-server.contract.test.ts`「[ADR 0351] tells every open stream to reconnect before the service closes, so the app hands over without showing a disconnect」；`test/tooling/himawari-backup-replica.test.mjs`「[ADR-0351] brings the replica up to this moment without uploading, as the handover's fallback point」；`scripts/delivery-mode/test_make_packet.py`「test_a_new_release_that_stops_answering_while_the_old_one_is_warm_is_handed_back」 | |
-| 4 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_new_release_migrates_a_copy_and_the_running_one_opens_it_before_and_after」；`scripts/delivery-mode/test_make_packet.py`「test_a_running_release_that_cannot_open_the_migrated_copy_stops_the_deploy」；`scripts/delivery-mode/test_make_packet.py`「test_a_migration_that_takes_something_away_stops_the_deploy_and_says_to_split_it」；`npm run check:migration-conflicts` | |
-| 5 | 已做 | `scripts/delivery-mode/test_handoff_probe.py`「test_the_report_blocks_a_deploy_the_app_would_notice_and_passes_one_it_would_not」；`scripts/delivery-mode/test_handoff_probe.py`「test_the_threshold_is_the_apps_own_grace_before_it_shows_reconnecting」；`scripts/delivery-mode/test_handoff_probe.py`「test_every_deploy_runs_the_probe_around_the_switch_and_reports_it_whether_it_passed_or_failed」 | |
-| 6 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_the_s6_step_is_the_computer_check_and_no_script_names_the_old_runtime_protection」；`scripts/delivery-mode/test_deploy.py`「test_a_handover_that_failed_after_the_old_release_left_restores_the_old_release」；`npm run check:delivery-deploy` | |
+| 3 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「[ADR-0351] stops before the next tool when the service hands over, and the next service runs it once」；`test/integration/sqlite-run-dispatch-lease.test.ts`「[ADR-0351] resumes a Run paused for handover instead of reconciling it, until it moves on」；`packages/platform-node/test/http-gateway-server.contract.test.ts`「[ADR 0351] tells every open stream to reconnect before the service closes, so the app hands over without showing a disconnect」；`test/tooling/himawari-backup-replica.test.mjs`「[ADR-0351] brings the replica up to this moment without uploading, as the handover's fallback point」；`scripts/deploy/test_handover.py`「test_a_new_release_that_stops_answering_hands_back_to_the_warm_old_one」 | |
+| 4 | 已做 | `scripts/deploy/test_copy_check.py`「test_the_new_release_migrates_a_copy_and_the_running_one_still_opens_it」；`scripts/deploy/test_copy_check.py`「test_a_running_release_that_cannot_open_the_migrated_copy_stops_the_deploy」；`scripts/deploy/test_copy_check.py`「test_a_migration_that_takes_something_away_says_to_split_it」；`npm run check:migration-conflicts` | |
+| 5 | 已做 | `scripts/delivery-mode/test_handoff_probe.py`「test_the_report_blocks_a_deploy_the_app_would_notice_and_passes_one_it_would_not」；`scripts/delivery-mode/test_handoff_probe.py`「test_the_threshold_is_the_apps_own_grace_before_it_shows_reconnecting」；`scripts/deploy/test_deploy.py`「test_it_says_every_line_the_rehearsal_looks_for」 | |
+| 6 | 已做 | `scripts/deploy/test_deploy.py`「test_a_new_release_that_fails_after_the_old_one_left_is_replaced_by_restarting_on_the_unmoved_pointer」 | |
 
 <a id="delivery-order"></a>
 
@@ -135,10 +135,10 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 ## 实现说明
 
 - 决定 3 说的“写权”和“授权编号”，[ADR 0448](0448-one-machine-one-lock-decides-who-writes.md)（Andy 2027-01-01 同意）换成了一把系统锁和一个启动编号：新版本拿到锁就能写，启动编号只用来查是谁写的。交接的次序不变。
-- **生产的交接现在由 `scripts/deploy/handover.py` 做。** 2027-01-02 起上线换成[一个版本一个文件夹](0447-deploy-is-one-folder-and-one-pointer.md#decisions)，交接的规矩不变；下面几条里点名的旧脚本留到切回期结束。
-- **等租约到期在回退脚本里。** 决定 6 写的“等租约到期保留给回退脚本”由 `scripts/delivery-mode/rollback-remote.py` 的 `wait_out_unreleased_lease` 做：启动旧版本之前读 `authority_leases`，没释放的租约等到它到期，最多 60 秒。停服步骤里原来那个函数还会把 `-wal` 并回主文件，回退不需要：旧版本打开数据库时 SQLite 自己会并。
-- **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原。上线只剩 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER`；正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。
-- **回退只剩两条路。** 配置和服务单元还是旧的，直接启动旧版本；已经换过，先放回原来的再启动。两条都不还原数据库，依据是决定 4 的检查。
+- **生产的交接现在由 `scripts/deploy/handover.py` 做。** 2027-01-02 起上线换成[一个版本一个文件夹](0447-deploy-is-one-folder-and-one-pointer.md#decisions)，交接的规矩不变，旧的上线脚本已删。
+- **不用再等租约到期。** 决定 6 写的“等租约到期保留给回退脚本”是因为写权当时靠带到期时间的租约。现在写权是一把系统锁，进程一退出锁就放开（[ADR 0448](0448-one-machine-one-lock-decides-who-writes.md)），旧版本可以马上起来。
+- **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原，后来连同整个旧上线包一起删了。正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。
+- **回退不还原数据库。** 依据是决定 4 的检查：“现用版本”的指向没动过就重新启动它指的旧版本，已经换过就先指回去再启动。
 - **先就绪，再监听。** 决定 3.4 的“监听 `active.sock`”是接班的最后一步：上次没挂断的电话清完、主对话在、标成就绪之后才开始监听。先监听再就绪时，门口里排队的请求会在中间那几十毫秒收到 503，门口不会替它重试（事故 I-261229-irsa）。
 - **首次安装不走这里。** 新机器由首装脚本 `scripts/install/first-install.sh` 装，本来就没有旧版本可交接。
 

@@ -10,9 +10,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-TEMPLATE = HERE / 'packet-template'
-COLLECTOR = TEMPLATE / 'acceptance/helpers/collect-installer-dependencies.mjs'
-EXTRACTOR = TEMPLATE / 'install/extract-node-modules.py'
+COLLECTOR = HERE / 'release-package/collect-installer-dependencies.mjs'
 REPOSITORY = HERE.parent.parent
 LOCK_READER = ('install-gate-dependencies.mjs', 'install-tools.mjs', 'verified-download.mjs', 'runner-tracking.mjs', 'platforms.mjs')
 PINNED_NODE = 'v22.22.3'
@@ -56,7 +54,7 @@ class CollectedDependenciesTest(unittest.TestCase):
         self.write(npm / 'bin/npm-cli.js', 'process.stdout.write("{}\\n");\n')
         self.npm = npm / 'bin/npm-cli.js'
         self.preload = self.write(self.root / 'pin-node.mjs', 'Object.defineProperty(process, "version", { value: "' + PINNED_NODE + '" });\n')
-        self.collector = self.write(self.root / 'collect.mjs', COLLECTOR.read_text().replace('__PKT_COMMIT__', self.head).replace('__PKT_NODE_ARCH__', subprocess.run(['node', '-p', 'process.arch'], capture_output=True, text=True, check=True).stdout.strip()))
+        self.collector = shutil.copy(COLLECTOR, self.root / 'collect.mjs')
 
     def tearDown(self):
         self.directory.cleanup()
@@ -66,13 +64,10 @@ class CollectedDependenciesTest(unittest.TestCase):
         path.write_text(text)
         return path
 
-    def collect(self, name):
+    def collect(self, name, commit=None):
         output = self.root / name
-        child = subprocess.run(['node', '--import', str(self.preload), str(self.collector), '--source-root', str(self.source), '--modules-root', str(self.source / 'node_modules'), '--output', str(output), '--npm-cli', str(self.npm)], capture_output=True, text=True)
+        child = subprocess.run(['node', '--import', str(self.preload), str(self.collector), '--commit', commit or self.head, '--source-root', str(self.source), '--modules-root', str(self.source / 'node_modules'), '--output', str(output), '--npm-cli', str(self.npm)], capture_output=True, text=True)
         return child, output
-
-    def test_the_two_template_copies_are_the_same_file(self):
-        self.assertEqual((TEMPLATE / 'install/collect-installer-dependencies.mjs').read_bytes(), COLLECTOR.read_bytes())
 
     def test_only_the_packages_the_installer_runs_with_are_packed_and_the_archive_is_the_same_each_time(self):
         self.write(self.source / 'node_modules/.vite/vitest/results.json', '{"run": 1}\n')
@@ -99,27 +94,10 @@ class CollectedDependenciesTest(unittest.TestCase):
         self.assertNotEqual(child.returncode, 0)
         self.assertIn('P5_DEPENDENCY_LOCK_MISMATCH:node_modules/yaml', child.stderr)
 
-    def test_the_installer_unpacks_exactly_what_was_packed_and_refuses_a_package_the_lock_does_not_name(self):
-        child, output = self.collect('packed')
-        self.assertEqual(child.returncode, 0, child.stderr)
-        extractor = self.write(self.root / 'extract.py', EXTRACTOR.read_text().replace('__PKT_COMMIT__', self.head))
-        def unpack(name, record):
-            target = self.root / name
-            target.mkdir()
-            shutil.copyfile(self.source / 'package-lock.json', target / 'package-lock.json')
-            listing = self.write(self.root / (name + '.json'), json.dumps(record))
-            return target, subprocess.run(['/usr/bin/python3', '-I', str(extractor), str(output / 'node-modules.tar.gz'), str(listing), str(target)], capture_output=True, text=True)
-        record = json.loads((output / 'node-modules.json').read_text())
-        target, passed = unpack('fresh', record)
-        self.assertEqual(passed.returncode, 0, passed.stderr)
-        self.assertEqual((target / 'node_modules/ajv/dist/ajv.js').read_text(), 'module.exports = 2;\n')
-        self.assertFalse((target / 'node_modules/left-pad').exists())
-        stranger = json.loads(json.dumps(record))
-        stranger['packages'][0]['version'] = '6.6.6'
-        target, refused = unpack('stranger', stranger)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn('P5_MODULE_PACKAGE_NOT_LOCKED', refused.stderr)
-        self.assertFalse((target / 'node_modules').exists())
+    def test_a_source_at_another_commit_than_the_one_asked_for_is_refused(self):
+        child, output = self.collect('elsewhere', commit='0' * 40)
+        self.assertNotEqual(child.returncode, 0)
+        self.assertFalse((output / 'node-modules.tar.gz').exists())
 
 
 FAKE_NODE = r"""#!/bin/bash
@@ -210,9 +188,6 @@ class BuildPackageTest(unittest.TestCase):
         (self.source / '.gitignore').write_text('node_modules\n.ci-output\n__pycache__\n')
         here = self.source / 'scripts/delivery-mode'
         shutil.copytree(HERE / 'release-package', here / 'release-package', ignore=shutil.ignore_patterns('__pycache__'))
-        collector = here / COLLECTOR.relative_to(HERE)
-        collector.parent.mkdir(parents=True)
-        shutil.copy(COLLECTOR, collector)
         self.image = self.source / 'packages/runtime-sandbox/computer-image/Dockerfile'
         self.image.parent.mkdir(parents=True)
         self.image.write_text('FROM scratch AS computer\n')

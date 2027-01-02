@@ -14,10 +14,7 @@ verified_at: ""
 
 目录：
 
-- [演练把生产里不同的东西合成了一个](#merged-in-rehearsal)
-- [从中途续做的修订版没核对跨步骤的摘要比较](#resume-digest-checks)
 - [在 Hermes 上生成后续要用的文件时没设 umask 022](#hermes-umask)
-- [进入冻结包目录后留下 `.claude` 目录](#claude-dir-in-packet)
 - [在工作目录里封存 Runbook，把被 git 忽略的本地内容算进摘要](#seal-in-working-tree)
 - [审核时直接采信代理自报的检查结果](#trust-reported-checks)
 - [保存失败现场时整目录打包、重复复制输入材料](#bulky-evidence)
@@ -25,95 +22,19 @@ verified_at: ""
 - [对照测量或完整测试时机器上还有别的负载或上一次实验的残留](#measurement-not-isolated)
 - [文件还没写好就上传到测试主机](#upload-before-written)
 - [新代码里加了代码注释](#new-code-comments)
-- [操作包里写死的摘要和文件清单没跟着内容更新](#stale-packet-pins)
 - [代理在一条命令里同步等待长时间运行，会话被中断](#long-blocking-wait)
 - [给用户的文字没用简体中文](#reply-not-chinese)
 - [在 Mac 上的 Bash 工具里写了 zsh 会展开的词](#zsh-word-expansion)
 - [记录里写了还没到的时间](#future-timestamp)
 - [等待后台任务时手写的“结束”或“存活”条件写错](#hand-written-wait)
-- [演练脚本在每个读取位置手选数据库读法，和附属文件的实际情况对不上](#sidecar-reader-choice)
 - [检查命令的结果被管道或 `!` 掩盖，失败后下一步照样执行](#masked-exit-status)
 - [给 opencode 的简报没提醒本地禁止规则会拦哪些命令](#brief-denied-text)
 - [代理在测试主机上的任务还没跑完就结束本轮](#turn-ended-before-done)
 - [加了新的沙箱后端，共用逻辑只接在原来的一次性路径上](#backend-branch-omission)
 - [按 `local.mjs` 的退出码判定第 3 层](#layer3-exit-code)
 - [第 0 层漏跑直接相关的测试文件](#layer0-related-tests)
-- [复制上一次操作包时留下旧文件和旧文件名](#copied-packet-stale-names)
-- [上线验收只查了首页 200 没真点网页](#release-without-browser-walkthrough)
 - [新建 ADR 时只看了 main，和别的线程撞了编号](#adr-number-collision)
 - [记过低意见修改后，复核传错了上一轮的提交](#review-previous-after-low-fix)
-
-<a id="merged-in-rehearsal"></a>
-
-## 演练把生产里不同的东西合成了一个
-
-- 反复出现的情况：为了在 Hermes 上跑生产脚本，测试把生产路径替换成测试路径时，把生产上本来不同的两样东西换成了同一样，于是只在“两样东西不同”时才出现的缺陷测不出来。
-- 为什么要紧：每次都是到生产上第一次运行那一步才暴露，每个问题从诊断、修复、审核到重新上线大约要 1.5–2 小时，而且失败会留下要处理的现场。
-- 预防规则：
-  - 写或审核演练时，先列出生产上有哪些不同的实体（不同发布目录里的驱动副本、不同版本的 `bindings.json`、不同的构建环境），确认演练里它们仍然不同；不能保持不同时，在任务说明里写明这个缺口，并补一个专门让它们不同的夹具。
-  - 夹具里的期望值必须来自真实契约（生产报告、被检查的那段源码里的字面量、材料文件），不能取被测脚本自己的常量。
-- 再次发生的证据：
-  - 2026-10-13 第三次部署 S5 第一次失败：形状链把新旧两个运行时映射成同一个，没发现同一进程加载两份 `better-sqlite3` 时第二份不认 URI 文件名（见 `.ci-output/handoff/2026-10-12-third-packet-progress.md`）。
-  - 同日 S5 第二次失败：形状链里 S3 和 S5 一直用同一份 `bindings.json`，没发现修订版换了 `bindings.json` 后 S5 拒绝 S3 的报告。
-  - 同日审核修订版 03 时发现：发布夹具用发布脚本自己的 FAILED_CONDITION 造“生产失败报告”，常量多写了 `DEPLOY_` 仍然通过。
-  - 2026-10-16 第四次变更生产 S6_SIGN 以 NEW_RUNNER_INCOMPATIBLE 失败：候选 `4c705133` 有意改了 Pi 和搜索两个 runner（沙箱里执行工具的程序），生产上新 runner 与数据库登记的旧 runner 不同；生产形状演练却写死 `const oldRuntime = runtime, newRuntime = runtime`，新旧 runner 一字节不差，签署和 S8 的“runner 必须等于登记值”从没遇到过不同的情况。
-  - 同日修复后的第一次演练里，S7_DB_STATUS 以 FOURTH_MAINTENANCE_ORIGINAL_AUTHORIZATION_CHANGED 失败：生产上 S0 读回和 S5 报告由旧包的读取器写出，演练却用新读取器写，两份记录的字段不同。演练这次在上生产前拦住了它。
-- 第四次的根因：前三次之后的预防只是“写演练时先列出生产上不同的实体”这条要靠人想起来的规则，演练脚本里没有任何检查会在两样东西被合成一样时报错，于是新旧 runner、新旧读取器写的记录又被合成了一个。
-- 硬约束（2026-10-16，G107）：
-  - 生产形状演练 maintenance/verify-production-shape-chain.mjs（安装演练 run-fourth-rehearsal.sh 的 shape 阶段，冻结前必须通过）在 S7_DB_STATUS 之后、生成新快照之前改动演练运行时里 Pi runner 的字节，S8 之后再改回，用时间先后模拟生产上新旧两个运行时；新快照绑定的 runner 摘要等于登记摘要时打印 PRODUCTION_SHAPE_RUNNERS_MERGED 并失败。
-  - 同一演练写出 S0 读回后，要求它的授权、能力、目录授权三层字段名与操作包里真实的生产 S0 读回 inputs/s0-db-readback.json 完全相同，否则打印 PRODUCTION_SHAPE_S0_SHAPE_NOT_PRODUCTION 并失败。期望值取自真实生产记录，不由演练自己另写。
-  - 验证（Hermes `rehearsal-4c705133/hard-constraint-01/`，运行脚本 `.ci-output/production/2026-10-16-fourth-revision-01/run-shape-variant.sh`）：去掉改动 runner 的那一行重现第一种错误，以 PRODUCTION_SHAPE_RUNNERS_MERGED 失败；按新读取器的形状写 S0 重现第二种错误，以 PRODUCTION_SHAPE_S0_SHAPE_NOT_PRODUCTION 失败；正式版本通过，报告记下登记摘要 `b5f2d140…` 与新摘要 `39bb15a0…` 不同，S8 第一次在 runner 不同的情况下通过。
-  - 限制：只覆盖 Pi runner 和 S0 读回这两样；搜索 runner、签署链（`cloud-seal.mjs`）、S7_SWITCH_START 仍不在形状演练里，签署链的新旧 runner 不同由夹具 `signing/verify-capability-manifest.mjs` 覆盖。下一次起草操作包时这两个检查随演练脚本复制过去；如果以后有别的“生产上不同、演练里相同”的实体，按同样方式加一个在合并时失败的检查。
-- 第五次变更又发生两次（2026-10-17），都在生产 S7_CATALOG_UPGRADE：
-  - 第一次停在准备脚本：生产用 `runuser` 启动真实的 `cloud-protected-prepare.mjs`，进程的 NoNewPrivs（禁止再提权的进程标志）为 0，产品的运行时保护拒绝；演练用的准备脚本替身不检查这个标志，生产和演练的进程状态被合成了一样。
-  - 第二次停在升级后的核对：生产数据库里有 24 个已结束对话留下的 Pi 句柄（`status` 为 `revoked` 或 `consumed`，`revoked_at` 为空），演练数据库里一个这样的句柄也没有，维护脚本按 `revoked_at IS NULL` 计数的错误测不出来。设计修法时还发现第三样：演练几十秒跑完，生产步骤之间隔几十分钟，`capabilities` 命令“资格检查须在 5 分钟内”的限制在演练里从没触发过。
-- 这两次的根因：第四次加的硬约束只检查当时列出的两样实体（Pi runner、S0 读回的字段），列清单这一步仍要靠人想到；进程标志、数据库里的历史数据和步骤间隔都不在清单上。
-- 新增硬约束（同在 maintenance/verify-production-shape-chain.mjs，冻结前必须通过）：
-  - 准备脚本替身开头要求 `/proc/self/status` 的四项能力集为 0、`NoNewPrivs: 1`，否则以 PREPARE_STAND_IN_NO_NEW_PRIVS_REQUIRED 失败。验证：用修订一之前的 `maintenance-common.mjs` 跑形状演练以这个错误码失败，换新文件后通过（`.ci-output/handoff/prod-fifth-evidence-c53bca70/revision-01-nnp/before/`、`after/`）。
-  - 升级前数据库里必须同时有可用的、对话已结束的、已用完的 Pi 句柄，且后两种的 `revoked_at` 为空，否则以 PRODUCTION_SHAPE_HANDLES_NOT_PRODUCTION 失败；报告里记下生产的参照数（Pi 24、搜索 0）。验证：只放一个可用句柄（相当于之前的演练）时在升级前以这个错误码失败，正式版本通过（Hermes `rehearsal-c53bca70/revision-02-code/handles-variant/` 与 `shape-full/`）。
-  - 续做模式在 S7_CATALOG_UPGRADE 失败后等到准备的资格检查超过 5 分钟，要求 `capabilities upgrade-plan` 报 [CAPABILITY_DEPLOYMENT_QUALIFICATION_STALE](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/platform-node/src/capabilities/capability-deployment.ts)，把“生产上步骤之间时间更长”变成演练里的一步（Hermes `revision-02-code/shape-resume/`）。
-  - 限制：仍是逐项列出的检查，只覆盖这三样；生产里还可能有别的历史数据或进程状态与演练不同。下一次起草操作包时，先把生产只读诊断里看到的每类历史数据（句柄、对话、审计记录的状态分布）写进形状演练的种子数据。
-- 第六次变更的包外修订工具（`.ci-output/sixth-packet-work/revision-01/`，就地替换已部分运行过的操作包的脚本）又发生三次（2026-10-22），每次都是演练现场里少了生产上第一次运行真实留下的东西：
-  - G162：前提检查以 `TREE_EXTRA:acceptance/cloud/cloud-inputs.json` 拒绝，第一次 S6 往旧包里写了这个文件，手写的演练现场里没有。
-  - opencode 审修复时发现：s3_copy50-result.json 在生产上属主是 999（服务账号），工具按 0 检查；演练在 `unshare -r -u`（普通账号模拟 root）下所有属主都显示为 0，测不出来。
-  - G163：安装新候选失败 `REVISION_INSTALL_FAILED:EXIT:1`。安装程序用“文件已存在就报错”的方式写 `python-extract.stdout`，第一次安装留下的这个文件没被归档：工具的 INSTALL_FILES 是照安装程序手抄的，九个命名输出漏了一个；演练现场 build-rehearsal-stage.py 也是手写的文件清单，同样漏了它，所以演练通过。
-- 这三次的根因：演练现场和工具里的文件清单都由人照着记忆或代码手写，没有任何检查把它们和生产上真实存在的文件或安装程序真实会写的文件对照。
-- 硬约束（2026-10-22，G165）：
-  - 生成修订工具和补装工具时（revision-tool/make-revision.py、install-resume/make-resume.py，每次生成都运行），revision-tool/install_outputs.py 从安装程序 install/sixth-artifact-install.mjs 的源码提取所有 `run(..., "<名字>")` 和直接写进证据根的文件名，要求 INSTALL_FILES 恰好等于每个 `<名字>.stdout`、直接写的文件和工具自己写的三个文件（`s1-install.stdout/.stderr`、`s1-result.json`），INSTALL_OPTIONAL 恰好等于每个 `<名字>.stderr`；缺一个以 `TEMPLATE_INSTALL_OUTPUTS_MISSING:<缺的文件>` 拒绝，多一个以 `TEMPLATE_INSTALL_OUTPUTS_EXTRA:<多的文件>` 拒绝（多列的名字会在安装成功之后才因找不到文件而失败）。源码里出现认不出的调用形式时以 INSTALLER_RUN_CALL_UNRECOGNIZED 等错误码拒绝；`evidence` 变量在写文件之外的用法数一旦变化（例如改用 `` `${evidence}/x.json` `` 拼路径），以 INSTALLER_EVIDENCE_USES_UNRECOGNIZED 拒绝，不会默默漏掉新写的文件。
-  - 演练现场从生产只读诊断推导：rehearsal/production-shape.py 读诊断 03 的输出，按修订开始时间把证据根里的文件分成“修订前就有”和“修订新建”，再加上归档清单里从证据根移走的文件，得到“首次修订前的证据根”；build-rehearsal-stage.py 按这份清单搭建，rehearsal/check-stage.py 在演练开始前和复现失败后各比对一次（名字、类型、权限），不一致就以 `STAGE_DIFFERS_FROM_PRODUCTION:<差异>` 失败。期望值取自生产诊断，不由演练自己另写。
-  - 验证（Hermes `/data/hermes/himawari/tool-audit-round2/r2-l13/install-resume-rehearsal-01/work-02/`，脚本 rehearsal/rehearse-install-resume.sh）：G163 版模板以 `TEMPLATE_INSTALL_OUTPUTS_MISSING:python-extract.stdout,python-extract.stderr` 被拒，多列一个名字的模板以 TEMPLATE_INSTALL_OUTPUTS_EXTRA 被拒，用 `` `${evidence}/...` `` 写文件的安装程序以 INSTALLER_EVIDENCE_USES_UNRECOGNIZED 被拒，补好的模板通过；去掉 `python-extract.stdout` 的现场以 `STAGE_DIFFERS_FROM_PRODUCTION:EVIDENCE:MISSING:python-extract.stdout` 被拒，按生产清单搭的现场通过；用去掉这两项的工具在按生产清单搭的现场上运行，复现了生产的 `REVISION_INSTALL_FAILED:EXIT:1`，失败后的现场与诊断 03 一致；只补做安装的工具 install-resume/resume-install.py 在这个现场上退出 0（9 次移动，安装检查通过），服务运行中、多一个残留文件、失败原因不是 `python-extract.stdout` 的 EEXIST、重复运行四种情况都被拒绝，现场不变。工具的审核由 CodeBuddy 逐行做（opencode 免费模型当时都返回 429），采纳了其中三条（名单改为恰好相等、`evidence` 用法计数、补装核对失败原因）后重跑演练。
-  - 限制：比对只看名字、类型和权限，不看属主（演练里都是 0）和内容；属主仍要在审核时对照诊断逐个核对。以后再写包外工具时，把生产只读诊断的列表作为演练现场的唯一来源。
-- 第六次变更第五次 S6 又发生两次（2026-10-24，R2-D29）：
-  - S6_FINALIZE_BINDINGS 失败：`signing/finalize-binding-inputs.py` 第 99 行要求旧能力的两个摘要比较结果为 `False`，真实 S0 读回里都是 `true`。夹具用的是手写的 S0，期望值跟着写反的条件走，没有用操作包里真实的 inputs/s0-db-readback.json。
-  - 只读核对后面各步时发现 `S7_CATALOG_UPGRADE` 必然失败：生产上公开搜索的运行程序摘要在新构件里没变，Pi 的变了；维护脚本要求每个能力的运行程序都变。形状演练只登记 Pi 一个能力，而 Pi 每次都变，生产上“有的变、有的不变”被合成了“全部都变”。包里的说明文件原本就写着“exa 的升级由生产 S7 逐项检查”，这个缺口是明知的。
-- 这两次的根因：前面几次的硬约束都是逐项列出的实体，“同一步里不同能力的运行程序有的变有的不变”不在清单上；签署夹具也没用真实 S0。
-- 新增硬约束（2026-10-24，G176，在 maintenance/verify-production-shape-chain.mjs，演练入口 run-sixth-rehearsal.sh 的形状阶段冻结前必须通过）：
-  - 形状演练开头读真实 S0，把每个能力按“新构件运行程序摘要是否等于 S0 记录”分成“变”和“不变”；生产里出现演练不认识的能力时以 PRODUCTION_SHAPE_PRODUCTION_CAPABILITY_UNKNOWN 失败，本次演练的类别生产里没有时以 PRODUCTION_SHAPE_RUNNER_CLASS_NOT_IN_PRODUCTION 失败。演练入口按 `--runner-class changed` 和 `--runner-class unchanged` 各跑一遍整条 S7–S8，两遍都通过才算通过。
-  - 验证（Hermes `rehearsal-87c2e3ec-r05/shape-proof/`，输出存于 `.ci-output/handoff/rev05/shape-proof-output.txt`）：用 revision-04 的维护脚本跑 `unchanged` 一遍，以 SIXTH_MAINTENANCE_PREPARED_RUNNER_UNCHANGED、SIXTH_MAINTENANCE_UPGRADE_PLAN_RUNNER_UNCHANGED 在 `S7_CATALOG_UPGRADE` 失败，与生产会遇到的错误相同；换 revision-05 的脚本后通过，报告里的生产分类是 Pi 变、公开搜索不变。
-  - 生产分类还必须正好是“Pi 变、公开搜索不变”，否则以 PRODUCTION_SHAPE_PRODUCTION_RUNNER_CLASSES_CHANGED 失败。
-  - 签署链第 99 行的修正在生产上做了只读预演（诊断 14，写出位置换成临时目录），发布、签署、签署读回、运行时保护都退出 0。
-  - 新夹具 `signing/verify-finalize-capability-check.py`（演练入口 fixtures 阶段运行）：从 `signing/finalize-binding-inputs.py` 截出逐个能力检查的源码原样执行，输入是真实 S0；真实 S0 必须通过，标记改 `false` 或删除、运行程序摘要或运行目录不同都必须被拒绝。验证（Hermes `rehearsal-87c2e3ec-r05c/`，输出存于 `.ci-output/handoff/rev05/r05c-rehearsal-output.txt`）：新代码 17 个用例全过；revision-04 的旧代码在 `production-s0-accepted` 失败，退出码 1。审核后补了“标记为空”和“删除标记必须是具体的 `KeyError`”两类用例，最终演练（Hermes `rehearsal-87c2e3ec-r05d/`，输出存于 `.ci-output/handoff/rev05/r05d-rehearsal-output.txt`）新代码 23 个用例全过，旧代码仍在 `production-s0-accepted` 失败；演练脚本最后的 REHEARSAL_VERDICT 把“旧代码必须失败”也写成了硬判断，结果是 `PASS`。
-  - 限制：分类只看运行程序摘要；夹具只截取逐个能力检查的一段，脚本其余部分仍要求 root 和生产主机名，不在演练里运行。以后起草操作包时，签署和维护的夹具一律从 inputs/s0-db-readback.json 派生期望值。
-- 补充（2026-10-24，revision-06）：包外修订工具每多一次 S6，模板里就多一批要和生产现场对上的名单（S6 写进包里的文件、S6 证据文件、验收目录、资格目录、运行时保护文件、辅助脚本、临时读服务状态），以前除第一组外都靠人照诊断手抄。revision-tool/make-revision.py 现在每次生成工具时读 rehearsal/production-shape.json（rehearsal/production-shape.py 由修订前的只读诊断 20 生成），把模板里这 7 组常量逐一与它比较，任何一组不等就以 `TEMPLATE_<名单>_DIFFER(S)_FROM_PRODUCTION` 拒绝生成。验证（Hermes `revision-rehearsal-06/work/`，日志存于 `.ci-output/handoff/rev06/revision-rehearsal-06-work/`）：修订演练 rehearse-revision.sh 对新加的 6 组各删改一项，6 个反例都以对应错误码被拒，未改的模板通过，随后的修订演练 `PASS`。限制：只比较这 7 组；诊断里没列出的现场仍要在审核时对照。
-
-[回到目录](#编码代理反复犯的错误)
-
-<a id="resume-digest-checks"></a>
-
-## 从中途续做的修订版没核对跨步骤的摘要比较
-
-- 反复出现的情况：部署包出修订版、从某一步之后续做时，没有逐一检查“后面的步骤拿前面步骤的报告和当前 `bindings.json` 摘要比较”的地方。新冻结换了 `bindings.json`，这些比较必然失败。
-- 为什么要紧：前面的步骤往往已经改过生产数据，不能重跑，只能再出一个修订版；而再出修订版又会换一次 `bindings.json`，可能让已经通过的步骤的报告也对不上。
-- 预防规则：
-  - 设计修订版之前，用 `grep` 列出包里所有比较 `bindingSha256`、`bindingsSha256`、`freezeSha256` 的地方，逐一写明比较的报告是在哪个冻结下生成的、修订后是否还成立。
-  - 修订记录要写明每份旧报告对应的 `bindings` 摘要（例如 s3BindingsSha256），检查代码按修订记录比较。
-  - 已有步骤在当前冻结下改过生产数据之后，优先用不改冻结包的包外工具处理后续问题，再出修订版前先确认不会让这些步骤的报告失效。
-  - 演练要真实模拟“前面的步骤在旧冻结下完成 → 换成新冻结 → 后面的步骤继续”。
-- 再次发生的证据：
-  - 2026-10-13 修订版 02 上线后 S5 以 THIRD_MAINTENANCE_RECOVERY_BINDING_CHANGED 失败。
-  - 同日 S6 失败后，第一版修复方案又是出修订版 04；核对后发现 `systemd/S7-switch-start-readback.py` 会因 S5 报告的摘要不符而失败，改成了包外工具。
-
-[回到目录](#编码代理反复犯的错误)
 
 <a id="hermes-umask"></a>
 
@@ -133,28 +54,6 @@ verified_at: ""
 
 [回到目录](#编码代理反复犯的错误)
 
-<a id="claude-dir-in-packet"></a>
-
-## 进入冻结包目录后留下 `.claude` 目录
-
-- 反复出现的情况：Claude Code 的工作目录切换到某个目录后，会在那里自动建一个空的 `.claude/.cc-writes` 目录。在 shell 命令里 `cd` 进部署包目录，就会在包里留下它。
-- 为什么要紧：冻结和本地发布核对要求包里没有多余的成员，这类目录还会被复制进下一个修订版的包。
-- 预防规则：不要 `cd` 进 `.ci-output/production/` 下的部署包目录，也不要 `cd` 进仓库里的源码、文档和测试目录；一律用仓库根目录出发的路径操作。冻结、复制包和上传前用 `find <包目录> -name .claude` 检查。主工作区的严格文档校验报 Runbook 摘要不匹配、同一提交在干净检出上却通过时，先用 `find . -path ./node_modules -prune -o -path ./.ci-output -prune -o -name .cc-writes -print` 找这类空目录，确认没有进程占用后用 `rmdir` 删除；不要因此重新封存 Runbook。
-- 再次发生的证据：
-  - 2026-10-13 先后在 packet-02、packet-03（两次）里发现并删除了这个空目录。
-  - 2026-10-14 主工作区严格校验报 6 个 Runbook 的 `contract_sha256` 不匹配，同一提交 `24720138` 在干净检出上是 0 个错误。原因是更早的会话在 `packages/persistence-sqlite/src/migrations/` 等 23 个目录里留下了 `.claude/.cc-writes`，Runbook 遍历依据目录时把它们算了进去。
-  - 2026-10-14 清理证据时，Claude 两次在命令开头写 `cd .ci-output/handoff/<证据目录>`，会话工作目录随之切过去，`baselines/` 和 `prod-sandbox-evidence-01a/` 里各多出一个 `.claude/.cc-writes`（当场 `rmdir`）。对证据目录同样只用从仓库根目录出发的路径；确实要换目录时写在子 shell 里，例如 `( cd <目录> && <命令> )`，命令结束后工作目录不变。
-- 根因（2026-10-14 按 G106 第三次以上出现后分析）：Bash 工具会把 `cd` 后的目录保留到下一条命令，Claude Code 把它当成新的工作目录并在那里建 `.claude/.cc-writes`。前面的预防只是“记住不要 `cd`”，而写命令时习惯先 `cd`，所以一再发生。
-- 硬约束（G107）：
-  - 源头：本机项目设置 `.claude/settings.local.json`（不进 git）的 `env` 设 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1`，每条 Bash 命令结束后工作目录回到项目根目录。2026-10-14 实测：`cd docs` 后下一条命令的 `pwd` 是项目根目录，`docs` 下没有出现 `.claude`。
-  - 门禁：本机 `.git/hooks/pre-commit`（主工作区和所有 `git worktree` 共用，Claude、opencode、Grok 的提交都会经过）在仓库根目录以下（不含根目录自己的 `.claude`、`.git`、`.ci-output`、`node_modules`）发现 `.cc-writes` 目录就拒绝提交并列出路径。2026-10-14 实测：干净时返回 0；在 `packages/persistence-sqlite/src/migrations/` 和工作副本 `r2p1/docs/` 里放入后返回 1；删掉后返回 0。
-  - 门禁 2026-10-17 的修改：原钩子把另一个 `git worktree`（例如 `.claude/worktrees/<名字>/`）根目录下属于它自己的 `.claude/.cc-writes` 也当成违规，另一个会话正在用那个工作副本时，主工作区就无法提交。现在每个已登记的工作副本只由它自己提交时检查：主工作区不再检查其他工作副本里面的内容，在工作副本里提交时检查它自己的源码目录。`git`、`find` 出错时钩子拒绝提交，不再放行。测试脚本 `.ci-output/handoff/scripts/test-pre-commit-hook.sh <钩子> <check-new-comments.py>` 在临时仓库里建三个工作副本、跑 9 个场景：新钩子 0 个失败，旧钩子 3 个，一个出错就放行的写法 2 个。
-  - 门禁 2026-10-18 的修改（opencode 审核后）：钩子在任何层级都跳过名为 `.git`、`.ci-output`、`node_modules` 的目录，不只是根目录下的这几个；仓库路径里有 `[`、`]` 这类字符时，原来按路径跳过的写法会失效，现在按名字跳过就不受影响。`git worktree list` 出错时也拒绝提交。测试脚本扩充到 25 个场景，在 `sh` 和 `dash` 下都跑过：新钩子 0 个失败，10-17 的钩子 6 个。审核记录和这些输出在 `.ci-output/handoff/2026-10-17-dg-hook-review/`。
-  - 这两项都只在这台 Mac 上（钩子的测试脚本也在不进 git 的 `.ci-output/` 里）；换电脑或重新克隆仓库时要重新设置。
-  - 2026-10-17 起，装了新封存脚本的地方不再把被 git 忽略的 `.cc-writes` 算进 Runbook 摘要（见[在工作目录里封存 Runbook](#seal-in-working-tree)），但部署包和证据目录不是 git 跟踪的内容，上面的 `find` 检查和门禁照旧需要。
-
-[回到目录](#编码代理反复犯的错误)
-
 <a id="seal-in-working-tree"></a>
 
 ## 在工作目录里封存 Runbook，把被 git 忽略的本地内容算进摘要
@@ -165,7 +64,6 @@ verified_at: ""
 - 再次发生的证据：
   - `12b4f9d` 封存的 `hermes-control-center-upgrade-runbook.md`、`install-start-stop-runbook.md` 在干净检出上从一开始就不通过。
   - 2026-10-13 opencode 在 `feff37b` 里于工作目录重新封存 4 个 Runbook，自报“降到 2 个错误”，干净检出上却从 2 个变成 4 个；Claude 在 `fae0a0d` 于干净副本上重新封存后为 0 个。
-  - 2026-10-14 主工作区报 6 个 Runbook 不匹配，查明是 23 个依据目录里的 `.claude/.cc-writes` 空目录（见[进入冻结包目录后留下 `.claude` 目录](#claude-dir-in-packet)）。前两次当时没有逐个查明是哪种本地内容。
 - 硬约束（2026-10-17）：agent-skills 提交 `96465ce` 让 `runbook.py` 在 git 工作目录里只算 `git ls-files --cached --others --exclude-standard` 列出的文件（已跟踪的文件，加上未跟踪且没被忽略的文件）和它们上面的目录；被忽略的文件、被忽略的目录和空目录都不算，所以工作目录和干净副本得到同一个摘要。依据路径本身被 git 忽略，或依据目录里一个列出的文件都没有，脚本直接报错。被跳过的文件仍按文件名检查，被忽略的密钥文件照样让校验失败，但不读取内容。这个脚本的 8 个新测试在临时 git 仓库里放入被忽略的文件、目录和 `.cc-writes`，确认摘要不变；改坏新代码的 6 种方式各至少被一个测试发现。2026-10-17 在本仓库主工作区实测：旧脚本在放入 `.cc-writes` 后报 6 个 Runbook 不匹配（重现了 2026-10-14 的现象），新脚本在主工作区、干净副本和放入 `.cc-writes` 的工作区上都是 0 个。这个约束只在装了新脚本的地方生效：`~/.claude/skills/document-governance/` 是复制来的文件，不是指向 agent-skills 的链接，要手动同步；`~/.codex/skills/document-governance/` 还是旧脚本。
 - 硬约束的补充修复（2026-10-18）：opencode 三轮逐行审核 `96465ce`，找到几处工作目录和干净副本仍会悄悄算出不同摘要的情况，agent-skills 提交 `62b5426` 把它们都改成直接报错并说明原因：依据目录里有子模块或嵌套的 git 仓库、已跟踪的文件被换成了目录、磁盘上的文件名和 git 记录的只差大小写或 Unicode 写法、项目根目录或上层有 `.git` 但 git 无法工作。外部继承来的、会改变 git 查找仓库方式、临时配置或路径匹配方式的环境变量都不再使用。`96465ce` 还有一个回退问题：放在被外层仓库忽略的目录里的项目副本（例如 `.ci-output/` 下的干净副本）会被判成“被 git 忽略”，严格校验因此对每个 Runbook 都报错；现在这种副本按“不在 git 里”处理。指纹格式版本仍是 v1。这个技能的 64 个测试通过，故意改坏新检查的 10 种方式都被发现。2026-10-18 在当前提交的干净副本上严格校验是 0 个错误；`~/.claude/skills/document-governance/` 已同步到这个版本。
 
@@ -307,38 +205,6 @@ verified_at: ""
   - 也可以检查一段已有提交：`python3 .git/hooks/check-new-comments.py --range <起点>..<终点>`。
   - 验证：对 `fc05624b..a8fc08a2` 以退出码 1 拒绝并列出全部 42 行；对 `566a6b6b` 找出漏掉的 3 行；最近 80 个提交里只有这两个被标记，被标记的全是真注释。暂存一个只含 `// probe comment` 的探测文件后执行 `git commit`，钩子以退出码 1 拒绝，HEAD 不变；删掉这些注释后检查通过。
 - 2026-12-06 补上的缺口：上面的钩子只在当时那台机器的 `.git/hooks` 里，不在仓库里，云端线程的克隆没有它，仓库里又积了 611 处注释。现在 `npm run check:code-comments`（`npm run check` 的一步，CI 也跑）扫全部入库的 TypeScript、JavaScript、Swift、Python 和 shell 文件，有一处注释就报 `CODE_COMMENT <文件>:<行>` 并失败；工具指令照旧放行，`scripts/delivery-mode/packet-template/` 和 [`test/qualification/evidence/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/qualification/evidence) 下按摘要固定的副本不查。测试在 `test/tooling/code-comments.test.mjs`。
-
-[回到目录](#编码代理反复犯的错误)
-
-<a id="stale-packet-pins"></a>
-
-## 操作包里写死的摘要和文件清单没跟着内容更新
-
-- 反复出现的情况：生产操作包（一次生产部署要用的全部脚本、清单和材料，冻结后交用户批准）从上一次复制过来，或者新加了文件之后，包里“绑定某个具体候选包或某份文件内容”的值没有跟着更新。这些值包括：探针脚本 `measurement/probe/bootstrap.mjs` 里写死的作业宿主文件摘要；验收输入清单 `acceptance/cloud/cloud-inputs.draft.json` 的 `files`（云端验收前逐个核对摘要的文件表）；以及 `measurement/`、`systemd/`、`acceptance/`、`maintenance/` 四份 `OWNED-SHA256SUMS`（生产步骤运行前核对辅助脚本没被改过的摘要表）。
-- 为什么要紧：安装演练不会走到每一个生产步骤，所以漏掉的值要到生产上那一步才暴露；生产上失败要停服诊断、出包外修复工具、再次审批，每次至少 1.5–2 小时。漏登记的文件更糟：生产脚本会照常载入它，却没有任何摘要核对。
-- 再次发生的证据：
-  - 2026-10-13 第三次部署 S6_READ 在生产上失败：`bootstrap.mjs` 写死的三个作业宿主文件摘要还是第二次候选包的值（见 `.ci-output/handoff/2026-10-12-third-packet-progress.md` 第 88 行）。
-  - 2026-10-15 起草第四次操作包时，又把第三次那份过期的 `bootstrap.mjs` 原样复制了过来，冻结前人工核对时才发现。
-  - 2026-10-15 冻结前核对第四次操作包：新加的 `acceptance/cloud/adapters/failure-scene.py` 会被 `run-stage-03.py` 载入，但不在验收输入清单里；四份 `OWNED-SHA256SUMS` 仍是第三次的值；`maintenance/raw-copy-recovery.mjs` 被已登记的 `run-maintenance.mjs` 载入，却从第三次起就没登记。同一天还发现测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 的 `[R2-L6]` 用例写死了第一次候选包的摘要 `6cc0c9d8…`，换任何新包都失败；已改为对实际传入的安装包现场计算。
-  - 2026-10-16 第四次的候选从 `04660f2b` 换成 `35d6800f`：生成候选材料的工具 `.ci-output/production/fourth-freeze-tools/run-cand.sh` 已改成把“构建源码输入记录工具”放到 `fourth-source-inputs-<版本前 8 位>` 目录，它使用的模板 `capture-build-source-inputs.template.mjs` 却仍写死 `fourth-source-inputs-01`，并在运行时核对自己是否就在这个位置，于是记录步骤以 `BUILD_CAPTURE_FIXED_HERMES_ENVIRONMENT_REQUIRED` 失败。这次在 Hermes 上生成材料时就暴露了，没有进入操作包。
-  - 2026-10-16 第四次的安装演练第一次真正跑到验收阶段：验收输入清单 `cloud-inputs.draft.json` 的摘要早已重算，`schema`（清单格式名）却还是 `himawari-third-cloud-acceptance-inputs.v1`，`profile`（运行场景名）还是 `cloud-third-deployment`，9 个路径还在第三次的工作目录 `/var/tmp/himawari-third-20261012/` 和发布目录 `2026-10-12-third` 下。第四次的 `finalize-cloud-inputs.py` 等脚本只接受第四次的值，生产 S6 会在这里停下。下面的一致性检查当时只比摘要，所以判为通过。
-- 第三次的根因：前两次之后的预防都是“换候选包时记得核对”，由起草的人逐项想起来；操作包从上一次复制而来，旧值看起来和新值一样合理，没有任何东西在冻结或执行前机械地比较“清单写的”和“包里实际的”。
-- 硬约束（2026-10-15）：
-  - 操作包里的 `inputs/check-packet-consistency.py <操作包目录>`：核对验收输入清单和四份 `OWNED-SHA256SUMS` 的每一条摘要；对每个没登记的文件，只要有已登记的文件按路径或文件名引用它，就判为漏登记；从操作包材料里的候选安装包读出 `runtime-sandbox/dist/` 下的三个文件，核对 `bootstrap.mjs` 写死的摘要，并要求每个替换锚点在对应文件里恰好出现一次。任何一项不符就打印问题清单，以退出码 1 结束。
-  - 生产入口 `.ci-output/production/run-fourth-step.sh` 在执行每个生产步骤（包括第一步上传）前先运行它，不通过就打印 FOURTH_PACKET_INCONSISTENT，以退出码 3 结束，不连接生产服务器。安装演练脚本 run-fourth-rehearsal.sh 的第一阶段也先运行它。下一次起草操作包时，入口脚本和检查脚本随包一起复制，检查跟着生效。
-  - 验证：直接对第三次的操作包 `2026-10-12-third-deploy-packet-03` 运行，检查指出了当年导致 S6 失败的三个过期摘要和三处锚点不符，以及 `raw-copy-recovery.mjs` 漏登记；修正后的第四次操作包通过。夹具 `inputs/verify-packet-consistency.py` 在副本上重现过期探针摘要、漏登记的载入文件、过期的目录摘要、漏登记的被载入模块和改过的已登记脚本五种情况，都以退出码 1 拒绝，未改动的副本通过。在临时副本上弄坏一条摘要后运行入口脚本，以退出码 3 停下，放在 `PATH` 里的假 `ssh` 一次也没被调用。
-  - 补充（2026-10-16，第五次之后）：前面的检查只核对“清单记的摘要”和“文件实际内容”，没核对清单自己的身份字段是不是这一次的。`check-packet-consistency.py` 现在从验收输入清单的真实使用者 `finalize-cloud-inputs.py` 读出这一次的工作目录、发布目录、`schema` 和 `profile`，要求清单的 `schema`、`profile`、`runtime`、`sourceRoot`、`evidenceRoot` 与之相等，并且清单里其余以 `/var/tmp/` 或 `/opt/himawari/releases/` 开头的路径都在这一次的目录下，否则打印 CLOUD_INPUT_IDENTITY_STALE 并以退出码 1 结束；读不到这些值时打印 CLOUD_INPUT_CONSUMER_IDENTITY_NOT_FOUND。期望值取自使用者脚本，不由检查自己另写一份。验证：夹具 `verify-packet-consistency.py` 新增旧 `schema`、旧 `profile`、旧工作目录下的路径、旧发布目录下的 `runtime` 四种情况，加检查前四种都以退出码 0 漏过，加检查后都以退出码 1 拒绝，10 个夹具全部通过；对修正前的操作包，旧检查判通过，新检查报 11 处。
-  - 限制：只能发现“被已登记文件按名字引用”的漏登记；按拼接出来的路径载入的文件发现不了。身份字段只检查验收输入清单，期望值只取 `finalize-cloud-inputs.py` 一处，`run-cloud-acceptance.sh`、`run-network-preparation.py` 等其他使用者里写死的同一组值不比对；路径只看 `/var/tmp/` 和 `/opt/himawari/releases/` 两个前缀。其他清单里的格式名（例如 `composition-source-contract.json` 的 `schema`）没有脚本校验，仍可能留着上一次的名字。
-- 第六次变更第六次 S6 在 `S6_READ` 失败（2026-10-24，R2-D30），同样出在 `bootstrap.mjs`，但不是摘要过期：
-  - `bootstrap.mjs` 用两处正则在作业宿主 [job-host-main.js](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/runtime-sandbox/src/job-host-main.ts) 的 `phase = "x";` 后面插入 `__probeStage("x");`（记录探针阶段的调用）。候选从 `5bab4de1`（2026-10-18）起有一处不带花括号的 `if (...) phase = "ready"; else stop("host_failure");`，插入后 `else` 前多了一句，改写出来的模块有语法错误，宿主一加载就以退出码 1 结束，生产报 SERVICE_ENVIRONMENT_REAL_READ_FAILED，临时读服务留在 failed 状态。
-  - 上面的一致性检查只要求每个锚点恰好出现一次，这次全部通过；没有任何检查加载改写后的模块。最终演练 final-rehearsal.sh 也从没跑过 S6_READ 的探针。
-- 这一次的根因：探针对候选源码做文本改写，检查只核对改写前的锚点，不核对改写后的结果能不能运行；演练覆盖的阶段里又没有 S6_READ。
-- 硬约束（2026-10-24，G176，revision-06）：
-  - 修法：两处插入改成逗号表达式 `phase = "x", __probeStage("x");`，在不带花括号的分支里仍是一句。
-  - 演练入口 run-sixth-rehearsal.sh 加 `probe` 阶段，用真实的 `measurement/probe/run-service-probe.py --hermes-rehearsal` 在装好的候选上跑一次 S6_READ 的探针。最终演练 final-rehearsal.sh 要求它退出 0、probe-run.json 和 read-report.json 都通过、宿主 12 项和沙箱线程 6 项计时齐全（打印 PROBE_NEW_PASSED），否则判定 `FAIL`。
-  - 同一次最终演练再用 revision-05 的旧 `bootstrap.mjs`（摘要 `418b9592…`，开头核对摘要，不符时以 OLD_BOOTSTRAP_PROOF_CHANGED 停下）跑一遍，必须以生产上的同样特征失败：REAL_SANDBOX_READ_FAILED、[host_failure](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-sandbox-execution-v2.ts)、`taskStarted: false`、宿主只记下载入事件、宿主退出码 1（打印 PROBE_OLD_FAILED_AS_PRODUCTION），否则也判定 `FAIL`。这证明新阶段确实跑到了宿主加载这一步，不是在更早的地方通过或失败。
-  - 验证（Hermes `rehearsal-87c2e3ec-r06/`，输出存于 `.ci-output/handoff/rev05/r06-rehearsal-output.txt`）：新 `bootstrap.mjs` 通过，旧的按生产上的方式失败，`REHEARSAL_VERDICT=PASS`。
-  - 限制：演练用 `--hermes-rehearsal` 在普通账号下运行，不经过生产的 `systemd-run` 和服务账号，只证明改写结果能加载并完成一次读取。以后再对候选源码做文本改写时，检查要加载改写后的结果，不能只数锚点。
 
 [回到目录](#编码代理反复犯的错误)
 
@@ -520,34 +386,6 @@ verified_at: ""
 
 [回到目录](#编码代理反复犯的错误)
 
-<a id="sidecar-reader-choice"></a>
-
-## 演练脚本在每个读取位置手选数据库读法，和附属文件的实际情况对不上
-
-- 反复出现的情况：第五次变更的形状演练脚本 maintenance/verify-production-shape-chain.mjs（在 Hermes 上照生产步骤顺序跑一遍维护程序的演练）要多次只读查看 SQLite 数据库。它有两种只读打开方式：
-  - 严格读法 openRecoveryReadonly：带 `immutable=1`，不建任何文件；数据库旁已有 `-wal`、`-shm` 两个附属文件（SQLite 写前日志模式下的日志和共享内存文件）时直接以 FIFTH_RAW_COPY_DATABASE_SIDECAR_PRESENT 拒绝。
-  - 宽松读法 s0Reader.openReadonly：普通只读连接，附属文件已在时照常读；附属文件不在时会自己建出来，关闭时因为只读、不能做检查点（把日志写回数据库），也删不掉它们。
-  - 每个读取位置由写代码的人凭当时的理解挑一种。挑严格读法而附属文件已在，这次读取失败；挑宽松读法而附属文件不在，读取本身成功，却留下附属文件，让后面的严格读取失败。
-- 为什么要紧：生产维护程序在服务停止期间全部用严格读法，演练要证明它们在生产现场能通过；演练自己留下或误判附属文件，会让演练在与生产无关的地方失败，几分钟的运行白跑，上线一再推迟；反过来也可能掩盖生产上真的会遇到的附属文件。
-- 三次经过（都在 2026-10-17，东京时间）：
-  - 18:50 那次演练：`doctor` 在 S7_DB_STATUS 和 S7_CATALOG_UPGRADE 之间运行、留下附属文件，S7_CATALOG_UPGRADE 之后的回读又用了严格读法。修法写在提交 80dd13c9 的说明里，其中已经写明“宽松读法也会留下附属文件”。
-  - 21:14 第二次运行：新加的“升级后句柄回读”放在了换成宽松读法之前，用了严格读法，完整模式和续做模式都在这里失败。
-  - 21:24 第三次运行：修第二次时把续做模式里“失败后句柄回读”也换成了宽松读法，它在数据库旁建出附属文件，随后续做的 S7_CATALOG_UPGRADE 在严格读法处以 FIFTH_RAW_COPY_DATABASE_SIDECAR_PRESENT 失败。第二次运行同一位置用严格读法时续做是通过的，两次之间这一段只改了这一行，据此认定原因。生产不受影响：20:36 的只读诊断显示生产数据库目录只有 `product.sqlite`，之后服务一直停着，没有程序再打开数据库。
-- 第三次的根因：
-  - 选哪种读法取决于数据库此刻有没有附属文件，而这个状态会被别的步骤（`doctor`、`db status`、宽松读取本身）悄悄改变；脚本却让每个读取位置自己挑。
-  - 前两次的预防只是提交说明里的文字，没有任何检查在读错的那一刻报错，错误要等到后面另一个步骤才暴露。
-- 硬约束（2026-10-17，在 verify-production-shape-chain.mjs 里，每次运行都执行）：
-  - 删掉可以随时改写的读法变量和按调用点切换读法的辅助函数。所有读取只经过 readDatabase，它在读之前查看附属文件：没有就用严格读法，已经有了才用宽松读法；读完再核对附属文件名单和读之前完全相同，不同就以 PRODUCTION_SHAPE_READBACK_CHANGED_SIDECARS 当场失败。
-  - 脚本启动时检查自己的源码：直接调用只读打开函数的地方只许出现在定义两种读法的那一行，否则以 PRODUCTION_SHAPE_DATABASE_READER_OUTSIDE_READBACK_READERS 失败，防止以后又绕过统一入口自己挑读法。这一条由 DeepSeek 在独立方案里提出（它答题前读到了 Claude 先写的方案文件，所以这次的方案不算完全独立）。
-  - 生产维护代码不改：它每一步的读法是固定的，服务停止期间都用严格读法，遇到附属文件直接报错，正是生产要的保证。
-- 验证（Hermes `/data/hermes/himawari/tool-audit-round2/r2-l12/rehearsal-c53bca70/revision-02-code/`，变体脚本 `.ci-output/handoff/scripts/fifth-revision-02-readers-variant.sh`；已结束运行的日志和报告复制在 `.ci-output/handoff/prod-fifth-evidence-c53bca70/revision-02-handles/hermes/`）：
-  - `runtime`：把选择强制成宽松读法，重现第三次的错误。第一次读数据库（S0 回读，此时没有附属文件）就以 PRODUCTION_SHAPE_READBACK_CHANGED_SIDECARS 失败，报错显示读前没有附属文件、读后多了 `-wal`、`-shm`，在运行中证实了“宽松只读连接会自己建附属文件”（`readers-variant-runtime/`；加静态检查前的版本上同样结果，`readers-variant-runtime-before-static-check/`）。
-  - `static`：照第三次出错时的写法，在“失败后句柄回读”处直接调用 s0Reader.openReadonly。脚本一加载就以 PRODUCTION_SHAPE_DATABASE_READER_OUTSIDE_READBACK_READERS 失败（`readers-variant-static/`）。
-  - 不改的版本：完整模式和续做模式都走到 S8_READBACK 和 S9 回滚并通过（加静态检查前的版本 `attempt-04-before-static-check/`：完整 16 条、续做 19 条检查）。
-- 限制：静态检查只认点号调用 `.openReadonly(`、`.openRecoveryReadonly(`；用别名、解构或下标调用，以及经产品函数 `common.readMaintenanceState(..., true)` 用宽松读法，它都看不出来，只能靠读后核对附属文件名单兜底（DeepSeek 审核指出）。生产维护程序本身的读法不在这两道检查内，仍靠每一步固定的严格读法。
-
-[回到目录](#编码代理反复犯的错误)
-
 <a id="masked-exit-status"></a>
 
 ## 检查命令的结果被管道或 `!` 掩盖，失败后下一步照样执行
@@ -669,57 +507,6 @@ verified_at: ""
 - 2026-10-29 更新（[ADR 0108](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0108-layer0-check-in-repository-and-fast-mode.md)，Andy 同意）：快速模式下钩子直接放行、云端会话根本没有检查脚本，是这几次又漏掉的原因。检查脚本原样（SHA-256 `0b66a9ec…`）放进仓库 `scripts/layer0-tests/check-layer0-tests.py`，钩子放在 `scripts/git-hooks/`，`npm run check` 把 `core.hooksPath` 指过去；快速模式下也检查。复现：对快速模式下漏跑的提交 `bfa6162` 运行 `check-commit`，以 `L0_RELATED_TESTS_UNDECLARED` 拒绝并点名当时漏掉的 [test/integration/sqlite-sandbox-execution-v2.test.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/test/integration/sqlite-sandbox-execution-v2.test.ts)，用时约 1.2 秒；`test/tooling/layer0-hooks.test.mjs` 用旧的“快速模式放行”钩子会失败，换新钩子通过。
   - 限制：只证明声明里包含推导出的文件，不证明它们真的跑过并通过；经包名引用又不整体替换的测试（2026-12-22 起，引用“包名/子入口”、而那个子入口的导出有增删的，已能找到；引用整个包的仍找不到）、经上层调用者到达的场景测试、按构建产物路径引用的产品路径测试找不到，仍靠写方案的人判断和第 2 层；改 `test/fixtures/` 下的辅助文件不要求引用者；钩子只在本机生效，新克隆要按[代理工具 Runbook](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/runbooks/agent-tooling-runbook.md#procedure) 安装。
 - 2026-11-08 又一次（PR #282，I-84）：改了 [apps/agent-service/src/production-sandbox-tool-result.ts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-tool-result.ts) 里给模型看的上限说明，第 0 层只跑了直接引用它的那几个文件，没跑 `apps/agent-service/test/prompt-catalog.unit.test.ts`。那条门槛扫 `apps/*/src`、`packages/*/src` 下所有字符串字面量，发现提示词标记词（`你是`、`只返回`、`只输出`、`不要编造` 等）出现在提示词目录之外就失败；新写的那句「请改成只输出需要的部分」带了 `只输出`，以 `PROMPT_OUTSIDE_CATALOG apps/agent-service/src/production-sandbox-tool-result.ts:162 只输出` 失败。它按路径扫源码、不 import 被改的文件，所以 `check-layer0-tests.py derive` 推不出它，三轮模型复核读的是改动差异也没有发现，直到合并前跑整个 `apps/agent-service/test` 才暴露。处理：那句改成「请缩小输出范围后重试」，门槛恢复通过。教训：凡是改了会发给模型或显示给用户的固定文字，第 0 层清单里必须手工加上按路径扫源码的门槛（`apps/agent-service/test/prompt-catalog.unit.test.ts`、`npm run check:glossary`），`derive` 永远找不到这一类，因为它们按路径扫源码、不 import 被改的文件。（原来这里还列了 test/tooling/safe-tool-reason-codes.test.mjs，它比对界面原因码白名单的两份拷贝；PR #312 把白名单合成一处导出之后这个文件已删除。）
-
-[回到目录](#编码代理反复犯的错误)
-
-<a id="copied-packet-stale-names"></a>
-
-## 复制上一次操作包时留下旧文件和旧文件名
-
-- 反复出现的情况：第十次上线的操作包（把新版本装到生产机所需的脚本、配置和检查的整套文件）是复制第九次的再改出来的，复制时有几处没跟着改，上线时才发现。
-- 发生记录：
-  - 2026-10-26 第一次尝试：`acceptance/cloud/probe-source` 里有 3 个探针源文件（上线前在生产机上试运行沙箱工具的测试程序）还是第九次的版本，S6 验收失败后自动回退。
-  - 2026-10-26 冻结前复查：`systemd/S7-startup-readback.mjs` 里的 `memoryPath` 还是第九次的值，上线前发现并改成 `memory-engine-production`。
-  - 2026-10-26 第四次尝试：`systemd/S7-switch-start-readback.py` 读取数据库升级后的记录时仍用第九次的文件名 s7-catalog-after51.json；第十次把数据库升到第 55 版，写出的文件叫 s7-catalog-after55.json。S7 切换启动时报 `TENTH_SWITCH_MAINTENANCE_EVIDENCE_CHANGED:s7-catalog-after51.json`，自动回退，服务停了约 17 分钟。
-- 第三次的根因：前两次之后只是逐个改掉发现的文件，没有检查“后面的步骤要读的文件，前面的步骤到底会不会写出来”。`check-packet-consistency.py`（`deploy.sh` 上线前必跑的操作包自检）只核对文件哈希和引用，不核对步骤之间交接的文件名。
-- 硬约束（2026-10-26）：
-  - `check-packet-consistency.py` 新增 `EVIDENCE_NAME_WITHOUT_PRODUCER`：对 `systemd/S7-switch-start-readback.py` 和 `systemd/S7-startup-readback.mjs`，找出它们读取的每个 `s<数字>…json` 文件名，要求这个名字由脚本自己写出（`retain_json`），或出现在操作包里另一个脚本（`.py`、`.mjs`、`.sh`、`.sql`，不含 `fixtures`），或是 `run-maintenance.mjs` 按步骤名拼出的 `<步骤名小写>-result.json`。找不到就报错，`deploy.sh` 拒绝上线（退出码 3），`rollback.sh` 也拒绝运行。
-  - 验证：放回第四次的旧文件时，检查报 `EVIDENCE_NAME_WITHOUT_PRODUCER systemd/S7-switch-start-readback.py s7-catalog-after51.json` 并以 1 退出；改成 `after55` 后这一项消失。
-  - 位置：检查脚本在操作包 `.ci-output/production/2026-10-26-tenth-change-packet-01/inputs/` 里（`.ci-output/` 不进仓库）。以后复制这个操作包做第十一次时，检查会一起带过去。
-  - 限制：只覆盖这两个读取脚本；从第九次复制来、名字仍然合法但内容已过时的文件（例如第一次尝试的探针源文件）这项检查发现不了，那一类靠 `check-packet-consistency.py` 已有的哈希核对和 Hermes 上的 16 项操作包检查。
-- 再次发生（2026-10-26，第十二次上线第一次尝试）：
-  - `systemd/S7-switch-start-readback.py` 核对原配置时还按第十一次的前提，要求原配置里读网页上限（`runPolicy.publicFetch.maximumBytes`）仍是 32768，再由它改成 102400；第十一次早已改成 102400。停服之后 S7 报 `TWELFTH_SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED`，新版本没有启动。同一份“新配置应该长什么样”的预期写了两遍：`maintenance/maintenance-common.mjs` 里的那份改了并且有测试，S7 的 Python 那份没改、也没有任何测试运行它。
-  - 自动回退随后失败：`scripts/delivery-mode/rollback.py` 按数据库版本拼步骤名和恢复点报告名（S9_RAW_RESTORE56、s3_copy56-result.json），而操作包里这些步骤一直叫 `S3_COPY51`、`S9_RAW_RESTORE51`、`S9_RAW_CONTROL51`。回退脚本的测试只拿第六次（数据库第 51 版）的操作包跑过，名字恰好对上。服务停了约 15 分钟，改正回退脚本后手动回退恢复。
-- 硬约束（2026-10-26，第二次）：
-  - `scripts/delivery-mode/test_rollback.py` 的 `PlanTest` 要求回退计划要跑的步骤都在操作包 `steps/run-step.py` 的步骤表里，恢复点报告名等于 `deploy.sh` 实际运行的那个 S3 步骤名加 `-result.json`。拿第十二次的操作包跑，旧的 `rollback.py` 让这项测试失败（S9_RAW_RESTORE56 不在步骤表里），改成固定的包内步骤名后通过（Hermes `himawari-tests/twelfth/rbt-new.log`）。
-  - 操作包新增 `systemd/verify-switch-config-fixtures.py`，twelfth-freeze-tools/run-packet-checks.sh 每次出包都跑：它从 S7 脚本里取出核对原配置的函数，用和 `maintenance/verify-fixtures.mjs` 同样形状的配置运行，要求算出的新配置与 `maintenance-common.mjs` 算出的逐字节相同，并要求 7 种旧值或缺项都被拒绝。对第一次尝试的 S7 脚本它报 `TWELFTH_SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED` 并以 1 退出，对改好的通过 9 项（Hermes `himawari-tests/twelfth/repro-old-s7.log`、`repro-new-s7.log`）。改好的函数还在生产机上只读核对过：对生产机的原配置，它算出的结果和维护脚本写出的 `s7-config-apply.json` 一致。
-  - 限制：这项出包检查和 run-packet-checks.sh 都在 `.ci-output/`（不进仓库），靠复制操作包带到下一次；`deploy.sh` 不会因为没跑出包检查而拒绝上线。
-- 为什么前两道硬约束还不够（2026-10-26）：两道都是“复制之后再查”，只能查出已经想到的那类旧值；它们本身也在 `.ci-output/`，靠复制带到下一次。把操作包搬进仓库时又发现一处没被任何检查发现的旧副本：包里带的 `scripts/operations/workspace-lifecycle-audit.mjs` 只认到数据库第 56 版，`main` 上的同名文件已改成认 57 版（提交 `bfa6162`），第十三次升库到 57 版时会在停服后失败。
-- 硬约束（2026-10-26，第三次，[ADR 0086](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0086-generate-release-packets-from-parameters.md)）：
-  - 操作包不再复制：仓库里的 `scripts/delivery-mode/make-packet.py` 用模板 `scripts/delivery-mode/packet-template/` 按参数生成。“第几次”、旧版本目录、原配置的模型上限和读网页上限从生产机只读读出，数据库版本和要补的迁移从生产 S0 读回和这个提交的代码推出，包里带的仓库文件副本按这个提交刷新。没填的占位、改写了要保留的表的迁移，都在出包时拒绝。
-  - 出包时在 Hermes 上跑 `scripts/delivery-mode/run-packet-checks.py`（16 项，升库时 17 项），任何一项不过就不出包；结果写进操作包的 `packet-checks.json`。`deploy.sh` 先运行 `generated-packet-gate.py`，操作包里没有生成器写的 `packet-parameters.json`、或 `packet-checks.json` 没记全部通过，就以退出码 6 停下（结果 `not-generated`），生产机上什么都不动。
-  - 验证：`scripts/delivery-mode/test_make_packet.py` 用第十二次的参数生成，除 21 个有意改动的文件外与第十二次冻结的操作包逐字节相同；把读网页上限换回手抄的旧值 32768 生成时，S7 的核对函数对真实形状的配置报 `TWELFTH_SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED`，按生产读出的值生成时通过。`test_deploy.py` 的三项 `[PG-1]` 用例：没有生成器记录、检查没全过或提交不符、升库却没跑升库检查，`deploy.sh` 都以 6 退出且一个上线步骤都没跑。
-  - 限制：手写这两个 JSON 文件也能通过上线前检查，这道检查拦的是“忘了用生成器”，不是有意绕过；生成器还没在 Mac 上连真实生产机和 Hermes 跑过一次完整出包。
-
-[回到目录](#编码代理反复犯的错误)
-
-<a id="release-without-browser-walkthrough"></a>
-
-## 上线验收只查了首页 200 没真点网页
-
-- 反复出现的情况：新版本上线后的验收（确认新版本能用的检查）只读回了服务端的状态，例如首页返回 200、服务在运行、配置和数据库版本对，没有人在真实浏览器里像 Andy 一样发一轮对话、打开设置页。新版本里用不了的地方，都是 Andy 自己用的时候才发现。
-- 发生记录（详细经过见 [工程案例集](engineering-casebook.md)）：
-  - 2026-10-25，案例 9“上下文窗口配错，长回答被截断”：上线验收没有发过长回答，Andy 让 Agent 写贪吃蛇时回答只剩一个字。
-  - 2026-10-25，案例 12“生产一直在跑 10 月 7 日的旧前端”：验收只测了服务端接口，没核对浏览器拿到的前端是不是新版，设置里的联网搜索开关点不动。
-  - 2026-10-26，案例“搜索已经结束，却被判‘失联’，整个服务卡 5 分钟”：上线后 Andy 搜新闻时卡住 5 分钟。
-  - 2026-10-26，第十一次上线（代码 `aa563155`）：验收读回首页 200 后结束。约 16 分钟后 Andy 报告：已经打开的页面在服务重启后，审批卡一直停在“正在加载权威状态”，页面显示“部分执行记录暂不可读取”，设置里“允许联网搜索”勾不上，之前给过的搜索许可也失效了。
-- 为什么要紧：每一次都是生产上的新版本对 Andy 完全或部分不能用，Andy 要自己当测试员，然后再等一次修复和上线。
-- 第三次的根因：前几次之后只修了各自的那个问题（更新前端目录、改上下文窗口），并在上线脚本里多读回几项服务端的值；从来没有一步要求“在浏览器里打开这个版本，按用户的用法走一遍”。`deploy.sh`（上线脚本）对这件事没有任何条件，代理只读回服务端状态就能上线。
-- 硬约束（2026-10-26）：
-  - 2026-11-30 这道检查整个删掉：它点的是要删的网页（ADR 0309），Andy 2026-11-27 定 CI 不再跑网页浏览器检查，它还在上线时偶发超时挡住上线；App 的端到端验收改由 `.github/workflows/apple.yml` 跑 `clients/apple/scripts/e2e.sh`。原先的做法：`scripts/delivery-mode/deploy.sh` 在上线前检查之前先核对操作包里的 browser-acceptance/walkthrough.json，其中的 `artifactSha256` 必须等于操作包 inputs/bindings.json 里候选安装包的 `candidate.archiveSha256`，并且 7 项检查都记为通过：首页打开并登录（`accept-homepage`）、设置里“允许联网搜索”能勾上（`accept-search-toggle`）、搜新闻有带网址的结果且过程里有“搜索网页”这一步（`accept-news-search`）、长回答从第 1 段到最后一段都显示（`accept-long-answer`）、模型跑一条统计行数的命令并在回答里看到命令真实算出的结果（`accept-run-command`，2026-10-29 因 I-10 加入）、记忆页能打开且没有报错（`accept-memory-page`）、服务重启后已经打开的页面仍能用开关和搜索（`accept-after-restart`）。缺文件、安装包对不上、任何一项没通过，`deploy.sh` 以退出码 5 停下，结果为 `no-browser-acceptance`，生产机上什么都不动。
-  - 这个文件只能由产品路径测试 product-path-browser.test.ts（网页走查，2026-12-02 已删） 里的“release acceptance in a real browser”写出：它在 Hermes 上把这个安装包装好，用 Chromium 打开真实页面，联网搜索走真实的 Exa 服务，测试结束时写出结果文件，再原样复制到操作包里。
-  - 验证：`scripts/delivery-mode/test_deploy.py` 新增三项，缺文件、换了安装包、一项失败或缺一项时 `deploy.sh` 都以 5 退出且一个上线步骤都没跑（Hermes `news-latency/evidence/ck13/` 与 `ck16/`，`test-deploy-rc=0`）。第十一次的操作包没有这份文件，检查报 BROWSER_ACCEPTANCE_MISSING 并拒绝（`ck13/`，`gate-eleventh-rc=1`）。同一个网页验收对第十一次的安装包 `aa563155` 重现了 Andy 遇到的问题：前五项通过，“服务重启后已经打开的页面”这一项在设置里等了 60 秒开关仍勾不上，测试失败（`pp15-old-accept/`）；对修好的 `470b6d30` 六项全部通过（`pp15-new-accept/`，2026-10-26T10:41:56Z），第十二次操作包带着这份结果通过了检查。
-  - 限制：网页验收用的是按脚本回答的模拟模型，证明不了生产上真实模型的配置和生产机的网络；生产上的读回和 Andy 的试用仍然要做。验收每次从新装的数据开始，测不出“上线前已经给过的搜索许可在新版本里失效”这类和旧数据有关的问题，这一类靠 `test/integration/public-search-authorization.test.ts` 覆盖。检查只看文件内容，手写一份同样内容的文件也能通过，所以只能复制测试写出的那份。
 
 [回到目录](#编码代理反复犯的错误)
 

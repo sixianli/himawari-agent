@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md, docs/adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md"
 date: "2026-12-25"
-covers: "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/service-main.ts, packages/persistence-sqlite/src/schema-catalog.ts"
+covers: "scripts/deploy/pair-supervisor.mjs, apps/agent-service/src/service-main.ts, packages/persistence-sqlite/src/schema-catalog.ts"
 verified_at: a3f705d778276632dab441d539cb70d267a7d51c
 ---
 
@@ -43,7 +43,7 @@ verified_at: a3f705d778276632dab441d539cb70d267a7d51c
 ## 前提
 
 1. 执行进程里一个工具都没有：ADR 0298「进程和历史」写“执行进程里现在一个工具都没有，只剩启动、握手和存活检查”；代码在 `apps/execution-worker/src/service-main.ts`。
-2. 它退出会带倒整个服务：`scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs` 的 `childEnded` 对正在服务的那一对，任一个退出就 `stop(1, ...)`。服务的健康检查也要它在（`apps/agent-service/src/service-main.ts` 的 `WORKER_NOT_READY`）。
+2. 它退出会带倒整个服务：[scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs) 的 `childEnded` 对正在服务的那一对，任一个退出就 `stop(1, ...)`。服务的健康检查也要它在（`apps/agent-service/src/service-main.ts` 的 `WORKER_NOT_READY`）。
 3. 占用内存：2026-12-25 13:31 JST 生产读数，执行进程 137,024 KB（[运行 51724030732](https://github.com/sixianli/himawari-agent/actions/runs/51724030732)）。
 4. 旧表行数：2026-12-23 20:47 JST 生产读数，`capability_declarations` 3 行，其余 21 张 0 行（[运行 51324410683](https://github.com/sixianli/himawari-agent/actions/runs/51324410683)）。删之前再读一次。
 5. 两份旧程序删不掉：上线日志里 `CLEANUP_KEPT named-by-database:capability_declarations.record_json` 留着 `2026-12-11-c927cfb89983d` 和 `2026-12-11-cb3017693d631`（[运行 51734783358](https://github.com/sixianli/himawari-agent/actions/runs/51734783358)）。

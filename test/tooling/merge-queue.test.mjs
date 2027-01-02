@@ -1879,7 +1879,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         "scripts/ci/required.mjs",
         "scripts/ci/run.mjs",
         "DELIVERY_MODE",
-        "scripts/delivery-mode/deploy.sh",
+        "scripts/delivery-mode/ci-deploy.sh",
         "docs/ci/a.md",
       ]),
     ).toEqual([

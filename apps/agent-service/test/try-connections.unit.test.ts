@@ -8,10 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type ConnectionTry, runTryConnections } from "../src/try-connections.js";
 
 const TEMPLATE = fileURLToPath(
-  new URL(
-    "../../../scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json",
-    import.meta.url,
-  ),
+  new URL("../../../scripts/delivery-mode/rehearsal/production-shape-config.json", import.meta.url),
 );
 const KEY = ["go", "fixture", "key"].join("-");
 const FLASH = "deepseek-v4.1-flash";

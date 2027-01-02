@@ -17,9 +17,7 @@
       "capabilityRef": "himawari.pi-coding",
       "capabilityVersion": "1.0.0",
       "maximumBytes": 4096,
-      "enabledTools": [
-        "read"
-      ]
+      "enabledTools": ["read"]
     }
   },
   "http": {
@@ -44,9 +42,7 @@
       "version": "magpie-group-himawari-main",
       "disclosure": "external_remote",
       "secretRef": "magpie-key",
-      "capabilities": [
-        "text"
-      ],
+      "capabilities": ["text"],
       "cost": {
         "input": 0.45,
         "output": 1.8,
@@ -58,10 +54,7 @@
       "api": "openai-completions",
       "reasoning": true,
       "reasoningRequired": false,
-      "input": [
-        "text",
-        "image"
-      ],
+      "input": ["text", "image"],
       "contextWindow": 1000000,
       "maxTokens": 32768,
       "baseUrl": "http://127.0.0.1:8317/v1"
@@ -74,9 +67,7 @@
       "version": "onnx-int8-v1",
       "disclosure": "local_only",
       "secretRef": null,
-      "capabilities": [
-        "embedding"
-      ],
+      "capabilities": ["embedding"],
       "cost": {
         "input": 0,
         "output": 0,

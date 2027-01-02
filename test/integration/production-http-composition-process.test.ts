@@ -802,10 +802,7 @@ async function startSupervisedPair(env: NodeJS.ProcessEnv) {
   const supervisor = spawn(
     process.execPath,
     [
-      path.join(
-        repositoryRoot,
-        "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
-      ),
+      path.join(repositoryRoot, "scripts/deploy/pair-supervisor.mjs"),
       ...["--prefix", await writeRelease("serving")],
       ...["--config", configurationPath],
       ...["--handover-file", handoverFile],

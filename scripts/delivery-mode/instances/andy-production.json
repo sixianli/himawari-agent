@@ -8,7 +8,6 @@
     "config": "/etc/himawari/config.json",
     "stateRoot": "/var/lib/himawari/state",
     "releasesRoot": "/opt/himawari/releases",
-    "operationsRoot": "/opt/himawari/operations",
     "nodePath": "/opt/himawari/node/bin/node"
   },
   "configTargets": {
@@ -256,12 +255,6 @@
         "version": "v1"
       }
     }
-  },
-  "deployProgram": "folder",
-  "onDeployFailure": "rollback",
-  "materialCache": {
-    "minBytes": 16777216,
-    "maxBytes": 1073741824
   },
   "startupReadyBudgetSeconds": 90,
   "handoffProbe": {

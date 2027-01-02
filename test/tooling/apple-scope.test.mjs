@@ -261,7 +261,7 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     expect(
       endToEndPlan(["apps/agent-service/test/__prompt_golden__/chat.identity.txt"], workspaces),
     ).toBe("run");
-    expect(endToEndPlan(["scripts/delivery-mode/make-packet.py"], workspaces)).toBe("skip");
+    expect(endToEndPlan(["scripts/deploy/deploy.py"], workspaces)).toBe("skip");
   });
   it("说不清时宁可跑：改动或工作区读不出、引用关系算不出", async () => {
     expect(endToEndPlan(null, workspaces)).toBe("run");

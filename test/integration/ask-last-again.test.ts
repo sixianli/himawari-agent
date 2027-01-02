@@ -14,10 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runAskLastAgain } from "../../apps/agent-service/src/ask-last-again.ts";
 
 const TEMPLATE = fileURLToPath(
-  new URL(
-    "../../scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json",
-    import.meta.url,
-  ),
+  new URL("../../scripts/delivery-mode/rehearsal/production-shape-config.json", import.meta.url),
 );
 const KEY = ["gateway", "fixture", "key"].join("-");
 const SAID_ALOUD = ["Tulip", "4471", "boat"].join("-");

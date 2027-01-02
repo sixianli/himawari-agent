@@ -45,12 +45,11 @@ describe("platform assumption inventory", () => {
       "scripts/ci/policy.mjs": 'const member = { os: "linux", arch: "x64" };\n',
       "scripts/tools.json": '{ "filename": "actionlint_linux_amd64.tar.gz", "cpu": "X86_64" }\n',
       "scripts/probe.mjs":
-        'assert.equal(hostname(), "hermes-home");\nassert.equal(hostname(), "__PKT_HOSTNAME__");\nassert.equal(hostname(), receipt.host);\nassert.equal(receipt.host, hostname(), "__PKT_LABEL_UPPER___HOST_CHANGED");\nconst who = { host: hostname(), "actor": 1 };\n',
+        'assert.equal(hostname(), "hermes-home");\nassert.equal(hostname(), receipt.host);\nassert.equal(receipt.host, hostname(), "HOST_CHANGED");\nconst who = { host: hostname(), "actor": 1 };\n',
       "scripts/probe.py": "assert socket.gethostname()=='hermes-home'\n",
       ".github/workflows/ci.yml":
         "      - key: linux-x64\n        arch: x64\n        arch: x64-musl\n        arch: x64_foo\n        arch: x64foo\n        arch: x641\n",
-      "scripts/runner.sh":
-        '[ "$(hostname)" = "$RUNNER_HOST" ] || exit 68\n[ "$(hostname)" = "__PKT_HOSTNAME__" ] || exit 68\necho "on $(hostname)"\n',
+      "scripts/runner.sh": '[ "$(hostname)" = "$RUNNER_HOST" ] || exit 68\necho "on $(hostname)"\n',
       "test/qualification/evidence/rehearsal.py": "assert socket.gethostname()=='hermes-home'\n",
       "packages/a/Dockerfile": "FROM --platform=linux/amd64 node:22\n",
       "packages/a/NOTES": "x86_64\n",

@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0193-memory-is-visible-to-the-model.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0196-index-sensitive-memory-after-masking-and-stop-idle-archiving.md"
 date: "2026-11-24"
-covers: "apps/agent-service/src/production-memory-recall.ts, packages/application/src/services/owner-profile-service.ts, packages/prompt-catalog/src/chat.ts, scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json"
+covers: "apps/agent-service/src/production-memory-recall.ts, packages/application/src/services/owner-profile-service.ts, packages/prompt-catalog/src/chat.ts, scripts/delivery-mode/rehearsal/production-shape-config.json"
 verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 ---
 
@@ -34,7 +34,7 @@ Himawari 现在由程序和单独的模型调用替主模型（和 Andy 对话�
 
 ## 前提
 
-1. 每轮程序搜 20 条、最多带 5 条：`scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json` 第 14、15 行是 `"memoryLimit": 20`、`"maxSelectedMemories": 5`。
+1. 每轮程序搜 20 条、最多带 5 条：[scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json](https://github.com/sixianli/himawari-agent/blob/df23db950a/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json) 第 14、15 行是 `"memoryLimit": 20`、`"maxSelectedMemories": 5`。
 2. 主人资料块：`packages/application/src/services/owner-profile-service.ts` 第 20、24 行是 `OWNER_PROFILE_CHARACTER_BUDGET = 2000`、`PROFILE_MINIMUM_IMPORTANCE = 600`。
 3. 召回给的旧对话只有摘要：`apps/agent-service/src/production-memory-recall.ts` 返回 `{ day, source, summary: text }`，text 是每日摘要正文。
 4. 主模型被告知自己不能记：`packages/prompt-catalog/src/chat.ts` 第 17 行“主人告诉你的事，系统会在本轮回答后尝试整理进长期记忆，但整理可能失败，你看不到结果”。

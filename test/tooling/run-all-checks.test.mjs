@@ -57,14 +57,14 @@ describe("npm run check", () => {
     const lines = [];
     const output = numbered(150).join("\n");
     const status = await runAllChecks(
-      ["check:delivery-deploy", "lint"],
+      ["check:delivery-host", "lint"],
       (name) =>
         name === "lint" ? { status: 0, output: "fine" } : { status: 1, output: `${output}\n` },
       (line) => lines.push(line),
     );
     expect(status).toBe(1);
     const start = lines.indexOf(
-      `CHECK_FAILED_OUTPUT check:delivery-deploy last ${FAILED_OUTPUT_BUDGET - 1} lines`,
+      `CHECK_FAILED_OUTPUT check:delivery-host last ${FAILED_OUTPUT_BUDGET - 1} lines`,
     );
     expect(start).toBeGreaterThan(lines.indexOf("CHECK_SUMMARY 1 of 2 steps failed"));
     expect(lines.slice(start + 1)).toEqual(numbered(150).slice(-(FAILED_OUTPUT_BUDGET - 1)));
@@ -295,10 +295,7 @@ describe("npm run check", () => {
     const names = stepNames(manifest.scripts["check:steps"]);
     expect(names).toContain("check:boundaries");
     for (const [name, file] of [
-      ["check:delivery-packet", "test_make_packet.py"],
-      ["check:delivery-deploy", "test_deploy.py"],
-      ["check:delivery-rollback", "test_rollback.py"],
-      ["check:delivery-cleanup", "test_release_cleanup.py"],
+      ["check:delivery-host", "test_host_checks.py"],
       ["check:untested-claims", "test_untested_claims.py"],
     ]) {
       expect(names).toContain(name);

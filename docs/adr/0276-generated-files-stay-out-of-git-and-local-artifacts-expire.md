@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-11-15"
-covers: "clients/apple/README.md, clients/apple/scripts/mac-ui-review.sh, clients/apple/scripts/ui-review.sh, clients/apple/ui-review/.gitignore, scripts/delivery-mode/make-packet.py, scripts/disk-hygiene/install-schedule.sh, scripts/disk-hygiene/prune-rebuildable.py, scripts/disk-hygiene/retention.json"
+covers: "clients/apple/README.md, clients/apple/scripts/mac-ui-review.sh, clients/apple/scripts/ui-review.sh, clients/apple/ui-review/.gitignore, scripts/disk-hygiene/prune-local.py, scripts/disk-hygiene/install-schedule.sh, scripts/disk-hygiene/prune-rebuildable.py, scripts/disk-hygiene/retention.json"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -103,7 +103,7 @@ Mac 克隆里的本机产物：
 | --- | --- | --- |
 | Xcode 编译缓存 | 所有 Xcode 编译统一走一个包装脚本，缓存按平台固定在 `~/Library/Caches/himawari/DerivedData/<ios、mac、watch>`，跨 PR 复用（增量编译也更快）；包装脚本对每个平台加文件锁，两个编译不会同时写同一份缓存。不再每个 PR 新建 `dd-*`。超过期限没用过、也没有被锁住的缓存目录，和遗留的 `$TMPDIR/dd-*`、仓库里的 `ui-review/DerivedData*`，由回收脚本删掉 | 7 天 |
 | git 工作副本 | 先 `git worktree prune`；其余用 `git worktree list --porcelain -z` 逐个判断，只有同时满足以下全部条件才 `git worktree remove`（不加 `--force`）：没加锁；没有未提交和未跟踪的改动，被忽略的文件只有 `node_modules`、`dist`、`coverage` 这类可重建目录；分支的提交都已在 `origin/main` 里；超过期限没改动；没有进程以它为当前目录；不在保留清单里（上线用的 `../himawari-deploy-wt`、`.ci-output/worktrees` 默认在清单里）。不满足的只列出，不删。不是 git 登记过的副本（例如 `.cb-delegate` 下的目录若不是）只列出 | 3 天 |
-| 旧上线包 | 每个 `production/` 下按日期最新的几个上线包完整保留（当前在服务的和它的回滚目标是最近上线的两个，默认多留一个给“已打包还没上线”的）；另外，`run-logs/deploy-*.log` 里有 `DEPLOY_RESULT {"result":"passed"` 的包按日期最新的两个也完整保留（它们是在服务的版本和回滚目标，`rollback.sh` 要用同一个包目录），不管后面又打了多少个没上线的包；更旧的只删大于上限、又不是日志和报告（`.log`、`.md`、`.txt`）的文件，24 小时内改过的不动（照服务器上 `release-cleanup.py` 删大证据文件的做法） | 保留 3 个，大文件线 1MB |
+| 旧上线包（2027-01-02 起不再产生，只清以前留下的） | 每个 `production/` 下按日期最新的几个上线包完整保留（当前在服务的和它的回滚目标是最近上线的两个，默认多留一个给“已打包还没上线”的）；另外，`run-logs/deploy-*.log` 里有 `DEPLOY_RESULT {"result":"passed"` 的包按日期最新的两个也完整保留（它们是在服务的版本和回滚目标，当时的回滚脚本要用同一个包目录），不管后面又打了多少个没上线的包；更旧的只删大于上限、又不是日志和报告（`.log`、`.md`、`.txt`）的文件，24 小时内改过的不动 | 保留 3 个，大文件线 1MB |
 | `.ci-output/handoff`、`tool-execution-audit` 等证据目录 | 只报告大小、日期、有没有被文档引用，不自动删；删不删由 Andy 定（见下一节第 2 项）。`handoff/scripts` 永远不动 | — |
 | `.ci-output/tools` 工具缓存 | 不动：每次检查都要用 | — |
 

@@ -13,9 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-const supervisor = path.resolve(
-  "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
-);
+const supervisor = path.resolve("scripts/deploy/pair-supervisor.mjs");
 const asRoot = process.getuid?.() === 0;
 const serviceAccount = asRoot ? { uid: 65534, gid: 65534 } : {};
 const running = [];

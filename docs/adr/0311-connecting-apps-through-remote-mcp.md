@@ -76,7 +76,7 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_an_app_connections_target_adds_the_connection_and_its_secret_reference_only」 | |
+| 1 | 已做 | `scripts/deploy/test_config_targets.py`「test_an_app_connections_target_adds_the_connection_and_its_secret_reference_only」 | |
 | 2 | 已做 | `test/integration/app-connections.test.ts`「signs in with PKCE and the resource parameter, keeps the tokens sealed, and calls the app's tools」；`test/integration/app-connections.test.ts`「still connects when the server restarted during sign-in, whether GitHub had answered yet or not」；`test/integration/app-connections.test.ts`「[reverse] another device, a refusal, a replayed or forged state, an unknown app or an expired sign-in never connects」 | |
 | 3 | 已做 | `test/integration/app-connections.test.ts`「signs in with PKCE and the resource parameter, keeps the tokens sealed, and calls the app's tools」；`clients/apple/Tests/HimawariManageTests/ConnectionsStoreTests.swift`「testDisconnectingAnAppAsksTheServerAndReloads」 | |
 | 4 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |

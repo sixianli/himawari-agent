@@ -121,11 +121,10 @@ echo "DEPLOY_ENTRY_CHECKED_OUT $commit"
 [[ -f "$checkout/scripts/delivery-mode/release-package/package.py" ]] || refuse COMMIT_BEFORE_PACKAGES "$commit was made before releases came as a ready package, and this machine no longer builds; deploy a newer commit" 65
 [[ -x "$node_home/bin/node" ]] || refuse NODE_MISSING "no node under $node_home/bin; run scripts/install/first-install.sh first" 70
 
-export PATH="$here/shim:$node_home/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$node_home/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export HIMAWARI_PACKET_HOST="${HIMAWARI_DEPLOY_LOCAL_HOST:-127.0.0.1}"
 export HIMAWARI_DEPLOY_COMMIT="$commit"
 export HIMAWARI_DEPLOY_SINCE="$since"
 export HIMAWARI_DEPLOY_FORCE="$force"
-export HIMAWARI_DEPLOY_OUTPUT_ROOT="$base/production"
 cd "$checkout" || exit 70
 exec bash scripts/delivery-mode/ci-deploy.sh <&7 7<&-
