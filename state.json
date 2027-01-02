@@ -732,10 +732,66 @@
         "units": [
           "audit:3/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53251472809",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:3/12",
+            "state": "failed",
+            "scenes": [
+              "next-23-chat-phone-card",
+              "next-23-chat-phone-card-later",
+              "next-23-phone-live",
+              "next-23-phone-live-question",
+              "next-23-phone-live-speaking",
+              "next-23-phone-lock-screen"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-19-project-done",
+              "next-19-project-lacking",
+              "next-19-project-working",
+              "next-19-project-output",
+              "next-19-project-changes",
+              "next-19-project-lines",
+              "next-19-project-plan",
+              "next-19-project-plan-empty"
+            ],
+            "seconds": {
+              "next-20-her-no-mailbox": 88,
+              "next-23-phone": 51,
+              "next-23-phone-off": 59,
+              "next-23-phone-calls": 33,
+              "next-23-phone-calls-empty": 36,
+              "next-23-phone-call": 66,
+              "next-23-phone-message": 58,
+              "next-23-phone-shops": 33,
+              "next-23-phone-shops-empty": 36,
+              "next-23-phone-limit": 65,
+              "next-23-her-no-phone": 66,
+              "next-23-chat-phone-card": 96,
+              "next-23-chat-phone-card-later": 141,
+              "next-23-phone-live": 85,
+              "next-23-phone-live-question": 149,
+              "next-23-phone-live-speaking": 82,
+              "next-23-phone-lock-screen": 65,
+              "next-10-her-name": 66,
+              "next-10-her-model": 35,
+              "next-10-her-model-refused": 59,
+              "next-22-her-model-automatic": 71,
+              "next-22-her-model-refused-list": 51,
+              "next-22-her-model-jobs": 35,
+              "next-22-her-model-jobs-unexamined": 37,
+              "next-22-her-model-job": 53,
+              "next-14-her-appearance": 32,
+              "next-14-her-bubble-color": 51,
+              "next-15-her-files": 54,
+              "next-19-projects": 33,
+              "next-19-her-with-projects": 50
+            }
+          }
+        ],
         "scenes": [
           "next-20-her-no-mailbox",
           "next-23-phone",
@@ -6180,7 +6236,8 @@
     "53241784556",
     "53248574421",
     "53248576215",
-    "53252162350"
+    "53252162350",
+    "53251472809"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
