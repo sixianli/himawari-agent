@@ -1458,10 +1458,68 @@
         "units": [
           "audit:10/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53295488476",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:10/12",
+            "state": "failed",
+            "scenes": [
+              "next-23-jobs-finished",
+              "next-26-answer-out-of-sight",
+              "next-26-answered-below",
+              "next-31-tasks-waiting"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-31-tasks-many",
+              "next-31-chat-empty",
+              "next-31-tasks-empty",
+              "19-senses-6-share-sheet",
+              "19-senses-6b-share-too-many",
+              "19-senses-6d-share-entry-off",
+              "19-senses-6e-share-removed",
+              "19-senses-6f-share-unpaired",
+              "19-senses-6g-share-app-language",
+              "19-senses-6h-share-said-before",
+              "19-senses-6i-share-first-time-on-a-site",
+              "19-senses-6j-share-exported-chat"
+            ],
+            "seconds": {
+              "23-listen-5": 90,
+              "23-listen-6": 71,
+              "next-21-browser-opening": 53,
+              "next-21-browser-unanswered": 49,
+              "next-21-browser-refused": 51,
+              "next-21-browser-on-phone": 66,
+              "next-21-browser-slider": 50,
+              "next-22-browser-working": 49,
+              "next-22-chat-on-your-mac": 63,
+              "next-22-chat-ordinary-step": 61,
+              "next-23-jobs-waiting": 73,
+              "next-23-jobs-working": 61,
+              "next-23-jobs-queued": 48,
+              "next-23-jobs-failed": 45,
+              "next-23-jobs-finished": 54,
+              "next-23-jobs-several": 95,
+              "next-24-words-joined": 59,
+              "next-24-words-separate": 43,
+              "next-24-words-held": 60,
+              "next-24-words-just-done": 59,
+              "next-26-two-questions": 52,
+              "next-26-answer-out-of-sight": 67,
+              "next-26-answered-below": 49,
+              "next-31-chat-busy": 70,
+              "next-31-tasks-busy": 70,
+              "next-31-chat-waiting": 71,
+              "next-31-tasks-waiting": 164,
+              "next-31-chat-quiet": 68,
+              "next-31-tasks-quiet": 54,
+              "next-31-chat-many": 69
+            }
+          }
+        ],
         "scenes": [
           "23-listen-5",
           "23-listen-6",
@@ -6631,7 +6689,8 @@
     "53290542331",
     "53292238182",
     "53292236325",
-    "53295767712"
+    "53295767712",
+    "53295488476"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
