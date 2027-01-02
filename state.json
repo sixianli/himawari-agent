@@ -1055,10 +1055,61 @@
         "units": [
           "audit:6/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53267912456",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:6/12",
+            "state": "failed",
+            "scenes": [
+              "next-8-background-reading-back",
+              "next-8-background-sheet"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-8-background-subthread",
+              "next-8-background-exchanges",
+              "next-8-background-quiet",
+              "next-8-background-own",
+              "next-8-background-own-quiet",
+              "next-8-tasks",
+              "next-8-tasks-round-split"
+            ],
+            "seconds": {
+              "next-14-her-developer-hang": 83,
+              "next-14-her-developer-memory": 64,
+              "next-14-her-developer-memory-clean": 56,
+              "next-14-her-developer-run": 65,
+              "next-14-her-developer-step": 67,
+              "next-14-her-developer-step-materials": 139,
+              "next-14-her-developer-step-tools": 77,
+              "next-14-her-developer-step-tools-merged": 63,
+              "next-14-her-developer-cache": 61,
+              "next-14-her-developer-cache-clean": 57,
+              "next-14-her-developer-miss": 56,
+              "next-14-her-developer-misscall": 57,
+              "next-14-her-developer-money": 67,
+              "next-14-her-developer-server": 51,
+              "next-14-her-developer-calm": 66,
+              "next-14-her-developer-ttft-few": 56,
+              "next-14-her-developer-run-sent": 61,
+              "next-14-her-developer-runs": 55,
+              "next-14-her-developer-proactive": 59,
+              "next-14-her-developer-errands": 51,
+              "next-14-her-developer-jobs": 61,
+              "next-14-her-developer-recall": 100,
+              "next-14-her-developer-changes": 73,
+              "next-14-her-developer-toolerror": 58,
+              "next-14-her-developer-toolerror-none": 49,
+              "next-6-chat-empty": 46,
+              "next-8-background": 77,
+              "next-8-background-none": 69,
+              "next-8-background-reading-back": 99,
+              "next-8-background-sheet": 110
+            }
+          }
+        ],
         "scenes": [
           "next-14-her-developer-hang",
           "next-14-her-developer-memory",
@@ -6354,7 +6405,8 @@
     "53258040986",
     "53261560104",
     "53261573419",
-    "53264876824"
+    "53264876824",
+    "53267912456"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
