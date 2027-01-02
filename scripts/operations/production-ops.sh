@@ -2573,6 +2573,49 @@ for count, first, last, said in sorted(kinds.values(), key=lambda kind: -kind[0]
     print("%s count=%d first=%s last=%s said=%s" % (sys.argv[1], count, first or "unknown", last or "unknown", said[:400]))' "$@"
 }
 
+slow_database() {
+  "$python_bin" -I -c 'import collections, datetime, json, re, sys
+KINDS = {"sqlite.slow_operation": "slow", "sqlite.write_stuck": "stuck", "sqlite.checkpoint": "checkpoint"}
+OFF, ON = ("Stopped ", "Finished ", "Failed "), ("Starting ", "Started ")
+ran, began = [], {}
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    try:
+        entry = json.loads(line)
+        unit, said, at = entry["UNIT"], str(entry["MESSAGE"]), int(entry["__REALTIME_TIMESTAMP"]) / 1e6
+    except (ValueError, KeyError, TypeError):
+        continue
+    if said.startswith(ON):
+        began.setdefault(unit, at)
+    elif said.startswith(OFF) and unit in began:
+        ran.append((unit, began.pop(unit), at))
+ran.extend((unit, at, float("inf")) for unit, at in began.items())
+name = lambda value: value if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.:-]*", value) else "unknown"
+plain = lambda value: re.sub(r"[^A-Za-z0-9_.,-]", "", str(value).replace(" ", "-")) or "none"
+days, long = collections.defaultdict(list), []
+for line in sys.stdin:
+    if "\"event\":\"sqlite." not in line:
+        continue
+    try:
+        event = json.loads(line[line.index("{"):])
+        if event["event"] not in KINDS:
+            continue
+        stuck = event["event"] == "sqlite.write_stuck"
+        took = float(event.get("runMs") or event.get("waitedMs") or 0)
+        ended = datetime.datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (ValueError, KeyError, TypeError):
+        continue
+    if event["event"] != "sqlite.checkpoint":
+        days[event["timestamp"][:13]].append((stuck, took))
+    if took >= 1000:
+        during = [unit.removesuffix(".service") + "+" + str(round(ended - start)) + "s" for unit, start, end in ran if start <= ended and end >= ended - took / 1000]
+        long.append("at=%s kind=%s ms=%d operation=%s waitingIn=%s ioPressure10s=%s dirtyKb=%s running=%s" % (event["timestamp"], KINDS[event["event"]], took, name(event.get("operation")), plain(",".join(map(str, event.get("waitingIn") or []))), plain(event.get("ioPressure10s", "unknown")), plain(event.get("dirtyKb", "unknown")), ",".join(during) or "none"))
+for hour, events in sorted(days.items()):
+    print("OPS_BACKUP_SLOW_DATABASE hour=%s over500ms=%d over1000ms=%d stuckWrites=%d longestMs=%d" % (hour, len(events), sum(ms >= 1000 for _, ms in events), sum(stuck for stuck, _ in events), max(ms for _, ms in events)))
+for said in long[-60:]:
+    print("OPS_BACKUP_SLOW_OPERATION " + said)' <("$journalctl_bin" _PID=1 "UNIT=$unit" UNIT=himawari-backup.service UNIT=himawari-backup-maintain.service UNIT=himawari-backup-drill.service UNIT=himawari-restore-drill.service UNIT=himawari-follow.service --since "4 days ago" --no-pager -q -o json --output-fields=UNIT,MESSAGE 2>/dev/null) \
+    < <("$journalctl_bin" -u "$unit" --since "4 days ago" --no-pager -q -o cat 2>/dev/null)
+}
+
 backup_report() {
   local timer service
   for timer in himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-restore-drill.timer himawari-backup-check.timer; do
@@ -2586,6 +2629,7 @@ backup_report() {
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
   "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | follow_troubles OPS_BACKUP_FOLLOW_TROUBLES
   echo "OPS_BACKUP_FOLLOW_CHECKS lastHour $("$journalctl_bin" -t himawari-follow-check --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^[A-Za-z_]+' | sort | uniq -c | awk '{print $2 "=" $1}' | tr '\n' ' ')"
+  slow_database
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:
@@ -2720,19 +2764,7 @@ if [[ "$action" == backup-prove ]]; then
   take_lock
   prove_work="$(mktemp -d)"
   trap 'rm -rf "$prove_work"' EXIT
-  "$journalctl_bin" -u "$unit" --since "4 days ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import collections, json, sys
-days = collections.defaultdict(list)
-for line in sys.stdin:
-    if "\"event\":\"sqlite." not in line:
-        continue
-    try:
-        event = json.loads(line[line.index("{"):])
-        if event["event"] in ("sqlite.slow_operation", "sqlite.write_stuck"):
-            days[event["timestamp"][:13]].append((event["event"], float(event.get("runMs") or event.get("waitedMs") or 0)))
-    except (ValueError, KeyError, TypeError):
-        continue
-for hour, events in sorted(days.items()):
-    print("OPS_BACKUP_SLOW_DATABASE hour=%s over500ms=%d over1000ms=%d stuckWrites=%d longestMs=%d" % (hour, len(events), sum(ms >= 1000 for _, ms in events), sum(name == "sqlite.write_stuck" for name, _ in events), max(ms for _, ms in events)))'
+  slow_database
   for part in "$follow_bin prove" "$backup_bin prove-sources --wait-seconds 900"; do
     read -r -a proof <<< "$part"
     (cd /tmp && "$python_bin" -I "${proof[0]}" --settings "$backup_settings" "${proof[@]:1}") > "$prove_work/out" 2> "$prove_work/err" && proof_exit=0 || proof_exit=$?
