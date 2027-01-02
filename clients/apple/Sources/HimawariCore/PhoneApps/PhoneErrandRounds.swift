@@ -5,6 +5,7 @@ public enum PhoneErrandRounds {
     private static let seenAgain: Set<PhoneErrandEnd> = [.noPictures, .recordingStopped]
 
     public static func run(
+        isolation: isolated (any Actor)? = #isolation,
         time: any PhoneTime,
         lasting: () -> TimeInterval,
         round: (Int, PhoneLookUpReport?) async throws -> PhoneLookUp
