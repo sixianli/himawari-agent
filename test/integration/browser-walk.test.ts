@@ -34,6 +34,8 @@ const PAGES: Readonly<Record<string, string>> = {
   "slow.invalid": `<title>h</title><a href="http://late.invalid/">elsewhere</a><p>${WORDS}</p>`,
   "deaf.invalid": `<title>d</title><input aria-label="Search"><p>${WORDS}</p><script>document.querySelector("input").addEventListener("beforeinput", (key) => key.preventDefault())</script>`,
   "aside.invalid": `<title>a</title><input aria-label="Next slide" style="position:fixed;left:3000px;width:200px"><input aria-label="Search"><p>${WORDS}</p>`,
+  "dials.invalid": `<title>dials</title><input type="range" min="0" max="12" aria-label="Radar time"><input type="number" aria-label="Seats"><input type="date" aria-label="Day"><input readonly value="member" aria-label="Fixed"><a href="http://search.invalid/">elsewhere</a><p>${WORDS}</p>`,
+  "dial-and-search.invalid": `<title>ds</title><input type="range" min="0" max="12" aria-label="Radar time"><input type="number" aria-label="Seats"><input aria-label="Search"><p>${WORDS}</p>`,
   "white.invalid": "<title>w</title><body></body>",
 };
 
@@ -274,6 +276,34 @@ describe("the walk that uses the browser the way the phone does", () => {
       expect(undrawn).toBe(1);
       expect(verdict(seen)).toMatchObject({ failed: 1, broken: false, goBack: false });
       expect(verdict(seen.slice(0, 3))).toMatchObject({ broken: false, goBack: false });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261226-fva9] types only where words fit: a slider, a number, a date or a fixed box that takes no words is not a lost touch",
+    async () => {
+      const seen = await visits("dials.invalid", "dial-and-search.invalid");
+      expect(seen.map(({ ok, touch }) => ({ ok, touch }))).toEqual([
+        { ok: true, touch: "moved" },
+        { ok: true, touch: "typed" },
+      ]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261226-fva9][reverse] a lost touch is still found on a page whose first controls take no words",
+    async () => {
+      tapsAreLost = true;
+      const seen = await visits("dials.invalid", "dial-and-search.invalid").finally(() => {
+        tapsAreLost = false;
+      });
+      expect(seen.map(({ ok, touch }) => ({ ok, touch }))).toEqual([
+        { ok: false, touch: "none" },
+        { ok: false, touch: "none" },
+      ]);
+      expect(verdict(seen)).toMatchObject({ broken: true, goBack: true });
     },
     CALL_MS,
   );
