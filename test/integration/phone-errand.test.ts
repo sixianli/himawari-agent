@@ -47,7 +47,7 @@ const DECIDED = {
   where: "app",
   risky: [{ word: 2 }],
   steps: [{ do: "tap", word: 1 }],
-  changes: false,
+  changes: "nothing",
   note: "点“通用”",
 };
 const NUMBERS = {
@@ -210,7 +210,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     ]);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.lead).toBe(
-      "用的 App：设置\n要查的：哪个 App 最占地方\n到现在做过的：\n1. 打开了设置（手机没照做：离你标出的危险按钮太近）",
+      "用的 App：设置\n要办的：哪个 App 最占地方\n到现在做过的：\n1. 打开了设置（手机没照做：离你标出的危险按钮太近）",
     );
     expect(seen[0]?.tail).toContain("1 [200,263] 通用\n2 [200,888] 登出");
     const kept = await h.repository.readScopedState(ownerId, agentId, PHONE_ERRAND_NUMBERS_KEY);
@@ -229,7 +229,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
 
   it("[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答", async () => {
     const answers = [
-      JSON.stringify({ ...DECIDED, changes: true, note: "要点登出" }),
+      JSON.stringify({ ...DECIDED, changes: "final", note: "要点登出" }),
       "点一下通用",
       JSON.stringify(DECIDED),
       "点一下通用",
@@ -270,8 +270,110 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
     });
     expect((await lookUp(ERRAND)).value).toMatchObject({
       evidence: {
-        done: { stopped: "再往下就会改动东西，只看只查时不做", words: "要登出才看得到" },
+        done: {
+          stopped: "再往下就会改动东西，或者做了收不回来，所以没有做",
+          words: "要登出才看得到",
+        },
       },
+    });
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("[ADR-0453] 加购物车前单独再看一眼才放行，停在付款页就把哪家、多少钱、怎么取带回来", async () => {
+    const cart = {
+      ...DECIDED,
+      risky: [],
+      steps: [{ do: "tap", word: 1 }],
+      changes: "undoable",
+      note: "把冰美式放进购物车",
+    };
+    const ready = "乙店冰美式，中杯，4.3 元，到店自取";
+    const answers = [
+      JSON.stringify(cart),
+      '{"commits":false,"why":"只是放进购物车"}',
+      JSON.stringify({ last: "worked", finish: { ready } }),
+    ];
+    const seen: Parameters<PhoneErrandEye>[1][] = [];
+    const { h, client, lookUp } = await setup(async (_models, glance) => {
+      seen.push(glance);
+      return answers.shift() ?? null;
+    });
+    const device = await connectDevice(h, client, async (delivery) => {
+      const step = () =>
+        devicePost(h, client, "actions/phone-errand/step", {
+          actionId: delivery["id"],
+          picture: JPEG,
+          view: VIEW,
+        });
+      expect((await step()).body).toMatchObject({
+        kind: "steps",
+        steps: [{ do: "tap", at: [0.2, 0.2625] }],
+      });
+      expect((await step()).body).toMatchObject({
+        kind: "stuck",
+        why: "ready_to_pay",
+        words: ready,
+      });
+      return {
+        outcome: "succeeded",
+        readBack: false,
+        evidence: { done: { stopped: "ready_to_pay", words: ready, steps: [cart.note] } },
+      };
+    });
+    const bought = await lookUp({ app: "示例外卖", goal: "买一杯 5 块以下的美式", minutes: 5 });
+    expect(bought.value).toMatchObject({ evidence: { done: { ready, steps: [cart.note] } } });
+    expect(JSON.stringify(bought.value)).not.toContain("stopped");
+    expect(seen.map(({ asks }) => asks)).toEqual(["step", "check", "step"]);
+    expect(seen[1]?.lead).toBe(
+      "用的 App：示例外卖\n要办的：买一杯 5 块以下的美式\n正要点的地方（千分之几，左上角是 [0,0]）：[200,263]\n点的人说：把冰美式放进购物车",
+    );
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("[ADR-0453][reverse] 那一下会当场扣钱、说不准、看不清，或者混在别的步骤里，一下都不放行", async () => {
+    const buy = {
+      ...DECIDED,
+      steps: [{ do: "tap", word: 1 }],
+      changes: "undoable",
+      note: "点购买",
+    };
+    const answers = [
+      JSON.stringify(buy),
+      '{"commits":true,"why":"写着免密支付，点了就扣钱"}',
+      JSON.stringify(buy),
+      '{"commits":"不会"}',
+      "应该没事",
+      JSON.stringify({ ...buy, steps: [...buy.steps, { do: "tap", word: 2 }] }),
+      JSON.stringify({ ...buy, changes: true }),
+    ];
+    const tails: string[] = [];
+    const { h, client, lookUp } = await setup(async (_models, { tail }) => {
+      tails.push(tail);
+      return answers.shift() ?? null;
+    });
+    const device = await connectDevice(h, client, async (delivery) => {
+      const step = () =>
+        devicePost(h, client, "actions/phone-errand/step", {
+          actionId: delivery["id"],
+          picture: JPEG,
+          view: VIEW,
+        });
+      const stopped = { kind: "stuck", why: "might_commit", words: "写着免密支付，点了就扣钱" };
+      expect((await step()).body).toMatchObject(stopped);
+      expect((await step()).body).toMatchObject({ code: "PHONE_ERRAND_NO_ANSWER" });
+      expect((await step()).body).toMatchObject({ code: "PHONE_ERRAND_NO_ANSWER" });
+      expect(answers).toEqual([]);
+      expect(tails[6]).toContain("只能有一步 tap");
+      return {
+        outcome: "succeeded",
+        readBack: false,
+        evidence: { done: { stopped: stopped.why, words: stopped.words } },
+      };
+    });
+    expect((await lookUp(ERRAND)).value).toMatchObject({
+      evidence: { done: { stopped: "再点一下可能当场就扣钱或提交，所以没有点，由用户自己看" } },
     });
     await device.close();
     await h.repository.close();

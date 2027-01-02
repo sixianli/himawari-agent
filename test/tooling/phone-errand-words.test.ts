@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   PHONE_ERRAND_ENDS,
+  PHONE_ERRAND_READY,
   PHONE_ERRAND_STUCK,
   phoneErrandTold,
 } from "@himawari-agent/application";
@@ -36,7 +37,7 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
     );
     const stops = [
       ...new Set([...PHONE_ERRAND_ENDS, ...PHONE_ERRAND_STUCK, "busy", "paused"]),
-    ].filter((end) => end !== "finished");
+    ].filter((end) => end !== "finished" && end !== PHONE_ERRAND_READY);
     for (const stopped of stops) {
       const said = told({ stopped, steps: ["打开 App"] });
       expect(said["stopped"], stopped).toMatch(/\p{Script=Han}{3}/u);
@@ -64,14 +65,26 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
     expect(USAGE.text).not.toContain("用户要在手机上点一次系统的 Share Entire Screen");
   });
 
-  it("[I-270102-wtfv] 只准看和查的时候，动手前先照实说，不先答应加购物车", () => {
-    expect(PHONE_ERRAND_EYE.text).toContain("加购物车");
-    expect(USAGE.text).toContain("不加购物车、不下单");
-    expect(USAGE.text).toContain("不要先答应加购物车或点到付款前");
+  it("[ADR-0453][I-270102-wtfv] 动手前答应的正好是这条路做得到的：一路办到付款页，付款和提交一样不答应", () => {
+    expect(USAGE.text).toContain("加购物车、进结算页一路办到只差付款的那一页");
+    expect(USAGE.text).toContain("付款、提交订单、充值");
+    expect(USAGE.text).toContain("不要先答应这些");
+    expect(USAGE.text).toContain("不要拆成先查再买两次");
+    expect(PHONE_ERRAND_EYE.text).toContain("一路办到只差用户自己点付款的那一页");
+  });
+
+  it("[ADR-0453] 停在付款页时，聊天的模型看到的是办到哪、等用户付款，不是没办成", () => {
+    const ready = {
+      stopped: "ready_to_pay",
+      words: "乙店冰美式 4.3 元，到店自取",
+      steps: ["进结算页"],
+    };
+    expect(told(ready)).toEqual({ ready: ready.words, steps: ready.steps });
+    expect(USAGE.text).toContain("别说已经买好");
   });
 
   it("[I-270102-wtfv] 没看完的查找被退回来时，告诉模型自己接着做，别再换个说法做成按钮", () => {
-    expect(TOOL_RESULT_OFFER_OPTIONS_REJECTED.text).toContain("用手机里的 App 查");
+    expect(TOOL_RESULT_OFFER_OPTIONS_REJECTED.text).toContain("用手机里的 App 查或买");
     expect(TOOL_RESULT_OFFER_OPTIONS_REJECTED.text).toContain("自己接着做");
   });
 

@@ -46,7 +46,7 @@ extension ChatStore {
             offline: offlineShown,
             awaitingReply: awaitsReply(in: threadId),
             composing: false,
-            ownerAwaited: ownerAwaited
+            ownerAwaited: ownerAwaited || phoneWaitsForYou(in: threadId)
         )
         return mood.passes ? .idle : mood
     }

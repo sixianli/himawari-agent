@@ -33,6 +33,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseStepResults,
   parsePhoneDraft: application.parsePhoneDraft,
   readPhoneErrandDecision: application.readPhoneErrandDecision,
+  readPhoneErrandCheck: application.readPhoneErrandCheck,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -105,6 +106,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.import-duplicate-question",
         "memory.import.split",
         "perception.extract",
+        "phone-errand.check",
         "phone-errand.eye",
         "phone.agreement-question",
         "phone.confirmation-question",
@@ -158,15 +160,27 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
       done: [],
     };
     expect(application.readPhoneErrandDecision(`\`\`\`json\n${example}\n\`\`\``, view)).toEqual({
-      kind: "steps",
-      last: "worked",
-      risky: [[0.1, 0.1, 0.5, 0.2]],
-      steps: [{ do: "tap", at: [0.3, 0.15] }],
-      note: "点了“通用”",
+      decision: {
+        kind: "steps",
+        last: "worked",
+        risky: [[0.1, 0.1, 0.5, 0.2]],
+        steps: [{ do: "tap", at: [0.3, 0.15] }],
+        note: "点了“通用”",
+      },
+      checkFirst: null,
     });
     expect(() => application.readPhoneErrandDecision("点一下通用。", view)).toThrow(
       "PHONE_ERRAND_UNREADABLE",
     );
+  });
+
+  it("phone errand check: accepts the example JSON the prompt shows and rejects plain text", () => {
+    const example = catalog.PHONE_ERRAND_CHECK.text.match(/(\{"commits".*?\})/u)?.[1];
+    expect(application.readPhoneErrandCheck(example ?? "")).toEqual({
+      commits: false,
+      why: "只是放进购物车，还没到付款页",
+    });
+    expect(() => application.readPhoneErrandCheck("应该没事")).toThrow("PHONE_ERRAND_UNREADABLE");
   });
 
   it("step results: accepts the example JSON the prompt shows, keeps only steps it was asked about, and rejects plain text", () => {

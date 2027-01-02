@@ -5,16 +5,19 @@ import {
   PHONE_ERRAND_ACTION,
   type PhoneErrandNumbers,
   PhoneErrandUnreadable,
+  type PhoneErrandView,
   PictureGlanceFailure,
   type ProductConfiguration,
   phoneErrandAsked,
+  phoneErrandChecked,
   phoneErrandWords,
   type RunExecutionSourcePort,
+  readPhoneErrandCheck,
   readPhoneErrandDecision,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { DevicePhoneErrands } from "@himawari-agent/platform-node";
-import { PHONE_ERRAND_EYE } from "@himawari-agent/prompt-catalog";
+import { PHONE_ERRAND_CHECK, PHONE_ERRAND_EYE } from "@himawari-agent/prompt-catalog";
 import {
   boundPictureModel,
   type ModelResponse,
@@ -32,7 +35,10 @@ export const PHONE_ERRAND_LOOK_MS = 45_000;
 const TRIES = 2;
 const WRITES = 3;
 
+const PROMPTS = { step: PHONE_ERRAND_EYE, check: PHONE_ERRAND_CHECK } as const;
+
 export interface PhoneErrandGlance {
+  readonly asks: keyof typeof PROMPTS;
   readonly lead: string;
   readonly picture: Uint8Array;
   readonly tail: string;
@@ -55,7 +61,7 @@ export function phoneErrandEye({
   onResponse,
   ...reported
 }: PhoneErrandEyeOptions): PhoneErrandEye {
-  return async (modelRefs, { lead, picture, tail }, signal) => {
+  return async (modelRefs, { asks, lead, picture, tail }, signal) => {
     for (const modelRef of modelRefs) {
       const binding = await models.resolve(modelRef).catch(() => undefined);
       if (!binding?.model.input.includes("image")) continue;
@@ -63,7 +69,7 @@ export function phoneErrandEye({
         ...reported,
         ...(onResponse ? { onResponse: (response) => onResponse({ ...response, modelRef }) } : {}),
         model: boundPictureModel(binding),
-        prompt: PHONE_ERRAND_EYE.text,
+        prompt: PROMPTS[asks].text,
         maxOutputTokens: PHONE_ERRAND_OUTPUT_TOKENS,
         timeoutMs: PHONE_ERRAND_LOOK_MS,
       }).look({ lead, tail, pictures: [{ mimeType: "image/jpeg", bytes: picture }] }, signal);
@@ -117,26 +123,61 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
   }: Parameters<DevicePhoneErrands["step"]>[0]): ReturnType<DevicePhoneErrands["step"]> {
     const task = await this.#task(deviceId, actionId);
     if (!task) return { kind: "not_under_way" };
-    const lead = phoneErrandAsked(
-      { app: String(task.arguments["app"]), goal: String(task.arguments["goal"]) },
-      view.done,
-    );
+    const errand = { app: String(task.arguments["app"]), goal: String(task.arguments["goal"]) };
     const modelRefs = await this.#models(task.record.runId);
+    const look = { actionId, modelRefs, picture, view, signal };
+    const seen = await this.#ask(
+      { ...look, asks: "step", lead: phoneErrandAsked(errand, view.done) },
+      (answer) => readPhoneErrandDecision(answer, view),
+    );
+    if (typeof seen === "string") return { kind: seen };
+    const { decision, checkFirst } = seen;
+    if (decision.kind !== "steps") return { kind: "decided", decision };
+    if (checkFirst) {
+      const checked = await this.#ask(
+        { ...look, asks: "check", lead: phoneErrandChecked(errand, checkFirst, decision.note) },
+        readPhoneErrandCheck,
+      );
+      if (typeof checked === "string") return { kind: checked };
+      if (checked.commits)
+        return {
+          kind: "decided",
+          decision: {
+            kind: "stuck",
+            last: decision.last,
+            why: "might_commit",
+            words: checked.why,
+          },
+        };
+    }
+    this.#options.said?.(task.record.runId, task.record.toolCallId, decision.note);
+    return { kind: "decided", decision };
+  }
+
+  async #ask<T extends object>(
+    look: {
+      readonly asks: PhoneErrandGlance["asks"];
+      readonly actionId: string;
+      readonly modelRefs: readonly string[];
+      readonly lead: string;
+      readonly picture: Uint8Array;
+      readonly view: PhoneErrandView;
+      readonly signal: AbortSignal;
+    },
+    read: (answer: string) => T,
+  ): Promise<T | "cannot_see" | "no_answer"> {
+    const { asks, actionId, modelRefs, lead, picture, view, signal } = look;
     let problem: string | null = null;
     for (let tried = 0; tried < TRIES; tried += 1) {
       try {
         const answer = await this.#timed(actionId, () =>
           this.#options.eye(
             modelRefs,
-            { lead, picture, tail: phoneErrandWords(view, problem) },
+            { asks, lead, picture, tail: phoneErrandWords(view, problem) },
             signal,
           ),
         );
-        if (answer === null) return { kind: "cannot_see" };
-        const decision = readPhoneErrandDecision(answer, view);
-        if (decision.kind === "steps")
-          this.#options.said?.(task.record.runId, task.record.toolCallId, decision.note);
-        return { kind: "decided", decision };
+        return answer === null ? "cannot_see" : read(answer);
       } catch (error) {
         if (error instanceof PhoneErrandUnreadable) problem = error.problem;
         else if (!(error instanceof PictureGlanceFailure)) throw error;
@@ -144,7 +185,7 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
         this.#options.onFailure(error);
       }
     }
-    return { kind: "no_answer" };
+    return "no_answer";
   }
 
   async #timed<T>(actionId: string, work: () => Promise<T>): Promise<T> {

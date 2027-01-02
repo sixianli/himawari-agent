@@ -69,6 +69,7 @@ extension PhoneErrandLiveState.Phase {
         case .working: L.text("live.errand.working")
         case .watching: L.text("live.errand.watching")
         case .resting: L.text("live.errand.resting")
+        case .yours: L.text("live.errand.yours")
         case .done: L.text("live.errand.done")
         case .stopped: L.text("live.errand.stopped")
         }
@@ -78,6 +79,7 @@ extension PhoneErrandLiveState.Phase {
         switch self {
         case .working, .watching: L.text("live.errand.short.working")
         case .resting: L.text("live.errand.short.resting")
+        case .yours: L.text("live.errand.short.yours")
         case .done: L.text("live.errand.short.done")
         case .stopped: L.text("live.errand.short.stopped")
         }
@@ -122,7 +124,7 @@ public struct PhoneErrandAttributes: ActivityAttributes {
 }
 
 public enum PhoneErrandActivities {
-    public static let keptAfter: TimeInterval = 600
+    public static let keptAfter = PhoneErrandLiveState.keptAfter
 
     private static var running: [Activity<PhoneErrandAttributes>] {
         Activity<PhoneErrandAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }

@@ -83,6 +83,7 @@ it("[reverse] 看不了图的模型、不是 JPEG 的图，一次请求都不发
 it("[ADR-0432] 手机画面先说要查什么、再给图、最后给认出来的字；跳过看不了图的模型，用量记账", async () => {
   const { lookAtPhone, sent, used } = looking();
   const glance = {
+    asks: "step" as const,
     lead: "用的 App：设置",
     picture: Buffer.from(SHEET.data, "base64"),
     tail: "1 [200,263] 通用",

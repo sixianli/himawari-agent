@@ -4,15 +4,18 @@ public struct PhoneErrandLiveState: Codable, Hashable, Sendable {
     public enum Phase: String, Codable, Hashable, Sendable {
         case working
         case watching
+        case yours
         case done
         case stopped
         case resting
 
-        public var canStop: Bool { self != .done && self != .stopped }
+        public var canStop: Bool { isUnderWay || self == .resting }
         public var isUnderWay: Bool { self == .working || self == .watching }
     }
 
     public static let longestLine = 80
+    public static let keptAfter: TimeInterval = 600
+    static let readyToPay = "ready_to_pay"
 
     public let phase: Phase
     public let line: String
@@ -26,7 +29,7 @@ public struct PhoneErrandLiveState: Codable, Hashable, Sendable {
     public init(over result: PhoneLookUpReport.Result, because: (PhoneErrandEnd) -> String) {
         switch result {
         case let .answer(words): self.init(.done, words)
-        case let .stuck(_, words): self.init(.stopped, words)
+        case let .stuck(why, words): self.init(why == Self.readyToPay ? .yours : .stopped, words)
         case let .ended(end): self.init(.stopped, because(end))
         }
     }

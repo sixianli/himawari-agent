@@ -99,6 +99,8 @@
 "live.errand.resting" = "Screen shared, not watching";
 "live.errand.resting.line" = "No need to share again next time";
 "live.errand.short.resting" = "Not watching";
+"live.errand.yours" = "Your turn. Tap to pay";
+"live.errand.short.yours" = "Pay";
 "live.errand.done" = "Done. Your phone is yours again";
 "live.errand.stopped" = "Stopped. Your phone is yours again";
 "live.errand.short.working" = "Hands off";

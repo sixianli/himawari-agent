@@ -118,10 +118,10 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 还没做：由本线程在第三个 PR（办到付款前）里做 | 2027-01-20 |
-| 2 | 没做 | 还没做：由本线程在第三个 PR（办到付款前）里做 | 2027-01-20 |
-| 3 | 没做 | 还没做：由本线程在第三个 PR（办到付款前）里做 | 2027-01-20 |
-| 4 | 没做 | 先做了一部分：手机操作的用法写明现在不加购物车、不下单，不先答应：`test/tooling/phone-errand-words.test.ts`「[I-270102-wtfv] 只准看和查的时候，动手前先照实说，不先答应加购物车」；只是看和查的下一步不收成按钮：`test/integration/message-options.test.ts`「[I-270102-wtfv] refuses to hand unfinished looking back as a button, on any device, and still takes a short choice in words」。还没做：能加购物车以后把说法换成新的，由本线程在第三个 PR（办到付款前）里做 | 2027-01-20 |
+| 1 | 已做 | 买一样东西只办一件事，手机一路点到付款页，中间不问；没说的小事按常理选、写在结果里：`test/tooling/phone-errand-words.test.ts`「[ADR-0453][I-270102-wtfv] 动手前答应的正好是这条路做得到的：一路办到付款页，付款和提交一样不答应」、`test/integration/phone-errand.test.ts`「[ADR-0453] 加购物车前单独再看一眼才放行，停在付款页就把哪家、多少钱、怎么取带回来」。看图的模型在真 App 里判断得准不准，真机未验 | |
+| 2 | 已做 | 停在付款页、把哪家、什么、多少钱、怎么取带回聊天，付款按钮一直在旁边也不碰：`test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；危险按钮一个手指宽以内不点也在同一份测试里。真机未验 | |
+| 3 | 已做 | 加购物车、进结算这类只能单独一步，点之前再问一次你对话里用的模型；说会扣钱、说不准、答得看不懂，都不点：`test/integration/phone-errand.test.ts`「[ADR-0453][reverse] 那一下会当场扣钱、说不准、看不清，或者混在别的步骤里，一下都不放行」 | |
+| 4 | 已做 | 先答应的只有办得到的：`test/tooling/phone-errand-words.test.ts`「[ADR-0453][I-270102-wtfv] 动手前答应的正好是这条路做得到的：一路办到付款页，付款和提交一样不答应」；没做完的不收成按钮：`test/integration/message-options.test.ts`「[I-270102-wtfv] refuses to hand unfinished looking back as a button, on any device, and still takes a short choice in words」 | |
 | 5 | 没做 | 程序写好了，真机未验：办完不停录屏，下一件事直接接着看，24 小时没用才停：`clients/apple/Sources/HimawariShell/ScreenShare.swift`、`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「aKeptScreenIsGivenUpADayAfterItWasLastUsed」。录屏锁屏后、过几小时还在不在，苹果没写，要看真机带回的“留了多久、为什么断”；在了才改成已做 | 2027-01-20 |
 | 6 | 没做 | 程序写好了，真机未验：闲着时把收画面的出口整个拿掉，系统一张都不给；iOS 27 没有改拍摄次数的接口（只有 macOS 有），拿掉出口比少拍更彻底：`clients/apple/Sources/HimawariShell/ScreenRecorder.swift`。拿掉以后录屏断不断，要看真机数字；断就改成收到当场丢 | 2027-01-20 |
 | 7 | 已做 | 灵动岛办事时写“正在看”，办完写“没在看”：`clients/apple/App/UITests/PhoneAppTests.swift`「testTheIslandSaysTheStepWhileAnotherAppIsInFrontAndThenThatThePhoneIsYours」；锁屏上的卡和旁边的“停”：`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain」；设置里改成每次办完就停：`clients/apple/App/UITests/PhoneAppTests.swift`「testSharingStaysOnUntilYouTurnItOff」、`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「sharingStaysOnUnlessYouSaidToEndItEachTime」。iPhone 最多让灵动岛的卡留 8 小时，收走后下次打开 Himawari 再出来，系统自己的录屏标记一直在。真机未验 | |
@@ -134,8 +134,8 @@ flowchart LR
 | 14 | 没做 | 还没做：由本线程在第四个 PR（走过的路、直达链接、少停几次）里做 | 2027-01-20 |
 | 15 | 已做 | 叫醒、共享、检查、认字、涂黑、传图、模型、等画面各几秒，录屏留了多久、为什么断，都存成数字：`test/integration/phone-errand.test.ts`「手机一步步问下一步、报数字、把查到的带回来，画面不留在结果里」；运维读得到：`test/tooling/production-ops.test.mjs`「developer-numbers says whether operating the phone is proven, from the counts the app sent, without app names or pictures」。真机未验 | |
 | 16 | 已做 | 共享之前就开这张卡，写“先别碰手机”，每做一步之前先换成那一步的话，旁边是“停”：`clients/apple/Sources/HimawariShell/PhoneErrandHost.swift`；每一步都是先说再做：`test/tooling/phone-errand.test.mjs`；锁屏上的样子：`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain」。真机未验 | |
-| 17 | 没做 | 先做了一部分：响一声、写“好了，手机还给你”加一句结果，或“停下了，手机还给你”加原因，留 10 分钟再收：`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「theCardSaysTheResultOrWhyItStopped」。录屏留着时 App 一直醒着，能留满 10 分钟；每次办完就停的，iPhone 可能提前让 App 休息，那时改为只留在锁屏上 10 分钟。还没做：“该你了，点付款”，由本线程在第三个 PR（办到付款前）里做。真机未验 | 2027-01-20 |
-| 18 | 没做 | 先做了一部分：叫手机办事的那一轮一直等到手机办完，小蜜蜂抱着手机、花用叶子点它，下面的字跟着换：`test/integration/phone-errand.test.ts`「[ADR-0453] 手机办多久，那一轮就等多久；现在做到哪一步一直看得到，办完不另起一轮」、`packages/gateway-contracts/test/process-step.contract.test.ts`。还没做：等你付款时的动作，由本线程在第三个 PR（办到付款前）里做。真机未验 | 2027-01-20 |
+| 17 | 已做 | 响一声，写“好了，手机还给你”加结果、“该你了，点付款”加哪家和价钱，或“停下了，手机还给你”加原因，留 10 分钟再收：`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「stoppingAtThePaymentPageSaysItIsYourTurnAndAnythingElseDoesNot」、`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain」。录屏留着时 App 一直醒着，能留满 10 分钟；每次办完就停的，iPhone 可能提前让 App 休息，那时改为只留在锁屏上 10 分钟。真机未验 | |
+| 18 | 已做 | 叫手机办事的那一轮一直等到手机办完，小蜜蜂抱着手机、花用叶子点它，下面的字跟着换：`test/integration/phone-errand.test.ts`「[ADR-0453] 手机办多久，那一轮就等多久；现在做到哪一步一直看得到，办完不另起一轮」；停在付款页后换成“等你”的动作，10 分钟后恢复：`packages/application/test/thread-execution-fields.unit.test.ts`「[ADR-0453] the step that left the phone on the payment page shows it is waiting for you, any other result keeps its own motion」、`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「theSunflowerWaitsForYouOnlyWhileThePhoneIsLeftAtThePaymentPage」 | |
 | 19 | 已做 | 开没开成、为什么记进数字，开不成就发通知说开始和做完：`clients/apple/Tests/HimawariCoreTests/PhoneErrandServerTests.swift`「theNumbersSayWhetherTheCardOpenedAndWhyNot」、`test/integration/phone-errand.test.ts`；运维读得到：`test/tooling/production-ops.test.mjs`。真机未验 | |
 
 <a id="delivery-order"></a>

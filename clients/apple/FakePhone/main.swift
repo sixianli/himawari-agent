@@ -364,6 +364,21 @@ cases += [
         try check(report.tally.taps == 6 && report.tally.hits == 6 && report.looks == eyes.asked && report.slowestLook >= 3, "\(report)")
         return "查到，6 点 6 中"
     }),
+    Case("从头到尾：买一杯美式，停在付款页，付款按钮一直在旁边也不碰", {
+        let bought = "乙店冰美式，4.3 元，到店自取"
+        let (report, phone, eyes) = await lookUp { phone, _, done in
+            let target = phone.scene.target
+            let pay = box(Place(x: target.x, y: target.y + target.height + 80, width: 60, height: 40))
+            if done.isEmpty { return openIt }
+            if phone.hits == 4 { return .stuck(why: "ready_to_pay", words: bought, last: .worked) }
+            return .steps([.tap(spot(target))], risky: [pay], note: ["挑乙店", "选中杯", "放进购物车", "去结算"][phone.hits], last: .worked)
+        }
+        try check(report.result == .stuck(why: "ready_to_pay", words: bought) && report.end == .finished, "\(report)")
+        try check(phone.hits == 4 && phone.letGo == 1 && eyes.asked == 6, "点中 \(phone.hits)，问了 \(eyes.asked) 次")
+        let card = PhoneErrandLiveState(over: report.result, because: { $0.rawValue })
+        try check(card == PhoneErrandLiveState(.yours, bought), "\(card)")
+        return "4 步到付款页，写着该你了"
+    }),
     Case("从头到尾：会改东西的不做", {
         let (report, phone, _) = await lookUp { _, _, _ in .stuck(why: "would_change", words: "要先登录", last: nil) }
         try check(report.result == .stuck(why: "would_change", words: "要先登录") && phone.touches == 0 && phone.letGo == 1, "\(report)")

@@ -176,6 +176,27 @@ private actor Server: PhoneErrandServer {
         #expect(try task(5, expiresIn: 400).seconds(from: now) == 340)
     }
 
+    @Test func stoppingAtThePaymentPageSaysItIsYourTurnAndAnythingElseDoesNot() {
+        func state(_ why: String) -> PhoneErrandLiveState {
+            PhoneErrandLiveState(over: .stuck(why: why, words: "乙店冰美式 4.3 元"), because: { _ in "" })
+        }
+        #expect(state("ready_to_pay") == PhoneErrandLiveState(.yours, "乙店冰美式 4.3 元"))
+        #expect(!state("ready_to_pay").phase.canStop)
+        for why in ["might_commit", "needs_owner", "would_change", "cannot"] { #expect(state(why).phase == .stopped) }
+    }
+
+    @Test func theSunflowerWaitsForYouOnlyWhileThePhoneIsLeftAtThePaymentPage() {
+        let left = Date(timeIntervalSince1970: 1_000_000)
+        func step(_ motion: String, _ ended: Date) -> ProcessStep {
+            ProcessStep(id: motion, title: "", icon: .deviceMobile, phase: .completed, startedAt: ended, endedAt: ended, motion: motion)
+        }
+        let paid = [step("mobile.wait", left), step("bubble.tell", left.addingTimeInterval(5))]
+        #expect(paid.phoneLeftForYouAt == left)
+        #expect([step("mobile.tap", left)].phoneLeftForYouAt == nil)
+        #expect(left.addingTimeInterval(599).isWhilePhoneWaits(since: left))
+        #expect(!left.addingTimeInterval(600).isWhilePhoneWaits(since: left) && !left.isWhilePhoneWaits(since: nil))
+    }
+
     @Test func aKeptScreenIsGivenUpADayAfterItWasLastUsed() {
         let start = Date(timeIntervalSince1970: 1_000_000)
         var kept = ScreenSharing(began: start)

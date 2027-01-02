@@ -1830,14 +1830,24 @@
     "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
   },
   "phone-errand.asked": {
-    "sha256": "5cdfca56231bd390adc856b79dde7699b734a5a24515bef3ee3ee41b1a6e1629",
-    "changedIn": "ADR 0432",
-    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+    "sha256": "948e39e51b43e16d0d7e9132c9e292cdc3ebc62171d933831cd2c4d0ee9770fd",
+    "changedIn": "ADR 0453",
+    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
+  },
+  "phone-errand.check": {
+    "sha256": "18738b4017989c577b154142ea454ce8f178b1f93099df8fb4d069812495fcbe",
+    "changedIn": "ADR 0453",
+    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
+  },
+  "phone-errand.checked": {
+    "sha256": "130d551b7102074c28de96d53232a70725be395e8ece33e4d63950e7ed8d01e5",
+    "changedIn": "ADR 0453",
+    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
   },
   "phone-errand.eye": {
-    "sha256": "bc5d300313e413c8958610a517eb2b7271100b9a35eba84ae1f79b0975e5b774",
-    "changedIn": "ADR 0432",
-    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+    "sha256": "864a8c38904055b227668c90dc6874f76b4b581f291d77c5362bd37f108b73bb",
+    "changedIn": "ADR 0453",
+    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
   },
   "phone-errand.words": {
     "sha256": "37570a6a072871b07c9fdc6dd9d83280471a0ef4a4844d2a66d4c5028c249818",
@@ -4850,9 +4860,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "7f716055b0093773df9e2e4135c7a4c8b0a28fff994eff66e1482408b89cf05f",
+    "sha256": "83ecce3899ba6ec823a83427b444de76e6aa13d9d5ece08a6a05adec36c43833",
     "changedIn": "ADR 0453",
-    "reason": "操作手机时那一轮一直等到办完；共享屏幕头一次点过就留着，不再每次叫用户去点（ADR 0453）"
+    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
@@ -5000,9 +5010,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.offer-options.rejected": {
-    "sha256": "f3176bdbd5af6ff7c1fb853cc1e4a7c922363041a70b7c121c237092c046ffb7",
-    "changedIn": "I-270102-wtfv",
-    "reason": "没做完的查找被写成两条很长的按钮；只看只查的动作不再收成按钮，提示接着做或给短句"
+    "sha256": "a83025002a09354ee9c5974137199a707a750c21bbf6403610cebd7bcbd20da5",
+    "changedIn": "ADR 0453",
+    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
   },
   "tools.result.online-computer.rejected": {
     "sha256": "5935a8f68acc6b55ff60f253c9f9a52aa8b0ad4f2ccedb434006883c72be32eb",

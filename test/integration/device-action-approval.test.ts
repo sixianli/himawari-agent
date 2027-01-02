@@ -8,6 +8,7 @@ import {
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
+  PHONE_APP_TARGET,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { expect, it } from "vitest";
@@ -723,11 +724,11 @@ const phoneApp = (toolCallId: string, app: string, overrides: Partial<DeviceActi
     risk: "LOW",
     target: null,
     firstUse: {
-      type: "phone-app",
+      type: PHONE_APP_TARGET,
       ref: app,
       name: app,
       minutes: 2,
-      permission: { "zh-CN": `用你的手机操作“${app}”，只看只查` },
+      permission: { "zh-CN": `用你的手机操作“${app}”，付款由你点` },
     },
     ...overrides,
   });
@@ -740,8 +741,8 @@ it("[ADR-0432] asks before the first use of each phone app, with the three answe
     });
     const [pending] = await s.approvals();
     expect(pending?.display).toMatchObject({
-      displayTitle: "用你的手机操作“设置”，只看只查",
-      bodyPreview: "这个只能在你手机的 App 里看。我来点，约 2 分钟，这期间手机先别用。",
+      displayTitle: "用你的手机操作“设置”，付款由你点",
+      bodyPreview: "这个要在你手机的 App 里办。我来点，约 2 分钟，这期间手机先别用。",
       card: { confirm: "只这一次", always: "以后都行", decline: "不用" },
     });
     if (!pending) throw new Error("approval expected");
@@ -786,7 +787,7 @@ it("[ADR-0432] remembers “以后都行” for that app only, also after outsid
     await s.respond(pending, "approved");
     await s.allowances.set({ approvalRequestId: pending.id, allowFor: "always", days: null });
     expect((await s.allowances.list()).map(({ title }) => title)).toEqual([
-      "用你的手机操作“设置”，只看只查",
+      "用你的手机操作“设置”，付款由你点",
     ]);
     expect(await s.authorization.authorize(phoneApp("call:app-2", "设置"))).toMatchObject({
       decision: "allow",
