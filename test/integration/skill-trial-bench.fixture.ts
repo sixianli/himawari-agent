@@ -118,6 +118,7 @@ export type Play = (turn: Turn) => Promise<string>;
 export async function skillTrialBench(input: {
   readonly play: Play;
   readonly dailyMicros?: number;
+  readonly listedLateMs?: number;
   readonly directories: string[];
   readonly closers: (() => Promise<void>)[];
 }) {
@@ -364,9 +365,17 @@ export async function skillTrialBench(input: {
   const reports: (readonly SkillTrialOutcome[])[] = [];
   const asked: SkillTrialAsk[] = [];
   const noticed: string[] = [];
+  const skillTrialStore = repository.skillTrials();
   const skillTrials: ProductionSkillTrials = new ProductionSkillTrials({
     ...scope,
-    store: repository.skillTrials(),
+    store: {
+      ...skillTrialStore,
+      list: async (query) => {
+        const listed = await skillTrialStore.list(query);
+        await new Promise((resolve) => setTimeout(resolve, input.listedLateMs ?? 0));
+        return listed;
+      },
+    },
     trials,
     checks,
     reading,
