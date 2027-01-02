@@ -156,4 +156,27 @@ struct ObservedByKeyTests {
         store.details[shown] = nil
         #expect(store.isEmptyChat(shown))
     }
+
+    private func phoneLeft(endingIn seconds: TimeInterval) -> ExecutionRecord {
+        ExecutionRecord(id: "phone", sequence: 1, itemId: "phone", kind: .tool, phase: .completed, name: "device_action", occurredAt: Date().addingTimeInterval(seconds - PhoneErrandLiveState.keptAfter), activity: "用手机", activityIcon: "device-mobile", motion: "mobile.wait")
+    }
+
+    @Test func theRaisedHandGoesDownByItselfWhenThePhoneHasWaitedLongEnough() async throws {
+        let store = try store()
+        store.details[shown] = try detail(shown, runs: [ThreadRunSummary(runId: "run", revision: 3, status: "completed")])
+        store.executions["run"] = [phoneLeft(endingIn: 0.5)]
+        #expect(store.phoneWaitsForYou(in: shown))
+        let woke = Woke()
+        withObservationTracking { _ = store.phoneWaitsForYou(in: shown) } onChange: { woke.value = true }
+        for _ in 0 ..< 400 where !woke.value { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(woke.value, "nothing told the page to lower the hand")
+        #expect(!store.phoneWaitsForYou(in: shown))
+    }
+
+    @Test func aPhoneThatWaitedLongAgoRaisesNoHand() throws {
+        let store = try store()
+        store.details[shown] = try detail(shown, runs: [ThreadRunSummary(runId: "run", revision: 3, status: "completed")])
+        store.executions["run"] = [phoneLeft(endingIn: -1)]
+        #expect(!store.phoneWaitsForYou(in: shown))
+    }
 }

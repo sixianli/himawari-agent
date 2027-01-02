@@ -244,8 +244,8 @@ private actor Server: PhoneErrandServer {
         let paid = [step("mobile.wait", left), step("bubble.tell", left.addingTimeInterval(5))]
         #expect(paid.phoneLeftForYouAt == left)
         #expect([step("mobile.tap", left)].phoneLeftForYouAt == nil)
-        #expect(left.addingTimeInterval(599).isWhilePhoneWaits(since: left))
-        #expect(!left.addingTimeInterval(600).isWhilePhoneWaits(since: left) && !left.isWhilePhoneWaits(since: nil))
+        #expect((paid + [step("mobile.tap", left.addingTimeInterval(20))]).phoneLeftForYouAt == nil)
+        #expect(left.phoneWaitEnds == left.addingTimeInterval(600))
     }
 
     @Test func aKeptScreenIsGivenUpADayAfterItWasLastUsed() {
