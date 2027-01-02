@@ -162,4 +162,14 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
     });
     expect(phoneErrandTold({ error: "x" })).toEqual({ error: "x" });
   });
+
+  it("[I-270103-8jcs] 灵动岛缩成小圆时用的是写字的那个，不是只有标志", () => {
+    const widget = readFileSync(
+      path.resolve(PHONE, "../../HimawariListenUI/PhoneErrandActivityWidget.swift"),
+      "utf8",
+    );
+    expect(widget.split("minimal:")[1]?.split("}")[0]).toContain(
+      "PhoneErrandTinyIsland(state: shown(context))",
+    );
+  });
 });

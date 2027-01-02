@@ -716,6 +716,7 @@ public enum DesignTokens {
         public static let listGap: CGFloat = 4
         public static let listMarkerGap: CGFloat = 6
         public static let liveActivityButton: CGFloat = 44
+        public static let liveActivityIslandCircle: CGFloat = 36.67
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTiny: CGFloat = 28
         public static let liveActivityIslandTinyScale: CGFloat = 0.7

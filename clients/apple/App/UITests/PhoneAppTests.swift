@@ -46,21 +46,13 @@ final class PhoneAppTests: XCTestCase {
         }
     }
 
-    func testTheIslandStillSaysTheStepWhenSomethingElseIsOnItToo() throws {
-        let app = DemoApp.launch("next-27-phone-app-beside-another")
-        let opened = app.staticTexts["errand.card.opened"]
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 15) { opened.exists && opened.label != "waiting" }, "nobody knows whether the card opened")
-        XCTAssertEqual(opened.label, "shown", "the card did not open")
-        XCUIDevice.shared.press(.home)
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for (starts, line, name) in [(["1步 · ", "#1 · "], "正在找 5 块以下的美式", "working"), (["该你 · ", "You · "], "乙店冰美式", "yours")] {
-            let inEitherLanguage = NSCompoundPredicate(orPredicateWithSubpredicates: starts.map { NSPredicate(format: "label CONTAINS %@", $0) })
-            let words = NSCompoundPredicate(andPredicateWithSubpredicates: [inEitherLanguage, NSPredicate(format: "label CONTAINS %@", line)])
-            let said = springboard.descendants(matching: .any).matching(words).firstMatch.waitForExistence(timeout: 20)
-            attachScreenshot("phone-app-island-tiny-\(name)", app: springboard)
-            if !said { print("UI_ISLAND_TREE " + springboard.debugDescription.replacingOccurrences(of: "\n", with: " | ")) }
-            XCTAssertTrue(said, "the small island does not say \(starts[0]) with \(line)")
+    func testTheIslandShrunkToOneCircleStillSaysTheStepAndWhoseTurnItIs() throws {
+        let app = DemoApp.launch("next-27-phone-app-tiny-island")
+        for said in ["准备 · 先别碰手机 · 正在叫醒", "3步 · 正在看屏幕，先别碰手机 · 正在找 5 块以下的美式", "12步 · 正在看屏幕", "该你 · 该你了，点付款 · 乙店冰美式", "好了 · 好了，手机还给你", "停了 · 停下了，手机还给你"] {
+            let circle = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", said)).firstMatch
+            XCTAssertTrue(circle.waitForExistence(timeout: 10), "the small circle does not say \(said)")
         }
+        attachScreenshot("phone-app-tiny-island", app: app)
     }
 
     func testSharingStaysOnUntilYouTurnItOff() throws {

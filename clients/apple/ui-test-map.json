@@ -1321,7 +1321,7 @@
       "scenes": [
         "next-27-chat-phone-app-card",
         "next-27-phone-app-at-work",
-        "next-27-phone-app-beside-another",
+        "next-27-phone-app-tiny-island",
         "next-27-phone-app-finger",
         "next-27-phone-app-lock-screen",
         "next-27-phone-app-sharing"
@@ -1332,7 +1332,7 @@
         "HimawariUITests/PhoneAppTests/testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain",
         "HimawariUITests/PhoneAppTests/testTheIslandSaysTheStepWhileAnotherAppIsInFrontAndThenThatThePhoneIsYours",
         "HimawariUITests/PhoneAppTests/testSharingStaysOnUntilYouTurnItOff",
-        "HimawariUITests/PhoneAppTests/testTheIslandStillSaysTheStepWhenSomethingElseIsOnItToo",
+        "HimawariUITests/PhoneAppTests/testTheIslandShrunkToOneCircleStillSaysTheStepAndWhoseTurnItIs",
         "HimawariUITests/PhoneAppTests/testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath"
       ]
     },

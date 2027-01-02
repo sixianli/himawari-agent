@@ -98,10 +98,14 @@ extension PhoneErrandLiveState {
     }
 }
 
-struct PhoneErrandTinyIsland: View {
-    let state: PhoneErrandLiveState
+public struct PhoneErrandTinyIsland: View {
+    private let state: PhoneErrandLiveState
 
-    var body: some View {
+    public init(state: PhoneErrandLiveState) {
+        self.state = state
+    }
+
+    public var body: some View {
         Group {
             if let words = state.tiny {
                 Text(verbatim: words)
@@ -115,6 +119,7 @@ struct PhoneErrandTinyIsland: View {
             }
         }
         .frame(width: side, height: side)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [state.tiny, state.phase.title, state.line].compactMap { $0 }.joined(separator: " · ")))
