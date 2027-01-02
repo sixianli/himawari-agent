@@ -599,10 +599,77 @@
         "units": [
           "audit:2/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53237237561",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:2/12",
+            "state": "failed",
+            "scenes": [
+              "next-20-her-app-client",
+              "next-23-chat-payment-changed",
+              "next-27-phone-app-lock-screen"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-20-mailbox-off",
+              "next-20-mailbox-received",
+              "next-20-mailbox-received-empty",
+              "next-20-mailbox-forwarded",
+              "next-20-mailbox-stranger",
+              "next-20-mailbox-sent",
+              "next-20-mailbox-letter-sent",
+              "next-20-mailbox-signature",
+              "next-20-mailbox-receive-only",
+              "next-20-mailbox-accounts",
+              "next-20-mailbox-accounts-empty",
+              "next-20-mailbox-account"
+            ],
+            "seconds": {
+              "next-18-chat-attachments-4": 90,
+              "next-18-chat-attachments-10": 68,
+              "next-19-chat-model-substituted": 71,
+              "next-19-chat-model-refused": 53,
+              "next-19-chat-model-quota-used-up": 58,
+              "next-19-chat-held-file": 41,
+              "next-20-chat-from-line": 42,
+              "next-20-her-chat-app": 49,
+              "next-20-her-chat-app-setup": 49,
+              "next-20-her-offered-apps": 49,
+              "next-20-her-app-client": 89,
+              "next-20-chat-booking-card": 49,
+              "next-20-chat-sign-up-card": 44,
+              "next-20-chat-letter": 54,
+              "next-23-chat-payment-card": 44,
+              "next-23-chat-payment-changed": 102,
+              "next-20-chat-file-note": 44,
+              "next-20-chat-file-notes": 41,
+              "next-20-chat-hand-over-live": 62,
+              "next-20-chat-hand-over-take-over": 61,
+              "next-20-chat-hand-over-step-moves": 71,
+              "next-20-chat-browser-starts": 59,
+              "next-21-chat-mac-card": 81,
+              "next-21-chat-mac-away-card": 48,
+              "next-27-chat-phone-app-card": 48,
+              "next-27-phone-app-lock-screen": 68,
+              "next-6-her-about": 37,
+              "next-23-her-about-recall-pick-slow": 34,
+              "next-23-her-about-processor-busy": 37,
+              "next-23-her-about-model-down": 35,
+              "next-9-timers": 49,
+              "next-9-timers-empty": 33,
+              "next-9-timers-reminders": 35,
+              "next-9-timer-recurring": 61,
+              "next-9-timer-reminder": 32,
+              "next-9-timer-paused": 49,
+              "next-9-timer-condition": 62,
+              "next-9-timers-condition-done": 33,
+              "next-9-her-no-timers": 56,
+              "next-20-mailbox": 57
+            }
+          }
+        ],
         "scenes": [
           "next-18-chat-attachments-4",
           "next-18-chat-attachments-10",
@@ -6107,7 +6174,8 @@
     "53224305841",
     "53235536764",
     "53235538322",
-    "53240084567"
+    "53240084567",
+    "53237237561"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
