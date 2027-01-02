@@ -1389,6 +1389,7 @@ public enum DemoChatFixtures {
         public static let readsMail = Working(tool: "mail_read", activity: "正在看订票邮件", icon: "mail", motion: "letter.read")
         public static let editsAFile = Working(tool: "edit", activity: "正在改行程表", icon: "file-pencil", motion: "paper.edit")
         public static let doesSomethingNew = Working(tool: "a_tool_added_later", activity: "正在办一件新本事", icon: "world-search", motion: "rocket.launch")
+        public static let tapsThePhone = Working(tool: "device_action", activity: "正在找 5 块以下的美式", icon: "device-mobile", motion: "mobile.tap")
         public static let round = [searchesTheWeb, readsMail, editsAFile, doesSomethingNew]
     }
 

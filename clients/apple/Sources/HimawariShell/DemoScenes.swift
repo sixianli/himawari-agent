@@ -122,6 +122,7 @@ enum DemoScene: String, CaseIterable {
     case chatPhoneAppCard = "next-27-chat-phone-app-card"
     case phoneAppLockScreen = "next-27-phone-app-lock-screen"
     case phoneAppFinger = "next-27-phone-app-finger"
+    case phoneAppAtWork = "next-27-phone-app-at-work"
     case herAbout = "next-6-her-about"
     case herAboutRecallPickSlow = "next-23-her-about-recall-pick-slow"
     case herAboutProcessorBusy = "next-23-her-about-processor-busy"
@@ -775,6 +776,12 @@ struct DemoSceneView: View {
             DemoPhoneAppChat()
         case .phoneAppLockScreen:
             DemoPhoneAppLockScreen()
+        case .phoneAppAtWork:
+            #if os(iOS)
+            DemoPhoneAtWork { chat(DemoChatFixtures.working(.tapsThePhone)) }
+            #else
+            chat(DemoChatFixtures.working(.tapsThePhone))
+            #endif
         case .phoneAppFinger:
             #if os(iOS)
             DemoFeltFinger()

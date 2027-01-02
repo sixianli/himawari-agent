@@ -1,0 +1,26 @@
+#if DEBUG && os(iOS)
+import HimawariCore
+import HimawariListenUI
+import SwiftUI
+import UIKit
+
+struct DemoPhoneAtWork<Page: View>: View {
+    private static var saysTheStepFor: Duration { .seconds(8) }
+
+    @ViewBuilder let page: Page
+
+    var body: some View {
+        page
+            .task { _ = await PhoneErrandActivities.begin(app: "示例外卖", PhoneErrandWords.waking, until: .distantFuture) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                let awake = UIApplication.shared.beginBackgroundTask()
+                Task {
+                    await PhoneErrandActivities.tell("正在找 5 块以下的美式")
+                    try? await Task.sleep(for: Self.saysTheStepFor)
+                    _ = await PhoneErrandActivities.finish(PhoneErrandLiveState(.done, "乙店冰美式 4.3 元，最便宜"))
+                    UIApplication.shared.endBackgroundTask(awake)
+                }
+            }
+    }
+}
+#endif

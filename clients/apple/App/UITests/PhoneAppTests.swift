@@ -27,6 +27,19 @@ final class PhoneAppTests: XCTestCase {
         attachScreenshot("phone-app-lock-screen", app: app)
     }
 
+    func testTheIslandSaysTheStepWhileAnotherAppIsInFrontAndThenThatThePhoneIsYours() throws {
+        let app = DemoApp.launch("next-27-phone-app-at-work")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在找 5 块以下的美式")).firstMatch.waitForExistence(timeout: 15), "the chat does not say the step")
+        attachScreenshot("phone-app-at-work", app: app)
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for (title, name) in [("先别碰", "working"), ("还给你", "done")] {
+            let island = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+            XCTAssertTrue(island.waitForExistence(timeout: 20), "the island does not say \(title)")
+            attachScreenshot("phone-app-island-\(name)", app: springboard)
+        }
+    }
+
     func testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath() throws {
         let app = DemoApp.launch("next-27-phone-app-finger")
         let felt = app.staticTexts["finger.felt"]
