@@ -10,7 +10,6 @@ supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-22"
-implementation: in_progress
 covers: "packages/memory-engine/src/hybrid-memory-provider.ts, packages/memory-engine/src/conversation-turns.ts, apps/agent-service/src/production-run-memory.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/application/src/services/run-execution-input-service.ts, packages/application/src/services/context-formation-service.ts"
 verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 ---
@@ -103,7 +102,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 | 2 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] gives every part of a long text its own vector, so what the last part is about is found too」 |  |
 | 3 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] embeds the same text once in a round, and finding past conversations uses those vectors」 |  |
 | 4 | 已做 | `test/integration/automatic-memory-embedding.test.ts`「[ADR-0389] stops embedding after three seconds in total and still uses the parts already done」 |  |
-| 5 | 没做 | 三条集成测试和找旧对话的题集已进仓库；差：按生产新数据收紧 `ci/prep-time-targets.json` 里后台轮的上限。2026-12-28 正由“更快开口”的线程连同回答前准备变慢（I-261222-tysi）一起读生产数，读完写回这一行 | 2027-01-12 |
+| 5 | 已做 | 三条集成测试和找旧对话的题集已进仓库；后台轮的上限照生产新数据收紧：中位 3500 改成 2800 毫秒，最慢一成 5300 改成 4700 毫秒（2026-12-31 15:00 JST 起 59 轮，中位 2254、最慢一成 3749 毫秒起，[运行 53232414932](https://github.com/sixianli/himawari-agent/actions/runs/53232414932)）。超过就红：`test/tooling/prep-time-gate.test.mjs`「只有后台轮变慢时红，而且说清是哪一类」 | |
 
 <a id="expected"></a>
 

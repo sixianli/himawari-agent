@@ -168,6 +168,8 @@ export function report(results) {
 
 export function judgeFirstWords(phases, targets, now) {
   const limits = targets.firstWords;
+  if (!Number.isFinite(limits?.answerMedianMs) || !Number.isFinite(limits?.answerP90Ms))
+    throw new Error("ANSWER_START_LIMIT_INVALID");
   const spoken = roundsIn(phases, limits, countedFrom(targets, now)).filter(
     ({ first_text_ms }) => typeof first_text_ms === "number",
   );
@@ -196,10 +198,16 @@ export function judgeFirstWords(phases, targets, now) {
       `${silent ? "FIRST_WORDS_SILENT" : "FIRST_WORDS_OK"} 先开口：要用工具的 ${lookups.length} 轮里 ${before} 轮先说了一句（下限 ${limits.spokenFirstShare * 100}%）`,
     );
   }
-  if (answers.length > 0)
+  if (answers.length < targets.minimumRounds)
+    lines.push(`ANSWER_START_TOO_FEW 要用工具的回答：只有 ${answers.length} 轮，这次不判`);
+  else {
+    const [medianMs, p90Ms] = [percentile(answers, 0.5), percentile(answers, 0.9)];
+    const slow = medianMs > limits.answerMedianMs || p90Ms > limits.answerP90Ms;
+    failed ||= slow;
     lines.push(
-      `ANSWER_START 要用工具的回答：中位 ${percentile(answers, 0.5)} 毫秒，最慢一成 ${percentile(answers, 0.9)} 毫秒起，共 ${answers.length} 轮（最后一次查完后模型开始作答的时刻，只记录）`,
+      `${slow ? "ANSWER_START_SLOW" : "ANSWER_START_OK"} 要用工具的回答：中位 ${medianMs} 毫秒（上限 ${limits.answerMedianMs}），最慢一成 ${p90Ms} 毫秒起（上限 ${limits.answerP90Ms}），共 ${answers.length} 轮（最后一次查完后模型开始作答的时刻）`,
     );
+  }
   return { lines, failed };
 }
 
