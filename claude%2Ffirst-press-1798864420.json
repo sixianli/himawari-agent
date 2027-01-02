@@ -3,7 +3,20 @@
   "audit": null,
   "audited": {},
   "version": 1,
-  "rounds": [],
+  "rounds": [
+    {
+      "sha": "48cc0d256846248082d96977ff89b1f1e9766d37",
+      "base": null,
+      "state": "undecided",
+      "at": "2027-01-02T04:55:42.527Z",
+      "run": "https://github.com/sixianli/himawari-agent/actions/runs/53250779287",
+      "startedAt": "2027-01-02T04:35:20.889Z",
+      "units": 1,
+      "red": [],
+      "flaky": [],
+      "unrun": 1
+    }
+  ],
   "seconds": {},
   "broken": [],
   "flaky": [],
@@ -13,55 +26,5 @@
     "53248855323",
     "53250779287"
   ],
-  "current": {
-    "base": null,
-    "head": "48cc0d256846248082d96977ff89b1f1e9766d37",
-    "units": [
-      "ui:HimawariUITests/ChatMessageMenuTests/testZZFirstPressProbe"
-    ],
-    "known": [],
-    "id": "53248855323",
-    "nightly": true,
-    "at": "2027-01-02T04:35:20.889Z",
-    "macs": 1,
-    "claim": "",
-    "runs": [
-      "53248855323",
-      "53250779287"
-    ],
-    "tasks": [
-      {
-        "id": "build-1",
-        "kind": "build",
-        "units": [
-          "build"
-        ],
-        "state": "dropped",
-        "run": null,
-        "failures": 2,
-        "results": null
-      },
-      {
-        "id": "part-1",
-        "kind": "tests",
-        "units": [
-          "ui:HimawariUITests/ChatMessageMenuTests/testZZFirstPressProbe"
-        ],
-        "state": "waiting",
-        "run": null,
-        "failures": 0,
-        "results": null
-      },
-      {
-        "id": "conclude",
-        "kind": "conclude",
-        "units": [],
-        "state": "running",
-        "run": "53250779287",
-        "failures": 0,
-        "results": null
-      }
-    ],
-    "replacedRuns": []
-  }
+  "current": null
 }
