@@ -6102,7 +6102,8 @@
     "53206521243",
     "53210483087",
     "53218369828",
-    "53218372277"
+    "53218372277",
+    "53224305841"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -7461,8 +7462,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testTheMacFoldersPageListsEachFolderWithWhatMayBeDoneThere",
           "ui:HimawariUITests/SettingsPagesTests/testTwoDeletionsFromTheSameDayCanBeToldApartInTheTrash"
         ],
-        "state": "running",
-        "run": "53224305841",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
