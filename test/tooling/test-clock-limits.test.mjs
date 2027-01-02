@@ -231,6 +231,34 @@ describe("测试不许断言某一步在几秒内做完", () => {
     expect(run({ [file]: fine })).toEqual([]);
   });
 
+  it("[I-261224-hrhi] 手指点完滑完、睡固定时间就交还浏览器的也拦：把 2143 和 2302 踢出队列的原样写法", () => {
+    const file = "test/integration/browser-picture.test.ts";
+    const red = [
+      "        await touching();",
+      "        await new Promise((resolve) => setTimeout(resolve, 300));",
+      '        await becomes("view");',
+      '      live.send({ type: "press", phase: "up", x: to, y: 0.4 });',
+      "      await pause(1_000);",
+      '      live.send({ type: "control", mode: "view" });',
+    ].join("\n");
+    expect(run({ [file]: red })).toEqual([
+      `TEST_GUESSED_LANDING ${file}:1`,
+      `TEST_GUESSED_LANDING ${file}:4`,
+    ]);
+  });
+
+  it("[I-261224-hrhi] 反向：等网页说收到了才交还、没碰网页只是拿着一会儿再交还的都不算", () => {
+    const file = "test/integration/browser-live.test.ts";
+    const fine = [
+      '      await visited("/let-go", () => live.send({ type: "press", phase: "up", x: 1, y }));',
+      '      live.send({ type: "control", mode: "view" });',
+      '      const waiting = act({ action: "hand_back" });',
+      "      await pause(1_600);",
+      '      live.send({ type: "control", mode: "view" });',
+    ].join("\n");
+    expect(run({ [file]: fine }).filter((line) => line.includes("LANDING"))).toEqual([]);
+  });
+
   it("仓库现状通过检查", () => {
     const files = checkedFiles();
     expect(files.some((file) => file.endsWith(".test.ts"))).toBe(true);

@@ -26,6 +26,7 @@ tell();
 addEventListener("resize", tell);
 </script></body></html>`;
 
+const BUSY_LONGER_THAN_A_SWIPE_MS = 1_000;
 const FINGER_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>finger</title>
 <style>body { margin: 0; height: 6000px } body > * { position: absolute; left: 0; box-sizing: border-box; height: 100px; width: 402px }</style></head><body>
 <button id="send" style="top: 0">send</button>
@@ -37,12 +38,17 @@ const seen = [];
 const tell = (word) => {
   if (seen.at(-1) !== word) seen.push(word);
   document.title = seen.join(" ");
+  fetch("/felt/" + word);
 };
 send.addEventListener("touchend", () => tell("touched"));
 send.addEventListener("click", ({ pointerType }) => tell("clicked:" + pointerType));
 lock.addEventListener("pointermove", ({ pointerType }) => tell("slid:" + pointerType));
 old.addEventListener("mousedown", () => tell("grabbed"));
 addEventListener("scroll", () => tell("scrolled"));
+people.addEventListener("touchstart", () => {
+  const until = performance.now() + ${BUSY_LONGER_THAN_A_SWIPE_MS};
+  while (performance.now() < until);
+}, { passive: true });
 </script></body></html>`;
 
 const SLIDER = { left: 476, top: 465, knob: 48, by: 200 };
@@ -67,6 +73,7 @@ document.addEventListener(names[2], () => {
   from = null;
   document.title = "let go at " + Math.round(slid / 10) * 10;
   parent.postMessage(document.title, "*");
+  fetch("/let-go");
 });
 </script></body></html>`;
 
@@ -192,9 +199,9 @@ async function framesFor(live: Live, spentMs: number, roundTripMs = 0) {
   return frames;
 }
 
-async function visited(path: string, doing: () => void) {
+async function visited(path: string, doing: () => void | Promise<void>) {
   const before = visits.length;
-  doing();
+  await doing();
   await vi.waitFor(
     () => expect(visits.slice(before)).toContainEqual({ path, method: "GET" }),
     CALL_MS / 2,
@@ -429,7 +436,6 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       const saw = async (words: string, touching: () => Promise<void>) => {
         await becomes("takeover");
         await touching();
-        await new Promise((resolve) => setTimeout(resolve, 300));
         await becomes("view");
         expect(await browser.titleBecomes(words)).toBe(words);
       };
@@ -448,9 +454,15 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         live.send({ type: "press", phase: "up", x: to.x, y: at(to.y) });
       };
       const tap = async (y: number) => live.send({ type: "tap", x: 0.5, y: at(y) });
-      await saw("touched clicked:touch", () => tap(50));
-      await saw("touched clicked:touch slid:touch", () =>
-        swipe({ x: 0.1, y: 250 }, { x: 0.8, y: 250 }),
+      const felt = (word: string, touching: () => Promise<void>) => () =>
+        visited(`/felt/${word}`, touching);
+      await saw(
+        "touched clicked:touch",
+        felt("clicked:touch", () => tap(50)),
+      );
+      await saw(
+        "touched clicked:touch slid:touch",
+        felt("slid:touch", () => swipe({ x: 0.1, y: 250 }, { x: 0.8, y: 250 })),
       );
       await saw("touched clicked:touch slid:touch", async () => {
         await tap(150);
@@ -459,11 +471,13 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         live.send({ type: "answer", id: ask.id, value: null });
         await live.next((message) => message.type === "asked");
       });
-      await saw("touched clicked:touch slid:touch scrolled", () =>
-        swipe({ x: 0.5, y: 150 }, { x: 0.5, y: 110 }),
+      await saw(
+        "touched clicked:touch slid:touch scrolled",
+        felt("scrolled", () => swipe({ x: 0.5, y: 150 }, { x: 0.5, y: 110 })),
       );
-      await saw("touched clicked:touch slid:touch scrolled", () =>
-        swipe({ x: 0.5, y: 330 }, { x: 0.5, y: 250 }),
+      await saw(
+        "touched clicked:touch slid:touch scrolled",
+        felt("scrolled", () => swipe({ x: 0.5, y: 330 }, { x: 0.5, y: 250 })),
       );
       expect(live.messages.filter(({ type }) => type === "ask")).toEqual([]);
       await live.close();
@@ -540,8 +554,9 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         await new Promise((resolve) => setTimeout(resolve, 16));
         live.send({ type: "press", phase: "move", x: at(start + (SLIDER.by * step) / 10), y });
       }
-      live.send({ type: "press", phase: "up", x: at(start + SLIDER.by), y });
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await visited("/let-go", () =>
+        live.send({ type: "press", phase: "up", x: at(start + SLIDER.by), y }),
+      );
       live.send({ type: "control", mode: "view" });
       await live.next((message) => message.type === "control" && message.mode === "view");
       expect(await browser.titleBecomes(`let go at ${SLIDER.by}`)).toBe(`let go at ${SLIDER.by}`);
