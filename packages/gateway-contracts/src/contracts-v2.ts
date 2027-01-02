@@ -89,7 +89,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.rules.snapshot",
   "memory.search.read",
   "memory.search.snapshot",
-  "memory.rule.respond",
   "memory.review.read",
   "memory.review.snapshot",
   "memory.review.respond",
@@ -3904,8 +3903,6 @@ const memoryReminderCreateCommandSchema = object({
     repeat: enumeration(["none", "yearly"]),
   }),
 });
-export const OWNER_RULE_ACTIONS = ["undo", "confirm", "reconfirm"] as const;
-export const RETIRED_OWNER_RULE_ACTIONS = ["ask_first", "allow_directly"] as const;
 export const MEMORY_SEARCH_RESULT_KINDS = ["memory", "rule"] as const;
 const memorySearchQuerySchema = object({
   ...envelope("query", "memory.search.read"),
@@ -3969,13 +3966,6 @@ const memoryRulesSnapshotSchema = object({
     ),
     allowanceDays: integer(APPROVAL_ALLOWANCE_DAYS_MINIMUM, APPROVAL_ALLOWANCE_DAYS_MAXIMUM),
     generatedAt: timestamp,
-  }),
-});
-const memoryRuleRespondCommandSchema = object({
-  ...commandEnvelope("memory.rule.respond"),
-  payload: object({
-    target: machineString,
-    action: enumeration([...OWNER_RULE_ACTIONS, ...RETIRED_OWNER_RULE_ACTIONS]),
   }),
 });
 export const MEMORY_REVIEW_REASONS = [
@@ -4615,7 +4605,6 @@ const schemasByType = {
   "memory.rules.snapshot": memoryRulesSnapshotSchema,
   "memory.search.read": memorySearchQuerySchema,
   "memory.search.snapshot": memorySearchSnapshotSchema,
-  "memory.rule.respond": memoryRuleRespondCommandSchema,
   "memory.review.read": memoryReviewQuerySchema,
   "memory.review.snapshot": memoryReviewSnapshotSchema,
   "memory.review.respond": memoryReviewRespondCommandSchema,
