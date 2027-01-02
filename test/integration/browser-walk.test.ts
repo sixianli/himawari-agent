@@ -1,11 +1,15 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import type { Server as SocketServer } from "node:net";
+import {
+  createConnection,
+  createServer as createSocketServer,
+  type Server as SocketServer,
+} from "node:net";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { browserAt, pause } from "../../scripts/operations/browser-walk/browser-at.mjs";
+import { browserAt, pause, TEST_OWNER } from "../../scripts/operations/browser-walk/browser-at.mjs";
 import {
   besideQuestions,
   besideVerdict,
@@ -363,6 +367,69 @@ describe("the walk that uses the browser the way the phone does", () => {
       expect(output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
       expect(output).not.toMatch(/search\.invalid|links\.invalid|token/u);
       expect(status, output).toBe(1);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-270102-k430] the computer stopping under the live view ends that view, and the walk goes on",
+    async () => {
+      const behind = path.join(directory, "computers.sock");
+      const front = path.join(directory, "stopping.sock");
+      let cutShort = 0;
+      const stopping = createSocketServer((phone) => {
+        phone.on("error", () => undefined);
+        phone.once("data", (first) => {
+          if (JSON.parse(String(first)).method === "live" && cutShort === 0) {
+            cutShort += 1;
+            phone.end("OCI runtime exec failed: cannot execute in container in state stopped\r\n");
+            return;
+          }
+          const on = createConnection(behind, () => on.write(first));
+          on.on("error", () => undefined);
+          on.pipe(phone).pipe(on);
+        });
+      });
+      await new Promise<void>((resolve) => stopping.listen(front, resolve));
+      const { visit, leave } = walker({
+        browser: browserAt({
+          socketPath: front,
+          ownerId: TEST_OWNER,
+          browser: LIMITS,
+          session: "e".repeat(32),
+        }),
+        limits: LIMITS,
+        control: async () => true,
+      });
+      try {
+        expect(await visit("http://links.invalid/")).toMatchObject({ ok: true, phase: "shown" });
+        expect(cutShort).toBe(1);
+      } finally {
+        leave();
+        await new Promise<void>((resolve) => stopping.close(() => resolve()));
+      }
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-270102-k430][reverse] a walk that breaks says so, and is not taken for a site that did not pass",
+    async () => {
+      const kept = path.join(directory, "kept/last.json");
+      await mkdir(path.dirname(kept), { recursive: true });
+      await writeFile(kept, "{");
+      try {
+        for (const asked of [
+          [],
+          [`--beside=${path.join(directory, "computers.sock")}`, "--before"],
+        ]) {
+          const broke = await onTheHost({ uses: ["search.invalid"], arguments: asked });
+          expect(broke.output).toMatch(/^OPS_WALK_BROKE /mu);
+          expect(broke.status, broke.output).toBe(71);
+        }
+      } finally {
+        await rm(kept, { force: true });
+      }
     },
     CALL_MS,
   );

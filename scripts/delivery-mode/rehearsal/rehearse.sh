@@ -537,7 +537,7 @@ case "$mode" in
     after="$(running_release)"
     [[ "$code" -ne 0 ]] || follow_catches_up deploy || code=87
     for container in $(docker ps --all --quiet 2>/dev/null); do
-      docker inspect --format 'REHEARSAL_COMPUTER {{.Name}} {{.State.Status}} {{range .Mounts}}{{.Source}} {{end}}' "$container" 2>/dev/null
+      docker inspect --format 'REHEARSAL_COMPUTER {{.Name}} {{.State.Status}} exit={{.State.ExitCode}} out_of_memory={{.State.OOMKilled}} {{range .Mounts}}{{.Source}} {{end}}' "$container" 2>/dev/null
     done
     echo "REHEARSAL_DEPLOY_RESULT {\"commit\":\"$commit\",\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\"}"
     exit "$code"

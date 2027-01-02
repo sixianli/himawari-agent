@@ -169,8 +169,15 @@ own_trouble() {
   [[ ! -s "$work/trouble" ]]
 }
 
+finished() {
+  [[ "$1" != 1 || -s "$work/details.json" ]] && return "$1"
+  echo "OPS_WALK_BROKE the walk itself stopped before it had a result, so it says nothing about the sites" >&2
+  return 71
+}
+
 if [[ -n "$beside" ]]; then
   "$node_bin" "$here/browser-walk-beside.mjs" "$beside" "$work/limits.json" "$computers_socket" "$kept/last.json" "$work/details.json"
+  finished "$?"
   status=$?
   [[ ! -s "$work/details.json" ]] || seal
   exit "$status"
@@ -182,6 +189,7 @@ if [[ "$same_questions" == 0 ]]; then
   questions=("$work/use.json")
 fi
 "$node_bin" "$here/browser-walk.mjs" "$work/limits.json" "$computers_socket" "$kept/last.json" "$work/details.json" ${questions[@]+"${questions[@]}"}
+finished "$?"
 status=$?
 if [[ "$ask" == 1 && -s "$work/use.json" ]] && ! say_it_to_a_second_himawari && [[ "$status" == 0 ]]; then status=1; fi
 [[ ! -s "$work/details.json" ]] || seal
