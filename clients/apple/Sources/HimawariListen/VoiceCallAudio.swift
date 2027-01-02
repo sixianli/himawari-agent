@@ -11,13 +11,24 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     private let sound: any VoiceCallHearing
     private let transcript: VoiceCallTranscript
     private let path: VoiceCapturePath
+    private let said = SentenceCount()
+    private let heardBy: HeardByReport?
     private let locale: Locale
     private let makeRoom: @MainActor @Sendable () async -> Void
     private let giveRoomBack: @MainActor @Sendable () async -> Void
 
-    public init(
+    public convenience init(
+        likeness: VoiceOwnerEar.Likeness? = nil,
+        makeRoom: @escaping @MainActor @Sendable () async -> Void,
+        giveRoomBack: @escaping @MainActor @Sendable () async -> Void
+    ) {
+        self.init(likeness: likeness, standby: nil, makeRoom: makeRoom, giveRoomBack: giveRoomBack)
+    }
+
+    init(
         locale: Locale = Locale(identifier: Locale.preferredLanguages.first ?? "zh-Hans"),
         likeness: VoiceOwnerEar.Likeness? = nil,
+        standby: StandbySound?,
         makeRoom: @escaping @MainActor @Sendable () async -> Void,
         giveRoomBack: @escaping @MainActor @Sendable () async -> Void
     ) {
@@ -30,22 +41,28 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         self.news = news
         let condition = ConditionReport { capture.yield(.condition($0)) }
         let words = VoiceWordsReport { told in condition.change { $0.words = VoiceGearCondition.plain(told) } }
-        let transcript = VoiceCallTranscript(condition: { words.dictation($0) })
-        let path = VoiceCapturePath(capture: { capture.yield($0) }, likeness: likeness, measured: { words.measured($0) })
-        transcript.tell = { path.take($0) }
+        let lead = standby?.leadSeconds ?? 0
+        let heardBy = standby.map { standby in HeardByReport(ears: standby.route.ears) { capture.yield(.called($0)) } }
+        self.heardBy = heardBy
+        let transcript = VoiceCallTranscript(wordsFrom: lead, condition: { words.dictation($0) })
+        let path = VoiceCapturePath(capture: { capture.yield($0) }, likeness: likeness, silentFirst: lead, soundsLikeOwner: { heardBy?.soundsLikeOwner($0) }, measured: { words.measured($0) })
+        let said = said
+        transcript.tell = { told in
+            if case let .heard(piece) = told, piece.isFinal, !piece.text.isEmpty { said.add() }
+            path.take(told)
+        }
         self.path = path
         let packer = VoiceMicrophonePacker()
         self.transcript = transcript
-        sound = Self.sound(
-            onMicrophone: { samples, rate in
-                let packed = packer.pack(samples, rate: rate)
-                if !packed.isEmpty { path.hear(packed) }
-                transcript.take(samples, rate: rate)
-            },
-            someoneSpeaks: { capture.yield(.holdOn) },
-            tell: { tell.yield($0) },
-            condition: { microphone in condition.change { $0.microphone = VoiceGearCondition.plain(microphone) } }
-        )
+        let onMicrophone: @Sendable ([Float], Double) -> Void = { samples, rate in
+            let packed = packer.pack(samples, rate: rate)
+            if !packed.isEmpty { path.hear(packed) }
+            transcript.take(samples, rate: rate)
+        }
+        let told: @Sendable (VoiceGearNews) -> Void = { tell.yield($0) }
+        let state: @Sendable (String) -> Void = { microphone in condition.change { $0.microphone = VoiceGearCondition.plain(microphone) } }
+        let holdOn: @Sendable () -> Void = { capture.yield(.holdOn) }
+        sound = standby?.beginCall(hear: onMicrophone, someoneSpeaks: holdOn, tell: told, condition: state) ?? Self.sound(onMicrophone: onMicrophone, someoneSpeaks: holdOn, tell: told, condition: state)
     }
 
     private static func sound(
@@ -62,6 +79,10 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
         return VoiceCallSound(onMicrophone: onMicrophone, someoneSpeaks: someoneSpeaks, tell: tell, condition: condition)
     }
 
+    var sentences: Int { said.count }
+
+    func moved(toEars ears: Bool) { heardBy?.moved(toEars: ears) }
+
     public var speaker: VoiceCallSpeaker { sound }
 
     public func mayListen() async -> Bool {
@@ -74,6 +95,7 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public func open() async throws {
         await makeRoom()
         transcript.start(locale: locale)
+        heardBy?.say()
         do {
             try await sound.start()
         } catch {
@@ -97,6 +119,40 @@ public final class VoiceCallAudio: VoiceCallGear, @unchecked Sendable {
     public func finishWords() async {
         path.finish()
         await transcript.finish()
+    }
+}
+
+private final class SentenceCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var said = 0
+
+    var count: Int { lock.withLock { said } }
+
+    func add() { lock.withLock { said += 1 } }
+}
+
+private final class HeardByReport: @unchecked Sendable {
+    private let lock = NSLock()
+    private let tell: @Sendable (VoiceHeardBy) -> Void
+    private var ears: Bool
+    private var isOwner = false
+
+    init(ears: Bool, tell: @escaping @Sendable (VoiceHeardBy) -> Void) {
+        self.ears = ears
+        self.tell = tell
+    }
+
+    func say() { change {} }
+
+    func moved(toEars ears: Bool) { change { self.ears = ears } }
+
+    func soundsLikeOwner(_ isOwner: Bool) { change { self.isOwner = isOwner } }
+
+    private func change(_ edit: () -> Void) {
+        lock.withLock {
+            edit()
+            tell(ears ? .ears : isOwner ? .owner : .maybeOwner)
+        }
     }
 }
 

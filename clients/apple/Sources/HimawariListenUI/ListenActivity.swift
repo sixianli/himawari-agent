@@ -8,35 +8,23 @@ import AppIntents
 public enum ListenPhase: String, Codable, Hashable, Sendable {
     case listening
     case paused
-    case calling
-    case asking
 }
 
 public struct ListenLiveState: Codable, Hashable, Sendable {
     public var phase: ListenPhase
     public var startedAt: Date
     public var source: String
-    public var heard: String
-    public var heardTail: String
-    public var askReason: String?
     public var nameOnly: Bool
 
-    public init(phase: ListenPhase, startedAt: Date, source: AudioInputRoute, heard: String = "", heardTail: String = "", askReason: SpokenCommandRefusal? = nil, nameOnly: Bool = false) {
+    public init(phase: ListenPhase, startedAt: Date, source: AudioInputRoute, nameOnly: Bool = false) {
         self.phase = phase
         self.startedAt = startedAt
         self.source = source.rawValue
-        self.heard = heard
-        self.heardTail = heardTail
-        self.askReason = askReason?.rawValue
         self.nameOnly = nameOnly
     }
 
     public var route: AudioInputRoute {
         AudioInputRoute(rawValue: source) ?? .deviceMicrophone
-    }
-
-    public var refusal: SpokenCommandRefusal? {
-        askReason.flatMap(SpokenCommandRefusal.init(rawValue:))
     }
 }
 
@@ -44,8 +32,6 @@ public enum ListenCommand: String, Sendable {
     case pause
     case stop
     case resume
-    case notMe
-    case itsMe
     case openRecordingKit
 }
 
@@ -79,7 +65,7 @@ public final class ListenCommandCenter {
                 pending = command
             case .stop, .pause:
                 await endActivities()
-            case .resume, .notMe, .itsMe:
+            case .resume:
                 break
             }
             return
@@ -166,31 +152,6 @@ public struct ResumeListeningIntent: LiveActivityIntent {
 
     public func perform() async throws -> some IntentResult {
         await ListenCommandCenter.shared.perform(.resume)
-        return .result()
-    }
-}
-
-public struct NotMeIntent: LiveActivityIntent {
-    public static let title: LocalizedStringResource = "Not me"
-    public static let isDiscoverable = false
-
-    public init() {}
-
-    public func perform() async throws -> some IntentResult {
-        await ListenCommandCenter.shared.perform(.notMe)
-        return .result()
-    }
-}
-
-public struct ItsMeIntent: LiveActivityIntent {
-    public static let title: LocalizedStringResource = "It's me, go ahead"
-    public static let isDiscoverable = false
-    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-
-    public init() {}
-
-    public func perform() async throws -> some IntentResult {
-        await ListenCommandCenter.shared.perform(.itsMe)
         return .result()
     }
 }

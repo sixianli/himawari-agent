@@ -407,9 +407,8 @@ enum DemoScene: String, CaseIterable {
     case listenEnroll = "23-listen-2"
     case listenLive = "23-listen-3"
     case listenInterrupted = "23-listen-3b"
-    case listenCalling = "23-listen-4"
-    case listenAsking = "23-listen-5"
     case listenStopped = "23-listen-6"
+    case standbyLockScreen = "23-listen-7-standby"
     case browserOpening = "next-21-browser-opening"
     case browserUnanswered = "next-21-browser-unanswered"
     case browserRefused = "next-21-browser-refused"
@@ -1104,7 +1103,7 @@ struct DemoSceneView: View {
             EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
-        case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
+        case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenStopped, .standbyLockScreen:
             ListenDemoScene(scene: scene)
         case .herPhone, .herPhoneOff, .herPhoneCalls, .herPhoneCallsEmpty, .herPhoneCall, .herPhoneMessage, .herPhoneShops, .herPhoneShopsEmpty, .herPhoneLimit, .herNoPhone:
             EmptyView()
@@ -1680,19 +1679,6 @@ struct ListenDemoScene: View {
                 let text = ListenNoticeText.of(.pausedTapToContinue, policy: .designed, now: Self.clock)
                 LockNotificationCard(title: text.title, body: text.body, when: ListenText.nowLabel, actions: [ListenNoticeText.continueAction])
             }
-        case .listenCalling:
-            lockScreen(time: Self.clock) {
-                ListenCallPanel(
-                    state: ListenLiveState(phase: .calling, startedAt: Self.listeningSince, source: .deviceMicrophone, heard: ListenText.demoRequest, heardTail: ListenText.demoRequestTail),
-                    levels: VoiceLevels.resting
-                )
-            }
-        case .listenAsking:
-            lockScreen(time: Self.clock.addingTimeInterval(60)) {
-                ListenAskPanel(
-                    state: ListenLiveState(phase: .asking, startedAt: Self.listeningSince, source: .deviceMicrophone, heard: ListenText.demoAskHeard, askReason: .speakerUnconfirmed)
-                ) { label in Button {} label: { label } } itsMe: { label in Button {} label: { label } }
-            }
         case .listenStopped:
             lockScreen(time: Self.clock) {
                 VStack(spacing: 8) {
@@ -1702,9 +1688,22 @@ struct ListenDemoScene: View {
                     LockNotificationCard(title: battery.title, body: battery.body, when: Self.clock.addingTimeInterval(-25 * 60).formatted(date: .omitted, time: .shortened), actions: [])
                 }
             }
+        case .standbyLockScreen:
+            lockScreen(time: Self.clock) {
+                VStack(spacing: DesignTokens.Size.rowGap) {
+                    standbyCard(StandbyLiveState(.waiting, call: nil, ears: true))
+                    standbyCard(StandbyLiveState(.talking, call: .speaking, ears: true))
+                    standbyCard(nil)
+                }
+            }
         default:
             EmptyView()
         }
+    }
+
+    private func standbyCard(_ state: StandbyLiveState?) -> some View {
+        StandbyCard(state: state) { Button(StandbyText.resume) {} }
+            .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
     }
 
     private var liveToday: some View {

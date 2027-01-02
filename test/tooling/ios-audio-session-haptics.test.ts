@@ -9,6 +9,10 @@ const controller = readFileSync(
   "utf8",
 );
 
+const standby = readFileSync(new URL("HimawariListen/StandbyController.swift", sources), "utf8");
+const standbySound = readFileSync(new URL("HimawariListen/StandbySound.swift", sources), "utf8");
+const sound = readFileSync(new URL("HimawariListen/VoiceCallSound.swift", sources), "utf8");
+
 function body(source: string, signature: string): string {
   const start = source.indexOf(signature);
   expect(start).toBeGreaterThan(-1);
@@ -61,18 +65,23 @@ describe("the listening audio session never silences the phone's haptics", () =>
     }
   });
 
-  it("releases the session on stop, on teardown, on a replaced capture and when the capture is dropped", () => {
+  it("releases the session on stop, on teardown, before the microphone is opened again and when the capture is dropped", () => {
     expect(body(capture, "func stop(deactivate: Bool)")).toContain("setActive(false");
     expect(body(capture, "deinit")).toContain("setActive(false");
     const close = body(controller, "private func closeMicrophone()");
-    expect(close).toContain("capture?.stop(deactivate: true)");
-    expect(close).toContain("capture = nil");
+    expect(close).toContain("capturing = false");
+    expect(close).toContain("await microphone.giveBack()");
+    expect(body(standby, "func giveBack() async")).toContain("await sound.close()");
+    expect(body(standbySound, "func close() async")).toContain("await rig.sound.close()");
+    expect(
+      body(sound.slice(sound.indexOf("final class VoiceCallSound")), "func close() async"),
+    ).toContain("setActive(false");
     expect(body(controller, "private func tearDown()")).toContain("closeMicrophone()");
     expect(body(controller, "public func start() async")).toContain("openMicrophone()");
     const open = body(controller, "private func openMicrophone() async throws");
     const release = open.indexOf("closeMicrophone()");
     expect(release).toBeGreaterThan(-1);
-    expect(release).toBeLessThan(open.indexOf("AudioCapture()"));
+    expect(release).toBeLessThan(open.indexOf("microphone.borrow("));
   });
 
   it("tracks whether the capture holds the session so a dropped capture releases it", () => {

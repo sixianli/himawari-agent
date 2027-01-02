@@ -308,7 +308,7 @@
       "group": "using",
       "question": "setup",
       "goal": "G4",
-      "why": "一直听着和声纹是说话的事，ChatGPT 把语音设置单独放一页",
+      "why": "待命、一直听着和声纹是说话的事，ChatGPT 把语音设置单独放一页",
       "benchmark": ["https://help.openai.com/en/articles/20001274-chatgpt-voice"],
       "mac": {
         "place": "none",

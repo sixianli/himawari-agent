@@ -22,8 +22,6 @@ struct ListenCommandCenterTests {
         let log = CommandLog()
         let center = ListenCommandCenter(endActivities: { log.ended += 1 })
         await center.perform(.resume)
-        await center.perform(.notMe)
-        await center.perform(.itsMe)
         #expect(log.ended == 0)
     }
 

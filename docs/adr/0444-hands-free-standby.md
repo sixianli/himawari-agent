@@ -6,7 +6,6 @@ approved_version: "e44643241ef1"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWC4cSoZVw8BoqWXxU745qR"
 approved_at: "2027-01-01T03:33:12Z"
 approved_choice: "同意，按方案做"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.md"
@@ -129,7 +128,7 @@ verified_at: 2fd608c4d5f3c7067fc5926a01bfb975b81c082b
 | 前提 | 来源 |
 | --- | --- |
 | 你要的是不掏手机、不打字，兜里桌上也要能醒，叫醒这一下要从头想 | Andy 2027-01-01 11:45 到 11:46 JST 的三条语音 |
-| 已有的“一直听着”在转出的字里找名字 | [listen-names.json](../../clients/apple/Sources/HimawariListenEngine/Resources/listen-names.json)、[NameCall.swift](../../clients/apple/Sources/HimawariCore/Listening/NameCall.swift) |
+| 已有的“一直听着”在转出的字里找名字 | 写这份方案时的[名单](https://github.com/sixianli/himawari-agent/blob/2fd608c4d5f3c7067fc5926a01bfb975b81c082b/clients/apple/Sources/HimawariListenEngine/Resources/listen-names.json)和[找名字的代码](https://github.com/sixianli/himawari-agent/blob/2fd608c4d5f3c7067fc5926a01bfb975b81c082b/clients/apple/Sources/HimawariCore/Listening/NameCall.swift)，照本方案已删掉 |
 | 听到后另开一段新对话 | [ListeningController.swift 620 行](../../clients/apple/Sources/HimawariListen/ListeningController.swift)：`api.createThread` |
 | 喊名字办成 0 次 | 生产只读查询，运行 53078356970：`perception_command_utterances=0`，同时听到过 121 句 |
 | 戴 AirPods 喊名字不等声纹，放一旁的手机要声纹 | [ADR 0230](0230-perception-records-and-memories-inferred-from-perception.md) 决定 4。本方案第 5 条改掉后半 |
@@ -150,14 +149,14 @@ verified_at: 2fd608c4d5f3c7067fc5926a01bfb975b81c082b
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | “待命”开关和认名字的新办法，删掉在字里找名字；由编码线程做 | 2027-01-31 |
-| 2 | 没做 | 只在手机里认名字，声音不离开手机；由编码线程做 | 2027-01-31 |
-| 3 | 没做 | 名字后面的话一个字不丢，醒了接进主对话通话；由编码线程做 | 2027-01-31 |
-| 4 | 没做 | 聊着时不用再喊名字，安静或“退下”回到待命；由编码线程做 | 2027-01-31 |
-| 5 | 没做 | 不扣话：没戴耳机时标明“可能是旁人”，并改 ADR 0230 决定 4 的后半。通话里不再扣下你的话已先合进 main（提交 93beede4e3）；由编码线程做 | 2027-01-31 |
-| 6 | 没做 | 没戴耳机时话短、私事写进聊天；由编码线程做 | 2027-01-31 |
-| 7 | 没做 | 断了发通知，一个系统动作“和 Himawari 说话”做后路；由编码线程做 | 2027-01-31 |
-| 8 | 没做 | 放歌时不换掉音质；由编码线程做 | 2027-01-31 |
-| 9 | 没做 | 低电量或过热时停下并说明；由编码线程做 | 2027-01-31 |
-| 10 | 没做 | 三种场景分开量，没过线写“还不灵”，数字由 App 自己传回；由编码线程做 | 2027-01-31 |
-| 11 | 没做 | 核对没有新增花费；由编码线程做 | 2027-01-31 |
+| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「staysOffUntilTheOwnerTurnsItOn」「turningItOffClosesTheMicrophoneWhateverItWasDoing」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testStandbyIsOffUntilItIsTurnedOnAndEachPlaceSaysHowWellItWorks」。在字里找名字的代码和名单已删 |  |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「keepsOnlyTheLastSeconds」；服务器只收数字：`test/integration/standby-facts.test.ts`「[ADR-0444-D2] REVERSE: words or sound cannot be sent along; only the named numbers are taken」 |  |
+| 3 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testCallingHimawariByNameStartsTalkingInTheMainConversationAndOtherWordsDoNot」；`clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「dropsTheNameAndKeepsEveryWordAfterIt」「sendsNothingFromBeforeTheWords」；接通前说的话也送到：`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「whatWasSaidBeforeTheCallConnectedReachesTheServerFirst」。真机未验 |  |
+| 4 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0444-D4] 说完安静 15 秒就退下；喊了没说话 8 秒就退下」「[ADR-0444-D4] 反向：它还在想、在办时不退下，答案照样念出来；点电话打的那种照旧等 3 分钟」；`clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「goesBackToWaitingAfterACall」 |  |
+| 5 | 已做 | `test/integration/voice-call-hearing.test.ts`「[ADR-0444-D5][ADR-0444-D6] keeps with each sentence whether everyone hears the answer, and asks ahead with the same words」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「aCallStartedByTheNameSaysWhoWasHeardAndSaysItAgainAfterALostConnection」；ADR 0230 决定 4 的后半已改 |  |
+| 6 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0444-D6] 从喇叭念的那一句，写进聊天的几行一个字也不念，边写边念时也不漏」「[ADR-0444-D6] 反向：戴着耳机的那一句，引用的几行照常念」；`clients/apple/Tests/HimawariCoreTests/VoiceCallLineTests.swift`「takingTheHeadphonesOffStopsWhatIsBeingReadSoTheRoomDoesNotHearIt」 |  |
+| 7 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「triesAgainBeforeSayingThatItStopped」「plansTheWarningBeforeItCanBeSuspended」；`clients/apple/Tests/HimawariListenUITests/StandbyCommandCenterTests.swift`「askedToTalkBeforeTheAppIsSetUpItWaitsForIt」。锁屏时能不能用系统动作打开麦克风：真机未验 |  |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「neverMakesMusicWorse」。真机未验 |  |
+| 9 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「lowPowerNeverCutsACallShort」「saysSoWhenItMayNotUseTheMicrophone」；`clients/apple/Tests/HimawariListenUITests/StandbyCommandCenterTests.swift`「everyReasonStandbyStoppedHasItsOwnWords」。耗电真机未验 |  |
+| 10 | 已做 | 考试（2027-01-02，电脑上，没拿来训练过的录音）：24.2 小时别人说话，乱醒 0 次；每种场景 800 句合成的喊声，戴耳机 95.0%（过线，打开），桌上 88.8%、兜里 79.3%（没过线，写“还不灵”）；从名字说完到认出来，中位 0.10 秒。成绩写在 `clients/apple/Sources/HimawariListenEngine/Resources/name-ear.json`，没过线就不说灵：`clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「saysASceneIsNotReliableWhenItFailedTheExam」；真手机上的数字由 App 自己传回：同文件「sendsOnlyNumbersAndForgetsWhatTheServerTook」、`test/integration/standby-facts.test.ts`。真机未验 |  |
+| 11 | 已做 | `npm run check:expensive-models`；服务器没有新的模型调用；认名字的小模型在云端容器里用合成声音和公开的杂音训练，没有花钱 |  |

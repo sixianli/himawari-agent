@@ -7,8 +7,16 @@ public protocol HerListening: AnyObject, Sendable {
     var hasVoiceprint: Bool { get }
     var voiceprintIsOld: Bool { get }
     var isListening: Bool { get }
+    var standby: (any HerStandby)? { get }
     func deleteVoiceprint() throws
     func stop()
+}
+
+@MainActor
+public protocol HerStandby: AnyObject, Sendable {
+    var isOn: Bool { get }
+    func turn(on: Bool)
+    func reading(_ scene: StandbyScene) -> StandbyRecord.Reading
 }
 
 public struct HerNow: Sendable {

@@ -44,11 +44,8 @@ public enum ListenNotificationRouting {
                 intentIdentifiers: []
             ),
             UNNotificationCategory(
-                identifier: ListenNotifications.askCategory,
-                actions: [
-                    UNNotificationAction(identifier: ListenNotifications.notMeAction, title: ListenNoticeText.notMeAction, options: []),
-                    UNNotificationAction(identifier: ListenNotifications.itsMeAction, title: ListenNoticeText.itsMeAction, options: [.authenticationRequired]),
-                ],
+                identifier: StandbyNotices.category,
+                actions: [UNNotificationAction(identifier: StandbyNotices.resumeAction, title: StandbyText.resume, options: [.foreground])],
                 intentIdentifiers: []
             ),
             UNNotificationCategory(identifier: ListenNotifications.noticeCategory, actions: [], intentIdentifiers: []),
@@ -56,13 +53,12 @@ public enum ListenNotificationRouting {
     }
 
     public static func handles(category: String) -> Bool {
-        [ListenNotifications.pausedCategory, ListenNotifications.askCategory, ListenNotifications.noticeCategory].contains(category)
+        [ListenNotifications.pausedCategory, ListenNotifications.noticeCategory, StandbyNotices.category].contains(category)
     }
 
     public static func respond(category: String, actionIdentifier: String) async {
+        if category == StandbyNotices.category { return await StandbyCommandCenter.shared.resume() }
         let command: ListenCommand? = switch (category, actionIdentifier) {
-        case (ListenNotifications.askCategory, ListenNotifications.notMeAction): .notMe
-        case (ListenNotifications.askCategory, ListenNotifications.itsMeAction): .itsMe
         case (ListenNotifications.pausedCategory, _): .resume
         default: nil
         }
@@ -74,11 +70,8 @@ public enum ListenNotificationRouting {
 @MainActor
 final class ListenNotifications {
     nonisolated static let pausedCategory = "listen.paused"
-    nonisolated static let askCategory = "listen.ask"
     nonisolated static let noticeCategory = "listen.notice"
     nonisolated static let continueAction = "listen.continue"
-    nonisolated static let notMeAction = "listen.notMe"
-    nonisolated static let itsMeAction = "listen.itsMe"
     static let pauseEndedId = "listen.pauseEnded"
 
     private let center = UNUserNotificationCenter.current()
@@ -97,11 +90,6 @@ final class ListenNotifications {
     func schedulePauseEnded(at date: Date) {
         let text = ListenNoticeText.pauseHourEnded
         deliver(id: Self.pauseEndedId, title: text.title, body: text.body, category: Self.pausedCategory, at: date)
-    }
-
-    func ask(heard: String, reason: SpokenCommandRefusal, onAirPods: Bool) {
-        let body = ListenText.askExplanation(heard: heard, reason: reason) + (onAirPods ? "\n" + ListenNoticeText.askOnAirPods : "")
-        deliver(id: "listen.ask", title: ListenNoticeText.askTitle, body: body, category: Self.askCategory, at: nil)
     }
 
     private func deliver(id: String, title: String, body: String, category: String, at date: Date?) {

@@ -1,0 +1,44 @@
+Name ear: small networks that only hear the word "Himawari"
+
+Files
+- name-ear-1.bin, name-ear-2.bin, name-ear-3.bin (weights; they have to agree)
+- name-ear.json (the line they have to cross and its exam results)
+
+Trained from scratch for this app. No weights were copied from another model.
+They were trained with the material below and may be used non-commercially only,
+because ESC-50 is.
+
+Voices that say the name, all synthetic
+- Piper en_US-libritts_r and en_GB-vctk: https://github.com/rhasspy/piper
+  built on LibriTTS-R and VCTK, CC BY 4.0
+- vits-zh-aishell3: https://huggingface.co/csukuangfj/vits-zh-aishell3
+  Apache License 2.0
+- Kokoro: https://huggingface.co/hexgrad/Kokoro-82M
+  Apache License 2.0
+- ZipVoice: https://github.com/k2-fsa/ZipVoice
+  Apache License 2.0
+
+Recordings that do not say the name
+- AISHELL-1: https://www.openslr.org/33
+  Apache License 2.0
+- FLEURS: https://huggingface.co/datasets/google/fleurs
+  CC BY 4.0
+- AliMeeting: https://www.openslr.org/119
+  CC BY-SA 4.0
+- AISHELL-4 (its training part): https://www.openslr.org/111
+  CC BY-SA 4.0
+- AMI Meeting Corpus: https://groups.inf.ed.ac.uk/ami/corpus/
+  CC BY 4.0
+- YODAS: https://huggingface.co/datasets/espnet/yodas1.1
+  CC BY 4.0
+- VoxConverse: https://github.com/joonson/voxconverse
+  CC BY 4.0
+
+Noise
+- DEMAND: https://zenodo.org/records/1227121
+  CC BY 4.0
+- ESC-50: https://github.com/karolpiczak/ESC-50
+  CC BY-NC 3.0
+
+The speech was mixed with noise and room echoes and muffled. None of the
+recordings above is part of the app.

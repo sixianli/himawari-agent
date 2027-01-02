@@ -72,72 +72,18 @@ public struct ListenEvalTranscript: Codable, Sendable, Equatable {
     }
 }
 
-public struct ListenEvalCall: Codable, Sendable, Equatable {
-    public let nameHeard: Bool
-    public let request: String?
-    public let prepared: [String]
-    public let heardName: String?
-
-    public init(nameHeard: Bool, request: String?, prepared: [String], heardName: String? = nil) {
-        self.nameHeard = nameHeard
-        self.request = request
-        self.prepared = prepared
-        self.heardName = heardName
-    }
-}
-
 public struct ListenEvalObservation: Codable, Sendable, Equatable {
     public let clip: ListenEvalClip
     public let transcripts: [ListenEvalTranscript]
     public let speakerModel: String?
     public let speakerScore: Int?
     public let loudnessScore: Int?
-    public let call: ListenEvalCall?
 
-    public init(clip: ListenEvalClip, transcripts: [ListenEvalTranscript], speakerModel: String?, speakerScore: Int?, loudnessScore: Int?, call: ListenEvalCall?) {
+    public init(clip: ListenEvalClip, transcripts: [ListenEvalTranscript], speakerModel: String?, speakerScore: Int?, loudnessScore: Int?) {
         self.clip = clip
         self.transcripts = transcripts
         self.speakerModel = speakerModel
         self.speakerScore = speakerScore
         self.loudnessScore = loudnessScore
-        self.call = call
-    }
-}
-
-public enum ListenEvalReplay {
-    public static func call(names: NameCall, policy: SpokenRequestPolicy = .designed, pieces: [ListenEvalPiece]) -> ListenEvalCall {
-        let origin = Date(timeIntervalSinceReferenceDate: 0)
-        var flow = UtteranceFlow(names: names, policy: policy)
-        var open = false
-        var prepared: [String] = []
-        var nameHeard = false
-        for piece in pieces {
-            let now = origin.addingTimeInterval(piece.at)
-            if !open {
-                flow.begin(.heard, at: now, utteranceId: "eval")
-                open = true
-                prepared = []
-            }
-            if !piece.isFinal {
-                for step in flow.partial(piece.text, at: now) {
-                    switch step {
-                    case .heardName: nameHeard = true
-                    case let .prepare(_, text): prepared.append(text)
-                    }
-                }
-                continue
-            }
-            open = false
-            let speech = HeardSpeech(text: piece.text, startedAt: origin.addingTimeInterval(piece.start), duration: max(0, piece.at - piece.start), language: nil, confidence: 0, source: .deviceMicrophone, ownerScore: nil)
-            switch flow.finish(speech, mode: .nameOnly, at: now) {
-            case let .command(request, _, _, heardName):
-                return ListenEvalCall(nameHeard: true, request: request, prepared: prepared, heardName: heardName)
-            case .calledOnly:
-                nameHeard = true
-            case .record, .nothing:
-                break
-            }
-        }
-        return ListenEvalCall(nameHeard: nameHeard, request: nil, prepared: [])
     }
 }

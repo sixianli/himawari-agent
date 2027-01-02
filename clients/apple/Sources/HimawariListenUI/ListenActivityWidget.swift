@@ -72,8 +72,6 @@ struct ListenActivityLockView: View {
         switch state.phase {
         case .listening: L.text("live.listening")
         case .paused: L.text("live.paused")
-        case .calling: L.text("live.calling")
-        case .asking: L.text("live.ask")
         }
     }
 
@@ -90,14 +88,6 @@ struct ListenActivityLockView: View {
                 Button(intent: ResumeListeningIntent()) { Text(L.text("notice.continue")) }
             } stop: { label in
                 Button(intent: StopListeningIntent()) { label }
-            }
-        case .calling:
-            ListenCallPanel(state: state, levels: VoiceLevels.resting)
-        case .asking:
-            ListenAskPanel(state: state) { label in
-                Button(intent: NotMeIntent()) { label }
-            } itsMe: { label in
-                Button(intent: ItsMeIntent()) { label }
             }
         }
     }

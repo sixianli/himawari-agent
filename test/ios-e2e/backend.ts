@@ -1899,6 +1899,11 @@ export async function startE2eBackend(
         );
         return reply(200, { said: true });
       }
+      if (request.method === "POST" && url.pathname === "/call/wear") {
+        const headset = url.searchParams.get("headset") === "true";
+        await staged.wear(headset);
+        return reply(200, { headset });
+      }
       if (route === "POST /mac-chrome/connect") {
         await ownersMac.connect();
         return reply(200, { connected: true });

@@ -1251,6 +1251,19 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
+    func testCallingHimawariByNameStartsTalkingInTheMainConversationAndOtherWordsDoNot() async throws {
+        executionTimeAllowance = 900
+        let standby = StagedStandby(test: self, app: app, backend: backend, origin: origin)
+        try await standby.turnOn()
+        try await standby.staysQuiet(hearing: "snow-mountain")
+        try await standby.staysQuiet(hearing: "others-chatting")
+        try await standby.wakes(hearing: "himawari-meeting", and: "明天几点开会")
+        try await standby.goesBackToWaiting()
+        try await standby.wakes(hearing: "himawari-rain", and: "下午会下雨吗")
+        try await standby.goesBackToWaiting()
+        try await standby.toldTheServerItsNumbers(woke: 2)
+    }
+
     func testHimawariStopsAndAnswersWhenTheOwnerSpeaksWhileItIsTalkingAndNotForItsOwnVoice() async throws {
         executionTimeAllowance = 420
         try await StagedCall(test: self, app: app, backend: backend, origin: origin).cutIn()
