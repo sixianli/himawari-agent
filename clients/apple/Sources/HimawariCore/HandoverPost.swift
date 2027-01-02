@@ -10,9 +10,14 @@ public struct HandoverShare: Sendable, Equatable {
     let text: String
     let attachments: [HandoverAttachment]
 
-    private enum Picture: Encodable {
+    enum Picture: Codable, Equatable {
         case theFile
         case bytes(Int)
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            self = (try? container.decode(Int.self)).map(Picture.bytes) ?? .theFile
+        }
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.singleValueContainer()
@@ -23,7 +28,7 @@ public struct HandoverShare: Sendable, Equatable {
         }
     }
 
-    private struct Header: Encodable {
+    struct Header: Codable {
         let shareId: String
         let text: String
         let count: Int
@@ -97,8 +102,9 @@ public struct HandoverPart: Sendable, Equatable {
 
 public final class HandoverOutbox: Sendable {
     static let unfinishedPrefix = "unfinished-"
+    static let deliveredPrefix = "delivered-"
 
-    private let directory: URL
+    let directory: URL
 
     public init(directory: URL) throws {
         self.directory = directory
@@ -143,8 +149,17 @@ public final class HandoverOutbox: Sendable {
     }
 
     public func pending() -> [HandoverPart] {
+        parts(after: "")
+    }
+
+    func delivered() -> [HandoverPart] {
+        parts(after: Self.deliveredPrefix)
+    }
+
+    private func parts(after prefix: String) -> [HandoverPart] {
         ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
-            .compactMap(HandoverPart.init(name:))
+            .filter { $0.hasPrefix(prefix) }
+            .compactMap { HandoverPart(name: String($0.dropFirst(prefix.count))) }
             .sorted { ($0.sharedAt, $0.shareId, $0.index) < ($1.sharedAt, $1.shareId, $1.index) }
     }
 
@@ -156,12 +171,25 @@ public final class HandoverOutbox: Sendable {
         directory.appendingPathComponent(part.name)
     }
 
-    func remove(_ part: HandoverPart) {
-        try? FileManager.default.removeItem(at: file(part))
+    func deliveredFile(_ part: HandoverPart) -> URL {
+        directory.appendingPathComponent(Self.deliveredPrefix + part.name)
     }
 
-    func remove(shareId: String) {
-        for part in pending() where part.shareId == shareId { remove(part) }
+    func markDelivered(_ part: HandoverPart) {
+        try? FileManager.default.moveItem(at: file(part), to: deliveredFile(part))
+    }
+
+    func markDelivered(shareId: String) {
+        for part in pending() where part.shareId == shareId { markDelivered(part) }
+    }
+
+    public func remove(shareId: String) {
+        for part in pending() where part.shareId == shareId { try? FileManager.default.removeItem(at: file(part)) }
+        for part in delivered() where part.shareId == shareId { try? FileManager.default.removeItem(at: deliveredFile(part)) }
+    }
+
+    public func removeDelivered() {
+        for part in delivered() { try? FileManager.default.removeItem(at: deliveredFile(part)) }
     }
 }
 
@@ -179,6 +207,11 @@ public enum HandoverAnswer: Sendable, Equatable {
         } catch {
             return (error as? DeviceAPIError).map(read) ?? .tryAgain
         }
+    }
+
+    static func read(reply: Data) -> HandoverAnswer {
+        struct Reply: Decodable { let state: String }
+        return (try? JSONDecoder().decode(Reply.self, from: reply))?.state == "sent" ? .sent : .kept
     }
 
     static func read(_ error: DeviceAPIError) -> HandoverAnswer {
@@ -239,15 +272,33 @@ public final class HandoverPost: Sendable {
         transport.upload(request, from: file, label: part.name, notBefore: notBefore)
     }
 
+    public func sendNow(_ part: HandoverPart) async -> Bool {
+        guard let body = try? Data(contentsOf: outbox.file(part), options: .mappedIfSafe) else { return false }
+        let answer: HandoverAnswer
+        do {
+            answer = HandoverAnswer.read(reply: try await http.send(Self.request(body)))
+        } catch {
+            answer = (error as? DeviceAPIError).map(HandoverAnswer.read) ?? .tryAgain
+        }
+        guard answer != .tryAgain else { return false }
+        if outbox.holds(part) { await settle(part, answer) }
+        return true
+    }
+
     public func answered(_ label: String, status: Int?, body: Data) async {
         guard let part = HandoverPart(name: label), outbox.holds(part) else { return }
-        switch status.map({ HandoverAnswer.read(status: $0, body: body) }) ?? .tryAgain {
+        let answer = status.map { HandoverAnswer.read(status: $0, body: body) } ?? .tryAgain
+        if answer == .tryAgain { http.learnClock(from: body) }
+        await settle(part, answer)
+    }
+
+    private func settle(_ part: HandoverPart, _ answer: HandoverAnswer) async {
+        switch answer {
         case .kept:
-            outbox.remove(part)
+            outbox.markDelivered(part)
         case .sent:
-            outbox.remove(shareId: part.shareId)
+            outbox.markDelivered(shareId: part.shareId)
         case .tryAgain:
-            http.learnClock(from: body)
             let waited = min(Self.longestWait, max(Self.shortestWait, now().timeIntervalSince(part.sharedAt)))
             try? await start(part, notBefore: now().addingTimeInterval(waited))
         case .deviceRemoved:

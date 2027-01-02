@@ -42,12 +42,31 @@ public final class HandoverUploads: NSObject, HandoverTransport, URLSessionDataD
         task.resume()
     }
 
-    public func underway(_ parts: [HandoverPart]) async -> Set<String> {
-        var labels: Set<String> = []
-        for name in Set(parts.map { Self.prefix + $0.shareId }).union([Self.appSession]) {
-            labels.formUnion(await session(name).allTasks.compactMap(\.taskDescription))
+    public struct Underway: Sendable {
+        public fileprivate(set) var handedToTheSystem: Set<String> = []
+        public fileprivate(set) var leaving: Set<String> = []
+    }
+
+    public func underway(_ parts: [HandoverPart]) async -> Underway {
+        var found = Underway()
+        for task in await tasks(for: parts) {
+            guard let label = task.taskDescription else { continue }
+            found.handedToTheSystem.insert(label)
+            if task.countOfBytesSent > 0 { found.leaving.insert(label) }
         }
-        return labels
+        return found
+    }
+
+    public func cancel(_ part: HandoverPart) async {
+        for task in await tasks(for: [part]) where task.taskDescription == part.name { task.cancel() }
+    }
+
+    private func tasks(for parts: [HandoverPart]) async -> [URLSessionTask] {
+        var found: [URLSessionTask] = []
+        for name in Set(parts.map { Self.prefix + $0.shareId }).union([Self.appSession]) {
+            found += await session(name).allTasks
+        }
+        return found
     }
 
     public func woken(for identifier: String, finished: @escaping @MainActor @Sendable () -> Void) {

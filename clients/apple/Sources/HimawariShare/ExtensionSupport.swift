@@ -182,10 +182,20 @@ public enum HandoverDelivery {
             guard let post = post() else { return }
             let waiting = post.outbox.pending()
             guard !waiting.isEmpty else { return }
+            let uploads = uploads
             let underway = await uploads.underway(waiting)
             let stillWaiting = Set(post.outbox.pending().map(\.name))
-            for part in waiting where !underway.contains(part.name) && stillWaiting.contains(part.name) {
-                try? await post.start(part)
+            let notLeaving = waiting.filter { stillWaiting.contains($0.name) && !underway.leaving.contains($0.name) }
+            await withTaskGroup(of: Void.self) { group in
+                for part in notLeaving {
+                    group.addTask {
+                        if await post.sendNow(part) {
+                            await uploads.cancel(part)
+                        } else if !underway.handedToTheSystem.contains(part.name) {
+                            try? await post.start(part)
+                        }
+                    }
+                }
             }
         }
     }

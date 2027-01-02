@@ -110,16 +110,24 @@ function query(h: H, client: Client, type: string, payload: Record<string, unkno
   );
 }
 
-async function mainThreadTexts(h: H, client: Client): Promise<string[]> {
+async function ownerMessages(
+  h: H,
+  client: Client,
+): Promise<{ messageId: string; role: string; contentRef: string }[]> {
   const located = await query(h, client, "thread.main", {});
   const { threadId } = located.json().payload.thread as { threadId: string };
   const detail = await query(h, client, "thread.detail", { threadId, afterSequence: 0, limit: 50 });
-  const messages = detail.json().payload.messages as { role: string; contentRef: string }[];
-  const texts = await Promise.all(
-    messages
-      .filter((message) => message.role === "owner")
-      .map((message) => h.readText(message.contentRef)),
-  );
+  const messages = detail.json().payload.messages as {
+    messageId: string;
+    role: string;
+    contentRef: string;
+  }[];
+  return messages.filter((message) => message.role === "owner");
+}
+
+async function mainThreadTexts(h: H, client: Client): Promise<string[]> {
+  const messages = await ownerMessages(h, client);
+  const texts = await Promise.all(messages.map((message) => h.readText(message.contentRef)));
   return texts.map((text) => text ?? "");
 }
 
@@ -149,6 +157,16 @@ describe("[SHARE] 分享的东西一次请求收下，服务器自己发进主�
       .payloadStore(ownerId, agentId)
       .get(tag?.["original"] as never);
     expect(original).toBeDefined();
+  });
+
+  it("[I-270103-hctg] 消息编号是手机自己就能算出来的那个，手机先显示的和主对话列出的对得上是同一条", async () => {
+    const { h, client } = await signedIn();
+    await send(h, sharing(h, client, screenshot(picture("same", 20_000))));
+    const known = (deviceId: string) =>
+      `message:${createHash("sha256").update(`${deviceId}\n${SHARE}-message`).digest("hex").slice(0, 40)}`;
+    expect((await ownerMessages(h, client)).map((message) => message.messageId)).toEqual([
+      known(client.deviceId),
+    ]);
   });
 
   it("大图带一份给模型看的小图：正文里写原图大小，看的是小图", async () => {

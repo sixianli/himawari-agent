@@ -37,6 +37,7 @@ public final class ChatStore {
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
+    private(set) var handedOver: [HandedOverMessage] = []
     public internal(set) var fileStages: [String: ChatFileStage] = [:]
     public internal(set) var preparingProblems: [String: ChatAttachmentProblem] = [:]
     private var sending: [String: OutgoingMessage] = [:]
@@ -129,6 +130,8 @@ public final class ChatStore {
     @ObservationIgnored private var heldExpiry: [String: Task<Void, Never>] = [:]
     @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
     @ObservationIgnored public var onOwnerSent: (@MainActor () -> Void)?
+    @ObservationIgnored public var onHandedOverListed: (@MainActor (Set<String>) -> Void)?
+    @ObservationIgnored public var onSendHandedOver: (@MainActor () -> Void)?
     @ObservationIgnored public var onRunEnded: (@MainActor () -> Void)?
 
     public init(
@@ -417,7 +420,10 @@ public final class ChatStore {
             .filter { message in !listed.contains(message.messageId) && !uploading.contains { $0.id == message.messageId } }
             .sorted { $0.createdAt < $1.createdAt }
             .map { OutboxItem(message: $0, state: .waiting, attempts: 0, lastErrorCode: nil) }
-        return (queued + uploading + leaving).filter { $0.message.threadId == threadId }
+        let shared = handedOver.filter { !$0.share.delivered }.map {
+            OutboxItem(message: $0.message, state: offlineShown ? .waiting : .sending, attempts: 0, lastErrorCode: nil)
+        }
+        return (shared + queued + uploading + leaving).filter { $0.message.threadId == threadId }
     }
 
     public func isPreparing(in threadId: String) -> Bool {
@@ -463,7 +469,38 @@ public final class ChatStore {
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
-        accepted.filter { $0.threadId == threadId }
+        (handedOver.filter(\.share.delivered).map { $0.message } + accepted).filter { $0.threadId == threadId }
+    }
+
+    public func showHandedOver(_ shares: [HandoverWaiting], in threadId: String, pictures: @escaping @Sendable (HandoverWaiting) -> [String: Data]) async {
+        guard !frozen else { return }
+        var shown: [HandedOverMessage] = []
+        for share in shares {
+            let known = handedOver.first { $0.id == share.id }
+            var found = known?.pictures
+            if found == nil { found = await Task.detached(priority: .userInitiated) { pictures(share) }.value }
+            let message = known?.message ?? OutgoingMessage(
+                messageId: share.messageId,
+                serverId: api.serverId(for: share.messageId),
+                threadId: threadId,
+                expectedRevision: latestRevision(of: threadId),
+                text: share.text,
+                createdAt: share.sharedAt
+            )
+            shown.append(HandedOverMessage(share: share, message: message, pictures: found ?? [:]))
+        }
+        let listed = Set(shown.filter { self.message($0.message.listedId, in: threadId) != nil }.map(\.id))
+        shown.removeAll { listed.contains($0.id) }
+        let waitingBefore = Set(handedOver.filter { !$0.share.delivered }.map(\.id))
+        if handedOver != shown { handedOver = shown }
+        if !listed.isEmpty { onHandedOverListed?(listed) }
+        if shown.contains(where: { $0.share.delivered && waitingBefore.contains($0.id) }) { await reload(threadId) }
+    }
+
+    private func dropHandedOver(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        handedOver.removeAll { ids.contains($0.id) }
+        onHandedOverListed?(ids)
     }
 
     public func awaitsReply(in threadId: String) -> Bool {
@@ -571,11 +608,12 @@ public final class ChatStore {
     private func read(_ threadId: String, afterSequence start: Int) async -> Bool {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
+        let deliveredBefore = Set(handedOver.filter { $0.share.delivered && $0.message.threadId == threadId }.map(\.id))
         do {
             var fetched = try await api.fullThread(threadId, afterSequence: start)
             let readsWhole = start == 0 || HeldMessages.changedWhatIsLeft(since: details[threadId], in: fetched)
             if readsWhole, start > 0 { fetched = try await api.fullThread(threadId) }
-            await take(fetched, in: threadId, after: readsWhole ? 0 : start, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            await take(fetched, in: threadId, after: readsWhole ? 0 : start, acceptedBefore: acceptedBefore, deliveredBefore: deliveredBefore) { await self.loadTexts($0) }
             if readsWhole { readWhole.insert(threadId) }
             persist()
             return true
@@ -585,7 +623,7 @@ public final class ChatStore {
         }
     }
 
-    func take(_ fetched: ThreadDetail, in threadId: String, after start: Int = 0, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
+    func take(_ fetched: ThreadDetail, in threadId: String, after start: Int = 0, acceptedBefore: Set<String>, deliveredBefore: Set<String> = [], texts fetchTexts: ([String]) async -> Void) async {
         let detail = HeldMessages.keeping(details[threadId], in: fetched, after: start)
         forget(HeldMessages.gone(from: details[threadId], in: detail), leaving: detail)
         for message in detail.messages where texts[message.contentRef] == nil {
@@ -594,7 +632,13 @@ public final class ChatStore {
         if streaming[threadId]?.contains(where: { Self.handsOver($0, to: detail) }) == true {
             await fetchTexts(detail.messages.map(\.contentRef))
         }
+        let arrived = handedOver.compactMap { shared in
+            detail.messages.first { $0.messageId == shared.message.listedId }.map { (shared: shared, contentRef: $0.contentRef) }
+        }
+        if !arrived.isEmpty { await fetchTexts(arrived.map(\.contentRef)) }
+        for (shared, contentRef) in arrived { keepPictures(of: shared, listedAs: contentRef) }
         hold(detail, in: threadId)
+        dropHandedOver(deliveredBefore.union(arrived.map(\.shared.id)))
         for reply in streaming[threadId] ?? [] where Self.handsOver(reply, to: detail) {
             StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
             dropStreaming(reply.runId, in: threadId)
@@ -606,6 +650,16 @@ public final class ChatStore {
             threads[index] = detail.thread
         }
         await fetchTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
+    }
+
+    private func keepPictures(of shared: HandedOverMessage, listedAs contentRef: String) {
+        guard let text = texts[contentRef] else { return }
+        let sent = MessageAttachments.shown(shared.message.text).attachments
+        let listed = MessageAttachments.shown(text).attachments
+        guard sent.count == listed.count else { return }
+        for (local, real) in zip(sent, listed) {
+            if let picture = shared.pictures[local.ref] { attachmentImages.keep(picture, for: real.ref) }
+        }
     }
 
     private func forget(_ gone: [ThreadMessage], leaving detail: ThreadDetail) {
@@ -656,6 +710,7 @@ public final class ChatStore {
         accepted.first { $0.listedId == messageId }
             ?? sending.values.first { $0.listedId == messageId }
             ?? queued.first { $0.message.listedId == messageId }?.message
+            ?? handedOver.first { $0.message.listedId == messageId && !$0.share.hasFiles }?.message
     }
 
     private func reload(_ threadId: String) async {
@@ -1199,10 +1254,15 @@ public final class ChatStore {
                 if case let .image(data, _, _) = attachment.content { return data }
             }
         }
-        return nil
+        return handedOver.lazy.compactMap { $0.pictures[ref] }.first
     }
 
     public func retry(_ messageId: String) async {
+        if handedOver.contains(where: { $0.message.messageId == messageId }) {
+            if connection != .online { events.reconnectNow() }
+            onSendHandedOver?()
+            return
+        }
         if preparingWork[messageId] != nil {
             try? await prepare(messageId)
             return
@@ -1468,6 +1528,13 @@ enum StreamingLog {
         logger.notice("cleared run=\(runId, privacy: .public) ownRunListed=\(ownRunListed) runs=\(runs) characters=\(characters)")
         #endif
     }
+}
+
+struct HandedOverMessage: Equatable, Identifiable {
+    let share: HandoverWaiting
+    let message: OutgoingMessage
+    let pictures: [String: Data]
+    var id: String { share.id }
 }
 
 struct PreparedSend: Codable {
