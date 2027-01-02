@@ -43,7 +43,7 @@ export class ProductionApprovalAnswers {
 
   async answered(approval: ApprovalRequest): Promise<void> {
     if (approval.status !== "approved" && approval.status !== "denied") return;
-    if (asksForAccess(approval)) return;
+    if (asksForAccess(approval) && approval.answerGoesTo === "program") return;
     const inbox = this.#inbox;
     if (!inbox) return;
     const threadId = await this.#options.threadOf(approval.runId);

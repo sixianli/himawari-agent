@@ -23,7 +23,7 @@ import Testing
     }
 
     func refusal(_ delivery: DeviceActionDelivery, implemented: Bool = true, blocked: Bool = false, permission: DevicePermissionStatus = .authorized) -> DeviceActionReason? {
-        DeviceActionGate.refusal(delivery, implemented: implemented, blocked: blocked, permission: permission, permissionName: ["zh-CN": "日历"], settingsPath: ["zh-CN": "设置"], now: now)
+        DeviceActionGate.refusal(delivery, implemented: implemented, blocked: blocked, permission: permission, permissionName: ["zh-CN": "日历"], now: now)
     }
 
     @Test func anAllowedActionPasses() {
@@ -50,14 +50,14 @@ import Testing
 
     @Test func withoutSystemPermissionItSaysWhereToTurnItOn() {
         let reason = refusal(delivery(), permission: .denied)
-        #expect(reason == .permission(["zh-CN": "日历"], settings: ["zh-CN": "设置"]))
-        #expect(reason?.text(.chinese) == "系统里没允许 Himawari 使用日历，可以在设置里打开")
+        #expect(reason == .permission(["zh-CN": "日历"]))
+        #expect(reason?.text(.chinese) == "系统里没允许 Himawari 使用日历")
     }
 
     @Test func notYetAskedAndRestrictedPermissionsSayWhatIsTrue() {
         let notAsked = refusal(delivery(), permission: .notDetermined)
         #expect(notAsked == .permissionNotAsked(["zh-CN": "日历"]))
-        #expect(notAsked?.text(.chinese) == "Himawari 还没问过能不能用日历。在 Himawari 的设置 › 系统里允许的 里点日历，再点“继续”")
+        #expect(notAsked?.text(.chinese) == "Himawari 还没问过能不能用日历")
         let restricted = refusal(delivery(), permission: .unavailable)
         #expect(restricted == .permissionUnavailable(["zh-CN": "日历"]))
         #expect(restricted?.text(.chinese).contains("设置里打开") == false)

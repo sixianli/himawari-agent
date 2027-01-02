@@ -161,6 +161,13 @@ export const RUN_ARTIFACT_KINDS = {
     reader:
       "要先问你的那一步第一次判出的后果，停下等你、重跑时照它办，不再判出别的（ADR 0450 决定 1）（apps/agent-service/src/production-app-tools.ts）",
   },
+  "connect-declined": {
+    purpose: "trace",
+    prefix: "connect-declined:",
+    retention: "run_log",
+    reader:
+      "同一轮里再用到用户刚说先不连的应用时，不再出卡（ADR 0449 决定 5）（apps/agent-service/src/production-runtime-tools.ts）",
+  },
   "outbound-content-check": {
     purpose: "trace",
     prefix: "outbound-content-check:",

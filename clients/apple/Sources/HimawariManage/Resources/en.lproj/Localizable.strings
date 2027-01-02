@@ -82,6 +82,9 @@
 "access.line.refused" = "Not allowed: %@";
 "access.line.chosen" = "Chosen: %@";
 "access.line.asked" = "Asked: %@";
+"access.line.connected" = "Connected: %@";
+"access.line.notConnected" = "Not connected: %@";
+"access.notEnough" = "%@ didn’t grant everything this needs. Tap again and allow all of it.";
 "access.inSettings" = "Turn it on in %@. Come back and it carries on.";
 "access.inHealth" = "Choose what to share in Health. Come back and it carries on.";
 "access.onDevice" = "Tap it on %@.";
@@ -89,7 +92,6 @@
 "access.openSettings" = "Open Settings";
 "access.openHealth" = "Open Health";
 "access.turnOn" = "Turn On";
-"access.drop" = "Dismiss";
 "access.systemAsksNext" = "After you agree, the system asks once about %@.";
 "phoneSharing.staysOn" = "Keep sharing the screen afterwards";
 "phoneSharing.note" = "You won't need to tap Share again next time. Himawari doesn't watch while idle, and sharing ends after 24 hours without use.";

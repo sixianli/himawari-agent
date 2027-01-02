@@ -2,10 +2,12 @@ import AuthenticationServices
 import HimawariDesign
 import SwiftUI
 
-struct AppClientRequest: Hashable {
+struct AppClientRequest: Hashable, Identifiable {
     let name: String
     let redirectUri: String
     let setup: AppClientSetup
+
+    var id: String { name }
 }
 
 struct OfferedAppsPage: View {

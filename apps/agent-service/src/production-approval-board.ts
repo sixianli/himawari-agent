@@ -55,6 +55,7 @@ export class ProductionApprovalBoard {
       APPROVAL_BOARD_HEADER.text,
       ...pending.map((approval) =>
         renderPrompt(APPROVAL_BOARD_LINE, {
+          card: approval.id,
           title: clip(approval.display?.displayTitle ?? UNNAMED_CARD.zh),
           requestedAt: approval.requestedAt,
           expiresAt: approval.expiresAt,

@@ -65,21 +65,56 @@ export interface ReplacedCard {
   readonly target: { readonly type: string; readonly ref: string };
 }
 
-export async function replaceWaitingCard(
-  options: WaitingCardScope & {
-    readonly cancelRun: CancelRun;
-    readonly sources: Pick<RunExecutionSourcePort, "read">;
+export type WaitingCardOptions = WaitingCardScope & {
+  readonly cancelRun: CancelRun;
+  readonly sources: Pick<RunExecutionSourcePort, "read">;
+};
+
+export async function waitingCards(scope: WaitingCardScope): Promise<ApprovalRequest[]> {
+  const { ownerId, agentId, approvals, clock } = scope;
+  const now = clock.now();
+  return (await approvals.listApprovals(ownerId, agentId, { status: "pending" })).filter(
+    ({ expiresAt }) => expiresAt > now,
+  );
+}
+
+export async function withdrawWaitingCard(
+  options: WaitingCardOptions,
+  card: ApprovalRequest,
+  why: {
+    readonly type: "card.replaced" | "card.withdrawn";
+    readonly by: string;
+    readonly cancels: boolean;
   },
+): Promise<boolean> {
+  if ((await withdrawApprovals(options, ({ id }) => id === card.id)).length === 0) return false;
+  if (!why.cancels) return true;
+  const source = await options.sources.read(card.runId as RunId);
+  if (!source) return true;
+  await options.cancelRun({
+    runId: card.runId as RunId,
+    command: {
+      idempotencyKey: `${why.type.replace(".", "-")}:${card.id}` as never,
+      commandFingerprint: threadCommandFingerprint({
+        type: why.type,
+        runId: card.runId,
+        by: why.by,
+      }),
+      payloadRef: source.payloadRef,
+    },
+  });
+  return true;
+}
+
+export async function replaceWaitingCard(
+  options: WaitingCardOptions,
   replaced: ReplacedCard,
 ): Promise<boolean> {
-  const { ownerId, agentId, approvals, clock, sources } = options;
-  const now = clock.now();
-  const latest = (await approvals.listApprovals(ownerId, agentId, { status: "pending" }))
+  const latest = (await waitingCards(options))
     .filter((approval) => {
       const intent = approval.intentSnapshot as GovernedActionIntent;
       return (
         approval.runId !== replaced.runId &&
-        approval.expiresAt > now &&
         intent.threadId === replaced.threadId &&
         intent.capabilityRef === replaced.capabilityRef &&
         "card" in ((approval as GovernedApprovalRequest).display ?? {}) &&
@@ -91,20 +126,9 @@ export async function replaceWaitingCard(
     .sort((left, right) => left.requestedAt.localeCompare(right.requestedAt, "en"))
     .at(-1);
   if (!latest) return false;
-  if ((await withdrawApprovals(options, ({ id }) => id === latest.id)).length === 0) return false;
-  const source = await sources.read(latest.runId as RunId);
-  if (!source) return true;
-  await options.cancelRun({
-    runId: latest.runId as RunId,
-    command: {
-      idempotencyKey: `card-replaced:${latest.id}` as never,
-      commandFingerprint: threadCommandFingerprint({
-        type: "card.replaced",
-        runId: latest.runId,
-        by: replaced.runId,
-      }),
-      payloadRef: source.payloadRef,
-    },
+  return withdrawWaitingCard(options, latest, {
+    type: "card.replaced",
+    by: replaced.runId,
+    cancels: true,
   });
-  return true;
 }

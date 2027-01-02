@@ -167,11 +167,12 @@ enum DeviceActionsDemo {
     static let thisDevice = "dev_demo_phone"
 
     static func accessAsks(runIds: [String]) -> [PendingApproval] {
-        let asks = [
+        let asks: [(String, String?, String, String, String)] = [
             ("calendar", thisDevice, "我的 iPhone", "想看一下你的日历", "用来：看明天上午的日程"),
             ("files", thisDevice, "我的 iPhone", "选一个文件夹", "用来：在你选的文件夹里找：租房合同"),
             ("location", thisDevice, "我的 iPhone", "想知道你在哪", "用来：找附近的药店"),
             ("files", "dev_demo_mac", "我的 MacBook", "选一个文件夹", "用来：在你选的文件夹里找：简历"),
+            ("app:notion", nil, "", "要先连接 Notion", "连好以后接着做刚才那件事。登录在 Notion 自己的页面上做。"),
         ]
         return zip(runIds, asks).map { runId, ask in
             let (access, device, deviceName, title, use) = ask
@@ -179,8 +180,8 @@ enum DeviceActionsDemo {
             {"approvalRequestId":"apr_demo_access_\(runId)","revision":1,"status":"pending","semanticSnapshotHash":"h-access","finalRisk":"low",
              "recentAuthenticationRequired":false,"requestedAt":"2027-01-02T01:02:00.000Z","expiresAt":"2999-12-31T23:59:59.999Z","decidedAt":null,
              "display":{"displayTitle":"\(title)","bodyPreview":"\(use)","askedBecause":{"kind":"no_rule_allows"},
-                        "accessAsk":{"access":"\(access)","deviceId":"\(device)","deviceName":"\(deviceName)"},
-                        "card":{"rows":[],"warnings":[],"fields":[],"confirm":"继续","decline":"先不给"}},
+                        "accessAsk":{"access":"\(access)","deviceId":\(device.map { "\"\($0)\"" } ?? "null"),"deviceName":"\(deviceName)"},
+                        "card":{"rows":[],"warnings":[],"fields":[],"confirm":"\(device == nil ? "连接 Notion" : "继续")","decline":"先不给"}},
              "intent":{"capabilityRef":"device.action","operation":"run","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
             """)
             return approval

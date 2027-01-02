@@ -38,7 +38,7 @@ struct OptionFailureTests {
     private struct Refused: Error {}
 
     private func answer(_ state: String = "open") -> String {
-        #"{"messageId":"a","sequence":1,"role":"agent","contentRef":"c1","status":"committed","committedAt":"2026-12-22T01:00:00Z","options":{"setId":"s","items":[{"optionId":"o1","label":"回复 田中","reason":null,"action":{"tool":"mail.reply","summary":"给田中回邮件"},"state":"\#(state)"},{"optionId":"o2","label":"先记着","reason":null,"action":null,"state":"open"},{"optionId":"gmail","label":"授权发邮件","reason":null,"action":null,"launch":"connect_gmail","state":"open"}]}}"#
+        #"{"messageId":"a","sequence":1,"role":"agent","contentRef":"c1","status":"committed","committedAt":"2026-12-22T01:00:00Z","options":{"setId":"s","items":[{"optionId":"o1","label":"回复 田中","reason":null,"action":{"tool":"mail.reply","summary":"给田中回邮件"},"state":"\#(state)"},{"optionId":"o2","label":"先记着","reason":null,"action":null,"state":"open"},{"optionId":"launch:delete_chats","label":"看看会删掉什么","reason":null,"action":null,"launch":"delete_chats","state":"open"}]}}"#
     }
 
     private func said(_ chosen: String = "null") -> String {

@@ -51,6 +51,7 @@ import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
+  TOOL_RESULT_APPROVAL_WITHDRAW_REJECTED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -138,6 +139,11 @@ import {
   type ProductionAppTools,
 } from "./production-app-tools.js";
 import {
+  ApprovalWithdrawInputError,
+  approvalWithdrawDescriptor,
+  type ProductionApprovalWithdraw,
+} from "./production-approval-withdraw.js";
+import {
   type BackgroundCommandLimits,
   type BackgroundCommandReceipt,
   ProductionBackgroundCommands,
@@ -168,6 +174,13 @@ import {
   executeProductionCodingRequest,
   resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
+import {
+  type AskToConnectMail,
+  type ConnectAnswer,
+  connectNote,
+  type ProductionConnectAsks,
+  type ThingToConnect,
+} from "./production-connect-asks.js";
 import {
   END_CALL_CAPABILITY_REF,
   endCallDescriptor,
@@ -331,6 +344,7 @@ import {
   browserPaymentRow,
   browserSignInRow,
   browserStepRow,
+  connectRow,
   onlineFilesRow,
   onlineSubmitRow,
   productionToolActionRegistry,
@@ -919,13 +933,12 @@ export interface ProductionRuntimeToolsOptions {
   readonly approvalWaitMs?: number;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
+  readonly connectAsks?: Pick<ProductionConnectAsks, "stance" | "gmail" | "card">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
   readonly phoneCalls?: Pick<ProductionPhoneCallTool, "place" | "stop">;
-  readonly messageOptions?: Pick<
-    ProductionMessageOptions,
-    "offer" | "offerLaunch" | "recordProposalOutcome"
-  >;
+  readonly messageOptions?: Pick<ProductionMessageOptions, "offer" | "recordProposalOutcome">;
   readonly chatDeletionOffer?: Pick<ProductionChatDeletionOffer, "run">;
+  readonly approvalWithdraw?: Pick<ProductionApprovalWithdraw, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly passwordAsks?: Pick<ProductionPasswordAsks, "run">;
@@ -1198,6 +1211,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.chatDeletionOffer && kind !== "subthread")
       descriptors.push(chatDeletionOfferDescriptor());
+    if (this.#options.approvalWithdraw) descriptors.push(approvalWithdrawDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
@@ -1362,9 +1376,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-recovery" && this.#options.recovery)
       return (invocation, gate) => this.#recovery(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
-      return (invocation, gate) => this.#mailRead(invocation, gate);
+      return (invocation, gate, gateFor) =>
+        this.#mailRead(invocation, gate, gateFor?.(connectRow(row)));
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
-      return (invocation, gate) => this.#mailSend(invocation, gate);
+      return (invocation, gate, gateFor) =>
+        this.#mailSend(invocation, gate, gateFor?.(connectRow(row)));
     if (row.targetType === "owner-phone-call" && this.#options.phoneCalls)
       return (invocation, gate) => this.#phoneCall(invocation, gate);
     if (row.targetType === "owner-subthread" && this.#options.subthreads)
@@ -1390,6 +1406,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
           ? this.#recordProposalOutcome(invocation, gate)
           : this.#offerOptions(invocation, gate);
+    if (row.targetType === "owner-approval-card" && this.#options.approvalWithdraw)
+      return (invocation, gate) => this.#withdrawApproval(invocation, gate);
     if (row.targetType === "owner-chats" && this.#options.chatDeletionOffer)
       return (invocation, gate) => this.#offerChatDeletion(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
@@ -1400,7 +1418,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
       return (invocation, gate, gateFor) =>
-        this.#app(invocation, row, gate, gateFor?.({ ...row, undo: "not_listed" }));
+        this.#app(
+          invocation,
+          row,
+          gate,
+          gateFor?.({ ...row, undo: "not_listed" }),
+          gateFor?.(connectRow(row)),
+        );
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1579,6 +1603,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     row: ToolActionRow,
     gate: OwnerScopeGate,
     confirmGate: OwnerScopeGate,
+    connectGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
     return this.#ownerScoped(
@@ -1588,6 +1613,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       apps
         ? async (call) => {
             const value = await apps.run(call, {
+              connect: (app) => this.#askToConnect(call, connectGate, app),
               refuseSecrets: async (title, values) => {
                 if (this.#appValuesCarrySecret(title, values))
                   throw new OwnerScopeStop(outboundRefusal("secret", "typed_text"));
@@ -2341,9 +2367,44 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #askToConnect(
+    call: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+    thing: ThingToConnect,
+  ): Promise<ConnectAnswer> {
+    const asks = this.#options.connectAsks;
+    if (!asks || !gate) return "old_app";
+    if (await this.#options.trials?.of(call.runId)) return "own_idea";
+    const stance = await asks.stance(call.runId);
+    if (stance !== "may_ask") return stance;
+    const declined = runArtifactKey("connect-declined", thing.access);
+    const before = await this.#options.artifacts.lookup({
+      runId: call.runId,
+      purpose: "trace",
+      operationKey: declined,
+    });
+    if (before) return "declined";
+    const stopped = await gate(asks.card(thing));
+    if (!stopped) return "agreed";
+    if (stopped.errorCode !== APPROVAL_DENIED) throw new OwnerScopeStop(stopped);
+    await this.#writeJson(call, declined, { access: thing.access });
+    return "declined";
+  }
+  #askToConnectMail(
+    call: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): AskToConnectMail | undefined {
+    const asks = this.#options.connectAsks;
+    if (!asks) return undefined;
+    return async (status, use) => {
+      const gmail = await asks.gmail(status, use);
+      return connectNote(await this.#askToConnect(call, gate, gmail), gmail.title);
+    };
+  }
   async #mailRead(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
+    connectGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const mailRead = this.#options.mailRead;
     return this.#ownerScoped(
@@ -2352,7 +2413,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       mailRead
         ? async (call) => {
-            const value = await mailRead.run(call);
+            const value = await mailRead.run(call, this.#askToConnectMail(call, connectGate));
             if (mailReadGaveOut(value)) this.#noteGaveOut(call);
             return { value, contentClassification: "private" };
           }
@@ -2366,6 +2427,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #mailSend(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
+    connectGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const mailSend = this.#options.mailSend;
     return this.#ownerScoped(
@@ -2374,20 +2436,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       undefined,
       mailSend
         ? async (call) => {
-            const result = await mailSend.run(call, {
+            const connect = this.#askToConnectMail(call, connectGate);
+            const value = await mailSend.run(call, {
+              ...(connect ? { connect } : {}),
               authorize: async (access) => {
                 if (!gate) reject();
                 const stopped = await gate(mailSendApproval(access));
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
             });
-            const offered =
-              result["status"] === "needs_permission" &&
-              (await this.#options.messageOptions?.offerLaunch(call, "connect_gmail"));
-            return {
-              value: offered ? { ...result, authorizeButtonShown: true } : result,
-              contentClassification: "private",
-            };
+            return { value, contentClassification: "private" };
           }
         : undefined,
       (error) => ({
@@ -2469,6 +2527,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "CHAT_DELETION_OFFER_UNAVAILABLE",
         note: TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED.text,
+      }),
+    );
+  }
+  async #withdrawApproval(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const withdraw = this.#options.approvalWithdraw;
+    return this.#ownerScoped(
+      invocation,
+      "options",
+      gate,
+      withdraw ? async (call) => ({ value: await withdraw.run(call) }) : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ApprovalWithdrawInputError
+            ? error.code
+            : "APPROVAL_WITHDRAW_UNAVAILABLE",
+        note: TOOL_RESULT_APPROVAL_WITHDRAW_REJECTED.text,
       }),
     );
   }

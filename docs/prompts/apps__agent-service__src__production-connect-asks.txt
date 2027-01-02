@@ -1,0 +1,30 @@
+调用点：apps/agent-service/src/production-connect-asks.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.result.connect.declined ==
+用途：要用的应用没连上，连接的卡出来以后用户不连时的说明
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+用户现在不连接“⟦name⟧”，所以没有做。同一件事不要再请用户连接；有别的办法就换一个，没有就照实说因为没连上做不了。用户以后自己提起，再用一次就会再请用户连接。
+
+== tools.result.connect.old-app ==
+用途：要用的应用没连上，而用户的 Himawari App 是画不出连接卡的旧版时的说明
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+“⟦name⟧”还没连上或登录失效，所以没有做。用户现在的 Himawari App 是旧版，还不能在对话里直接连：请用户更新 App，或者在 Himawari 的“数据和应用”里连接它。
+
+== tools.result.connect.still-missing ==
+用途：用户点过连接的卡，应用还是用不了时的说明
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+用户点过连接，可是“⟦name⟧”现在还是用不了，所以没有做。照实说没连成，不要说已经连好；用户还想试，就再用一次，连接的卡会重新出来。用户说点了没出来登录页，就是 App 还是旧版，更新以后再点。
+
+== tools.result.connect.unasked ==
+用途：Himawari 自己想到的事要用没连上的应用，不为它打扰用户
+位置：tool-result　输出：free-text
+运行时填入：name（下面用 ⟦名字⟧ 标出）
+----
+“⟦name⟧”还没连上或登录失效，所以没有做。这件事是你自己想到的，不是用户让你做的，所以系统没有为它请用户连接。不要为这个告诉用户，也不要叫用户去连；没有它也能办的就接着办，办不了就放下。用户以后开口要用到时，连接的卡会自动出现。

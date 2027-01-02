@@ -512,7 +512,6 @@ export async function openToolUseWorld(input: {
     messageOptions: {
       offer: async () => ({ status: "shown" }),
       recordProposalOutcome: async () => ({ status: "recorded" }),
-      offerLaunch: async () => false,
     },
     chatDeletionOffer: new ProductionChatDeletionOffer({
       configuration: scope,

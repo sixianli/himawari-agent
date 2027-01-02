@@ -10,8 +10,10 @@ import {
   windowMailBody,
 } from "@himawari-agent/application";
 import { ownerTimeZoneForModel, TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
+import type { AskToConnectMail } from "./production-connect-asks.js";
 
 export const MAIL_READ_CAPABILITY_REF = "owner.mail.read";
+export const OWNERS_GMAIL_ACCOUNT = "gmail";
 const THREAD_ID_LIMIT = 256;
 const QUERY_LIMIT = 500;
 const LOCAL_TIME_LIMIT = 16;
@@ -126,7 +128,17 @@ export class ProductionMailRead {
     this.#opened = opened;
   }
 
-  async run(invocation: RuntimeToolInvocation): Promise<Record<string, unknown>> {
+  async run(
+    invocation: RuntimeToolInvocation,
+    connect?: AskToConnectMail,
+  ): Promise<Record<string, unknown>> {
+    const result = await this.#run(invocation);
+    return connect && result["status"] === "not_connected"
+      ? { ...result, note: await connect("not_connected", { kind: "read_mail" }) }
+      : result;
+  }
+
+  async #run(invocation: RuntimeToolInvocation): Promise<Record<string, unknown>> {
     const args = invocation.arguments;
     const names = Object.keys(args).filter((name) => name !== "account");
     const searching = names.length > 0 && names.every((name) => SEARCH_ARGUMENTS.includes(name));

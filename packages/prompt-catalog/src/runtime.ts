@@ -687,7 +687,7 @@ export const TOOL_POLICY_BLOCKED_REMINDER = fixedPrompt({
   usedBy: ["packages/runtime-pi/src/tool-outcome.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里，请用户到提醒页新建。",
+  text: "工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里；用户要设，回一句就行。",
 });
 
 export const TOOL_POLICY_BLOCKED_MEMORY_RECALL = fixedPrompt({

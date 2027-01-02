@@ -144,7 +144,7 @@ public enum DeviceActionReason: Sendable, Equatable {
     case notSupported
     case blockedByPolicy
     case expired
-    case permission(LocalizedLine, settings: LocalizedLine)
+    case permission(LocalizedLine)
     case permissionNotAsked(LocalizedLine)
     case permissionUnavailable(LocalizedLine)
     case permissionRefusedJustNow(LocalizedLine)
@@ -167,22 +167,21 @@ public enum DeviceActionReason: Sendable, Equatable {
             return Self.pick(locale, "这台设备的设置里没有允许这件事", "This device's settings don't allow this", "この端末の設定で許可されていません")
         case .expired:
             return Self.pick(locale, "送到时已经过期，没有做", "It had expired when it arrived, so nothing was done", "届いた時点で期限切れだったので、何もしていません")
-        case let .permission(name, settings):
+        case let .permission(name):
             let what = name.localized(locale)
-            let path = settings.localized(locale)
             return Self.pick(
                 locale,
-                "系统里没允许 Himawari 使用\(what)，可以在\(path)里打开",
-                "Himawari isn't allowed to use \(what). You can turn it on in \(path)",
-                "Himawari に\(what)の使用が許可されていません。\(path)でオンにできます"
+                "系统里没允许 Himawari 使用\(what)",
+                "Himawari isn't allowed to use \(what)",
+                "Himawari に\(what)の使用が許可されていません"
             )
         case let .permissionNotAsked(name):
             let what = name.localized(locale)
             return Self.pick(
                 locale,
-                "Himawari 还没问过能不能用\(what)。在 Himawari 的设置 › 系统里允许的 里点\(what)，再点“继续”",
-                "Himawari hasn't asked to use \(what) yet. In Himawari's settings, under Allowed in the system, tap \(what) and then Continue",
-                "Himawari はまだ\(what)の使用を確認していません。Himawari の設定の「システムで許可されているもの」で\(what)をタップし、「続ける」を押してください"
+                "Himawari 还没问过能不能用\(what)",
+                "Himawari hasn't asked to use \(what) yet",
+                "Himawari はまだ\(what)の使用を確認していません"
             )
         case let .permissionUnavailable(name):
             let what = name.localized(locale)

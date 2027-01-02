@@ -497,6 +497,8 @@ const TALK_FAILURES = {
   PROPOSAL_INPUT_INVALID: { title: "提议写得不对", meaning: "没有发出来。" },
   PROPOSAL_OUTCOME_INVALID: { title: "提议的结果写得不对", meaning: "没有记下。" },
   PROPOSAL_OUTCOME_UNAVAILABLE: { title: "提议的结果没记成", meaning: "存的那一步出错了。" },
+  APPROVAL_WITHDRAW_INPUT_INVALID: { title: "收卡的请求写得不对", meaning: "卡还在。" },
+  APPROVAL_WITHDRAW_UNAVAILABLE: { title: "卡没收掉", meaning: "存的那一步出错了。" },
   CHAT_DELETION_OFFER_INPUT_INVALID: { title: "删聊天的请求写得不对", meaning: "什么都没删。" },
   CHAT_DELETION_OFFER_NOT_AVAILABLE: { title: "这里不能删聊天", meaning: "什么都没删。" },
   CHAT_DELETION_OFFER_NOT_FOUND: { title: "找不到要删的聊天", meaning: "什么都没删。" },

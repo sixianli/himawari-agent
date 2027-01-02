@@ -19,6 +19,7 @@ import {
   APP_ACTION_EXTERNAL_ORIGIN,
   ProductionAppTools,
 } from "../../apps/agent-service/src/production-app-tools.js";
+import { ProductionConnectAsks } from "../../apps/agent-service/src/production-connect-asks.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
@@ -140,8 +141,15 @@ async function setup(options: Parameters<typeof loopbackMcpApp>[1] = {}) {
     intentLifetimeMs: 600_000,
   });
   const f = runtimeToolFixture();
+  const asking = { wanted: true, drawsTheCard: false };
   const tools = new ProductionRuntimeTools({
     ...f.options,
+    connectAsks: new ProductionConnectAsks({
+      wanted: async () => asking.wanted,
+      devices: async () => [{ access: asking.drawsTheCard ? [] : null }],
+      locale: async () => "zh-CN",
+      gmailStatus: async () => undefined,
+    }),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     assertRunActive: async () => undefined,
@@ -203,7 +211,19 @@ async function setup(options: Parameters<typeof loopbackMcpApp>[1] = {}) {
       response,
     });
   };
-  return { app, tools, offered, call, approvals, marks, answer, advance, connections };
+  return {
+    app,
+    tools,
+    offered,
+    call,
+    approvals,
+    marks,
+    answer,
+    advance,
+    connections,
+    connect,
+    asking,
+  };
 }
 
 const parsed = (result: { readonly modelContent: string }) =>
@@ -344,6 +364,49 @@ it("[APP-3][reverse] a no from the owner sends nothing, and unknown or unconnect
   );
   expect(gone.errorCode).toBe("APP_ACTION_NOT_CONNECTED");
   expect(s.app.calls).toEqual([]);
+});
+
+it("[ADR-0449] an app that is not connected brings up the connect card, and the same call goes on by itself once it is connected", async () => {
+  const s = await setup();
+  s.asking.drawsTheCard = true;
+  const read = s.call("call:drive", { action: "call", app: "drive", tool: "get_me" });
+  expect((await s.tools.execute(read)).outcome).toBe("awaiting_approval");
+  const [card] = await s.approvals();
+  expect(card?.display).toMatchObject({
+    displayTitle: "要先连接 Drive",
+    bodyPreview: "连好以后接着做刚才那件事。登录在 Drive 自己的页面上做。",
+    accessAsk: { access: "app:drive", deviceId: null },
+    card: { confirm: "连接 Drive" },
+  });
+  expect(s.app.calls).toEqual([]);
+  await s.connect("drive");
+  await s.answer(card, true);
+  s.advance(1_000);
+  const done = await s.tools.execute(read);
+  expect(parsed(done)).toMatchObject({ app: "drive", isError: false });
+  expect(s.app.calls).toEqual(["get_me"]);
+  expect(await s.approvals()).toHaveLength(1);
+});
+
+it("[ADR-0449][reverse] a no is told once without a second card, and his own idea or an app too old to draw the card brings up none", async () => {
+  const s = await setup();
+  s.asking.drawsTheCard = true;
+  const look = s.call("call:look", { action: "describe", app: "drive" });
+  expect((await s.tools.execute(look)).outcome).toBe("awaiting_approval");
+  await s.answer((await s.approvals())[0], false);
+  s.advance(1_000);
+  const noteOf = async (id: string) => {
+    const result = await s.tools.execute(s.call(id, { action: "describe", app: "drive" }));
+    expect(result.errorCode).toBe("APP_ACTION_NOT_CONNECTED");
+    return String(parsed(result)["note"]);
+  };
+  expect(await noteOf("call:look")).toContain("用户现在不连接“Drive”");
+  expect(await noteOf("call:again")).toContain("用户现在不连接“Drive”");
+  s.asking.wanted = false;
+  expect(await noteOf("call:own")).toContain("这件事是你自己想到的");
+  Object.assign(s.asking, { wanted: true, drawsTheCard: false });
+  expect(await noteOf("call:old")).toContain("请用户更新 App");
+  expect(await s.approvals()).toHaveLength(1);
 });
 
 const share = {

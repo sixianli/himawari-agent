@@ -214,6 +214,12 @@
 ----
 这次没有记下，是程序这边出错。再试一次；还不行就在交回的话里写明，不要当成已经记下。
 
+== tools.result.approval-withdraw.rejected ==
+用途：approval_withdraw 参数不对或出错时给模型的说明
+位置：tool-result　输出：free-text
+----
+卡没有收掉。只填 card，写那张卡的编号，再试一次。
+
 == tools.result.chat-deletion-offer.rejected ==
 用途：chat_deletion_offer 没放上按钮时给模型的说明
 位置：tools　输出：free-text
