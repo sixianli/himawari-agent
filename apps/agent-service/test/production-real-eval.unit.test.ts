@@ -6,6 +6,7 @@ import type {
   RealEvalRunReport,
   RealEvalTrigger,
 } from "@himawari-agent/application";
+import { THINKING_TOKENS } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRealEvalModel,
@@ -232,7 +233,7 @@ describe("[P4-5] real eval model calls", () => {
     expect(result).toEqual({ output: '{"verdict":"correct"}', costMicros: 37 });
     expect(released[0]).toEqual(["input:call-1", "out-1", "out-2"]);
     expect(limits).toEqual([100]);
-    expect(model.estimateMicros("abcd", 100)).toBe(4 * 1 + 200 * 2);
+    expect(model.estimateMicros("abcd", 100)).toBe(4 * 1 + (100 + THINKING_TOKENS) * 2);
   });
 
   it("throws a coded error when the model call fails", async () => {
@@ -330,7 +331,7 @@ describe("[P4-5] real eval model calls", () => {
       requestTimeoutMs: 1_000,
       now: () => NOW,
     });
-    expect(model.estimateMicros("燕麦", 100)).toBe(6 * 1 + 200 * 2);
+    expect(model.estimateMicros("燕麦", 100)).toBe(6 * 1 + (100 + THINKING_TOKENS) * 2);
   });
 });
 

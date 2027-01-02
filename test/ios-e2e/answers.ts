@@ -44,6 +44,10 @@ export const ACCESS_READ_REQUEST = "请看看日历";
 export const ACCESS_FOLDER_REQUEST = "请在文件夹里找合同";
 export const WHAT_IS_THIS = /什[么麼][东東]西/u;
 export const NOTHING_SHOWN = "我现在看不见画面。";
+export const LONG_TALK = Array.from(
+  { length: 14 },
+  (_, at) => `这是第${at + 1}句，我接着往下念，你想说话随时可以开口。`,
+).join("");
 export const STILL_ON_ITS_WAY = "画面还没传过来。";
 export const sawInPicture = (thing: string) => `你给我看的是${thing}。`;
 export const BROWSE_REQUEST = "请打开网页看看";

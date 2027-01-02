@@ -700,8 +700,29 @@ describe("手机断了、没人说话、你挂断", () => {
     await clock.pass(PACE.lastWordsMs);
 
     expect(reports).toMatchObject([
-      { reason: "owner", sentences: 1, replies: 1, answerWaitsMs: [1_500], phoneSpokeSeconds: 0.4 },
+      {
+        reason: "owner",
+        sentences: 1,
+        replies: 1,
+        answerWaitsMs: [1_500],
+        phoneSpokeSeconds: 0.4,
+        cutIns: 0,
+      },
     ]);
+  });
+
+  it("挂断后留下这通电话里插了几次话，挂断本身不算", async () => {
+    const { call, phoneGot, says, answers, clock, reports } = setup();
+    const first = await says("明天几点开会");
+    answers(first, "十点开会，在三楼，记得带电脑。");
+    call.phoneHeard({ fromMs: 3_000, toMs: 3_600, text: "等一下", final: false });
+    expect(phoneGot).toContainEqual({ type: "stop", reply: 1 });
+    const second = await says("改到几点");
+    answers(second, "改到十一点。");
+    call.phoneHungUp("owner");
+    await clock.pass(PACE.lastWordsMs);
+
+    expect(reports).toMatchObject([{ reason: "owner", replies: 2, cutIns: 1 }]);
   });
 });
 
