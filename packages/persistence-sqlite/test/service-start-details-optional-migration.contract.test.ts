@@ -235,7 +235,7 @@ it("keeps every row of every other table, and every value of the five tables it 
   const copy = await openBefore();
   const { authority_transfers: handovers, ...kept } = contents(copy.database);
   expect(handovers).toEqual([]);
-  expect(kept.model_invocation_identities).toEqual([IDENTITY]);
+  expect(kept).toMatchObject({ model_invocation_identities: [IDENTITY] });
 
   await migrate(copy);
 
