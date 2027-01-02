@@ -97,7 +97,7 @@ export async function startServing(
     }),
   );
   await http.listen(() => {
-    if (parts.authorityLost) throw parts.authorityLossError;
+    if (parts.failed) throw parts.failure;
     health.setLive(true);
     for (const name of [
       ...REQUIRED_HEALTH_DEPENDENCIES,

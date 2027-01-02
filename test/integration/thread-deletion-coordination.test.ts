@@ -20,7 +20,7 @@ import {
   createIdempotencyKey,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -72,7 +72,7 @@ describe.each(["worker", "direct"] as const)(
         };
       },
     };
-    const authority: ProductAuthorityFence = {
+    const authority: ServiceStart = {
       deploymentId,
       authorityEpoch: 5,
       fencingToken: 9,
@@ -173,12 +173,10 @@ describe.each(["worker", "direct"] as const)(
         const commands = new ThreadCommandService({
           repository: threads,
           clock,
-          authority: () => authority,
         });
         const coordinator = new ThreadDeletionCoordinationService({
           repository: threads,
           clock,
-          authority: () => authority,
           recentAuthentication,
         });
 
@@ -359,27 +357,6 @@ describe.each(["worker", "direct"] as const)(
           idempotencyKey: "restore-source-after-trash",
           resultRef: "payload-post-trash-restore-result",
         });
-        const staleCoordinator = new ThreadDeletionCoordinationService({
-          repository: threads,
-          clock,
-          authority: () => ({ ...authority, fencingToken: authority.fencingToken - 1 }),
-          recentAuthentication,
-        });
-        await expect(
-          staleCoordinator.deletePermanently({
-            ownerId,
-            agentId,
-            threadId: source.thread.id,
-            expectedThreadRevision: activeAgain.thread.revision,
-            reasonCode: "owner_requested_permanent_delete",
-            authorizationRef: "approval:permanent-delete",
-            recentAuthenticationRef: "recent-auth:owner",
-            authentication,
-            idempotencyKey: "permanent-delete-with-stale-fence",
-            resultRef: "payload-permanent-result",
-          }),
-        ).rejects.toMatchObject({ code: "PORT_STALE_FENCE" });
-
         const permanentInput = {
           ownerId,
           agentId,
@@ -395,7 +372,6 @@ describe.each(["worker", "direct"] as const)(
         const noGuardCoordinator = new ThreadDeletionCoordinationService({
           repository: threads,
           clock,
-          authority: () => authority,
         });
         const untrustedReplay = Object.assign(
           { ...permanentInput, idempotencyKey: "permanent-delete-untrusted-replayed" },

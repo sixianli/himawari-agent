@@ -4238,6 +4238,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
+export const APPROVAL_ACCESS_ID_MAX_CHARACTERS = 80;
 export const APPROVAL_PAGE_URL_MAX_CHARACTERS = 500;
 export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
 export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
@@ -4302,8 +4303,8 @@ const approvalDisplaySchema = object({
   ),
   accessAsk: nullable(
     object({
-      access: boundedString(64),
-      deviceId: machineString,
+      access: boundedString(APPROVAL_ACCESS_ID_MAX_CHARACTERS),
+      deviceId: nullable(machineString),
       deviceName: approvalDisplayText(128),
     }),
   ),

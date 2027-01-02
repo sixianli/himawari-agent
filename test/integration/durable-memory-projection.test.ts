@@ -10,8 +10,6 @@ import type {
 import { DEFAULT_MEMORY_ATTRIBUTES, DurableMemoryService } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createMemoryGenerationId,
   createMemoryId,
   createOwnerId,
@@ -625,16 +623,7 @@ describe.each(["worker", "direct"] as const)(
             expiresAt: "2026-08-27T00:00:10.000Z",
           });
           if (!claimed) throw new Error("CLAIM_MISSING");
-          const budget = repository.modelBudgetPort(
-            OWNER_ID,
-            AGENT_ID,
-            {
-              deploymentId: createDeploymentId("memory-deployment"),
-              authorityEpoch: 1,
-              fencingToken: 1,
-            },
-            { leaseId: createAuthorityLeaseId("memory-authority"), fencingToken: 1 },
-          );
+          const budget = repository.modelBudgetPort(OWNER_ID, AGENT_ID);
           const parent = {
             kind: "memory-projection" as const,
             jobId: claimed.id,

@@ -38,6 +38,7 @@ interface PhotonImage {
 }
 
 const FIXTURES = new URL("../fixtures/live-view-call/", import.meta.url);
+const STANDBY_FIXTURES = new URL("../fixtures/standby-call/", import.meta.url);
 const VIEW = { keepSeconds: 5, keepPictures: 4 };
 const WAV_HEADER_BYTES = 44;
 const CHANNELS = 4;
@@ -50,10 +51,16 @@ const sources = JSON.parse(
   await readFile(new URL("sources.json", FIXTURES), "utf8"),
 ) as StagedSources;
 
+const standbyLines = JSON.parse(
+  await readFile(new URL("sources.json", STANDBY_FIXTURES), "utf8"),
+) as Readonly<Record<string, string>>;
+
 const fixture = (name: string) => new URL(name, FIXTURES);
 
-const spoken = async (question: string) =>
-  (await readFile(fixture(`${question}.wav`))).subarray(WAV_HEADER_BYTES);
+const spoken = async (line: string) =>
+  (
+    await readFile(new URL(`${line}.wav`, line in standbyLines ? STANDBY_FIXTURES : FIXTURES))
+  ).subarray(WAV_HEADER_BYTES);
 
 export function averageColour(jpeg: Uint8Array): readonly number[] {
   const photon = requireFromPi("@silvia-odwyer/photon-node") as {
@@ -164,7 +171,7 @@ export class StagedCalls {
       judge: undefined,
       store: parts.repository.voiceCalls(),
       threads: parts.repository.threadRepository(),
-      runs: parts.repository.runLifecycle(ownerId, agentId, authority),
+      runs: parts.repository.runLifecycle(ownerId, agentId),
       commands: parts.commands,
       approvals: parts.repository.authorizationStore(),
       gateway: parts.threadGateway,
@@ -231,15 +238,26 @@ export class StagedCalls {
   }
 
   async say(question: string, getsLongAnswer: boolean): Promise<void> {
-    if (!(question in sources.questions)) throw new Error("IOS_E2E_UNKNOWN_STAGED_QUESTION");
+    if (!(question in sources.questions) && !(question in standbyLines))
+      throw new Error("IOS_E2E_UNKNOWN_STAGED_QUESTION");
     nextAnswerIsLong = getsLongAnswer;
     const next = path.join(this.folder, "said.next");
     await writeFile(next, await spoken(question));
     await rename(next, path.join(this.folder, "said.pcm"));
   }
 
+  async wear(headset: boolean): Promise<void> {
+    const worn = path.join(this.folder, "headset");
+    await (headset ? writeFile(worn, "") : rm(worn, { force: true }));
+  }
+
   told() {
-    return { reports: this.#reports, sights: this.#sights, conditions: this.#conditions };
+    return {
+      reports: this.#reports,
+      sights: this.#sights,
+      conditions: this.#conditions,
+      standby: (this.#harness?.warnings ?? []).filter(({ event }) => event === "device.standby"),
+    };
   }
 
   close(): Promise<void> {

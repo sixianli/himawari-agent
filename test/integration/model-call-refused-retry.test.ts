@@ -12,13 +12,11 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
   createSessionId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -36,17 +34,11 @@ import { testModelEgress } from "../../packages/runtime-pi/test/helpers/model-eg
 const OWNER_ID = createOwnerId("owner-refused-call");
 const AGENT_ID = createAgentId("agent-refused-call");
 const DEPLOYMENT_ID = createDeploymentId("deployment-refused-call");
-const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-refused-call");
+const AUTHORITY_LEASE_ID = "lease-refused-call";
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-refused-call");
 const RUN_ID = createRunId("run-refused-call");
 const NOW = "2026-12-12T00:00:00.000Z";
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
-const AUTHORITY_LEASE = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
 const directories: string[] = [];
 const servers: Server[] = [];
 
@@ -168,13 +160,7 @@ async function turnWithOneRetry(first: FirstReply, knownRetry = false) {
   const server = await gateway(first);
   const { repository, databasePath } = await productState();
   try {
-    const dispatch = repository.runDispatch(
-      OWNER_ID,
-      AGENT_ID,
-      AUTHORITY,
-      AUTHORITY_LEASE,
-      "refused-call",
-    );
+    const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, "refused-call");
     const claimed = await dispatch.claim({
       runId: RUN_ID,
       expectedRunRevision: 1,
@@ -220,12 +206,7 @@ async function turnWithOneRetry(first: FirstReply, knownRetry = false) {
       runId: RUN_ID,
       executionLease,
       dispatch,
-      invocations: repository.modelInvocationIdentityPort(
-        OWNER_ID,
-        AGENT_ID,
-        AUTHORITY,
-        AUTHORITY_LEASE,
-      ),
+      invocations: repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID),
       clock: { now: () => NOW },
       registry: [{ ...binding.descriptor, ...binding.admissionCost }],
     });
@@ -290,7 +271,7 @@ async function turnWithOneRetry(first: FirstReply, knownRetry = false) {
       await attempt(knownRetry && modelCallsBefore !== undefined ? { modelCallsBefore } : {})
     )?.type;
     const budget = await repository
-      .modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE)
+      .modelBudgetPort(OWNER_ID, AGENT_ID)
       .read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
     await repository.close();
     const database = openQualifiedDatabase(databasePath);

@@ -12,6 +12,7 @@ import {
   type DeviceActionAccessPort,
   type DeviceActionAuthorizationPort,
   type DeviceActionLateRead,
+  type DeviceActionLateReadPort,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
   type DeviceActionRecord,
@@ -42,12 +43,11 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createDeviceId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   type ThreadGatewayCommand,
@@ -149,13 +149,9 @@ export const HARNESS_STARTS_AT = "2026-11-12T00:00:00.000Z";
 export const ownerId = createOwnerId("owner-device-api");
 export const agentId = createAgentId("agent-device-api");
 const deploymentId = createDeploymentId("deployment-device-api");
-export const authority: ProductAuthorityFence = {
+export const authority: ServiceStart = {
   deploymentId,
   authorityEpoch: 1,
-  fencingToken: 1,
-};
-export const authorityLease = {
-  leaseId: createAuthorityLeaseId("lease-device-api"),
   fencingToken: 1,
 };
 const origin = "https://himawari.example";
@@ -222,6 +218,7 @@ export interface Harness {
     readonly access: { current: DeviceActionAccessPort | undefined };
     readonly openRequests: DeviceActionRecord[];
     readonly lateReads: DeviceActionLateRead[];
+    readonly lateReadsGoTo: { current: DeviceActionLateReadPort | undefined };
     readonly files: ProductionDeviceActionFiles;
   };
   readonly vault: VaultService;
@@ -371,12 +368,12 @@ export async function harness(
         '2999-12-31T23:59:59.999Z')`,
     )
     .run(
-      authorityLease.leaseId,
+      "lease-device-api",
       ownerId,
       agentId,
       deploymentId,
       authority.authorityEpoch,
-      authorityLease.fencingToken,
+      authority.fencingToken,
     );
   database
     .prepare(
@@ -497,7 +494,6 @@ export async function harness(
   const commands = new ThreadCommandService({
     repository: threads,
     clock,
-    authority: () => authority,
     ...(options.ownerQueued ? { ownerInbox: { queued: options.ownerQueued } } : {}),
   });
   const execution = new ThreadExecutionProjection({
@@ -525,7 +521,6 @@ export async function harness(
         deletion: new ThreadDeletionCoordinationService({
           repository: threads,
           clock,
-          authority: () => authority,
           recentAuthentication,
         }),
         execution,
@@ -608,7 +603,6 @@ export async function harness(
     recentAuthentication,
     clock,
     authority: () => authority,
-    executionAuthority: () => authorityLease,
     ...(options.searchControl ? { searchControl: options.searchControl } : {}),
     ...(options.memorySearch ? { memorySearchControl: options.memorySearch({ repository }) } : {}),
     ...(options.memoryControl
@@ -748,10 +742,10 @@ export async function harness(
     configuration: { ownerId, agentId },
     state: repository,
     source: repository.runExecutionSource(ownerId, agentId),
-    authority: () => authorityLease,
     clock,
   });
   const lateReads: DeviceActionLateRead[] = [];
+  const lateReadsGoTo: Harness["actions"]["lateReadsGoTo"] = { current: undefined };
   const actionReadFailures: DeviceActionReadFailure[] = [];
   const actionFiles = new ProductionDeviceActionFiles({
     directory: path.join(stateRoot, "data", "device-action-files"),
@@ -779,13 +773,14 @@ export async function harness(
       withdraw: async (ability) => standing.current?.withdraw(ability),
     },
     access: {
-      wanted: async (record) => (await access.current?.wanted(record)) ?? false,
+      wanted: async (runId) => (await access.current?.wanted(runId)) ?? false,
       ask: async (input) => (await access.current?.ask(input)) ?? null,
       withdraw: async (approvalId) => access.current?.withdraw(approvalId),
     },
     lateReads: {
       arrived: async (late) => {
         lateReads.push(late);
+        await lateReadsGoTo.current?.arrived(late);
       },
     },
     authorization: {
@@ -1045,7 +1040,6 @@ export async function harness(
               configuration: { ownerId, agentId, modelDescriptors: [] },
               usable: () => true,
               state: repository,
-              authority: () => authorityLease,
               clock,
               onFailure: () => undefined,
             }),
@@ -1153,6 +1147,7 @@ export async function harness(
       access,
       openRequests,
       lateReads,
+      lateReadsGoTo,
       files: actionFiles,
     },
     vault,

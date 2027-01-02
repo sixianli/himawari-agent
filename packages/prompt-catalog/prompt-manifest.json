@@ -4620,9 +4620,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "tools.result.device-action.describe": {
-    "sha256": "573591c9d6aeef8fb2708fb9ce808ee3eb738d66f29d23458843970d77701513",
+    "sha256": "a24802f68cf03cd059ee643a76a5f2e96399360f392a8913b3d383b0c71bbad6",
     "changedIn": "ADR 0449",
-    "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
+    "reason": "缺权限、或用户关掉了某个动作时，授权卡由程序放进对话；Himawari 也能在用户要给权限时把那张卡放出来。"
   },
   "tools.result.device-action.expired": {
     "sha256": "068a1f652b8cb57653143d564a19420a0d7047fb7a92185bad66de5e0abffee0",
@@ -5513,5 +5513,15 @@
     "sha256": "483c59a5adda2a321fcb7d82b419a6ab5755a2518491f53458f494bf37a9ab65",
     "changedIn": "ADR 0401 决定 7",
     "reason": "新增：他托 Himawari 看住一件事时，看连着的几张画面判断等的事发生了没有；看着像的不算"
+  },
+  "tools.result.device-action.access-unknown": {
+    "sha256": "d42d7e940258292b2507b7c26c365feba3d53fc989c6802e231d16ccbbb85ce3",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限、或用户关掉了某个动作时，授权卡由程序放进对话；Himawari 也能在用户要给权限时把那张卡放出来。"
+  },
+  "tools.result.device-action.usage.access-ask": {
+    "sha256": "ed77c2e8a674ca41d9bde7f4ab5b1b68c387f98be47b6735d13630a2fff685ff",
+    "changedIn": "ADR 0449",
+    "reason": "缺权限、或用户关掉了某个动作时，授权卡由程序放进对话；Himawari 也能在用户要给权限时把那张卡放出来。"
   }
 }

@@ -19,7 +19,6 @@ import type { BrowserWarmth } from "./browser-warmth.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import type { PhoneRequests } from "./phone-requests.js";
 import type { ProductionApplePush } from "./production-apple-push.js";
-import type { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { createProductionDeviceActions } from "./production-device-actions.js";
 import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
@@ -47,6 +46,7 @@ import type { ProductionServiceLifecycle } from "./production-service-lifecycle.
 import type { SkillTrialServices } from "./production-skill-composition.js";
 import type { ProductionSubthreads } from "./production-subthreads.js";
 import type { ProductionTrials } from "./production-trials.js";
+import type { RunningService } from "./running-service.js";
 import type { hostModelSources } from "./tenant-runtime-support.js";
 
 export type ThreadId = NonNullable<RuntimeRequest["threadId"]>;
@@ -66,7 +66,7 @@ export const TENANT_STOP_ORDER = Object.freeze([
   "skill-trials",
   "trials",
   "sensitive-interceptions",
-  "authority",
+  "running-service",
   "model",
   "standby-embedding",
   "memory",
@@ -94,7 +94,7 @@ export type ModelCatalogEntry = ReturnType<typeof getPiModelPresentation> & {
 };
 
 export interface TenantContext {
-  readonly authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle>;
+  readonly runningService: RunningService;
   readonly clock: ClockPort;
   readonly configuration: ProductConfiguration;
   readonly errorOutput: NodeJS.WritableStream;
@@ -114,9 +114,9 @@ export interface TenantParts {
   readonly phoneRequests: PhoneRequests;
   modelCatalogEntries: ModelCatalogEntry[];
   generationDescriptors: readonly ProductionGenerationDescriptor[];
-  authorityLost: boolean;
-  authorityLossError: unknown;
-  resolveAuthorityLoss?: () => void;
+  failed: boolean;
+  failure: unknown;
+  resolveFailure?: () => void;
   modelComposition?: ProductionConfiguredModelComposition;
   http?: ProductionHttpComposition;
   deviceActions?: ReturnType<typeof createProductionDeviceActions>;

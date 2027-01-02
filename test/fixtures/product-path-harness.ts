@@ -313,14 +313,6 @@ export async function installProductPath(options: {
   for (const directory of [stateRoot, secretDirectory, workspace])
     await mkdir(directory, { recursive: true, mode: 0o700 });
   const recordHostIdentity = async (phase: string, generation: number) => {
-    const encoded = await readFile(
-      path.join(stateRoot, ".himawari-state-root.lock", "owner.json"),
-      "utf8",
-    ).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    const owner = encoded === null ? null : (JSON.parse(encoded) as Record<string, unknown>);
     await appendFile(
       path.join(options.logDirectory, "host-identity.jsonl"),
       `${JSON.stringify({
@@ -330,7 +322,6 @@ export async function installProductPath(options: {
         testRoot,
         observerPid: process.pid,
         hostname: hostname(),
-        lock: owner === null ? null : { host: owner["host"], pid: owner["pid"] },
       })}\n`,
     );
   };

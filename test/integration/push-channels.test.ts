@@ -43,6 +43,7 @@ import {
 } from "../../apps/agent-service/src/production-apple-push.ts";
 import {
   clip,
+  devicePresenceId,
   ProductionPushOutbox,
   PushPresence,
   pushTopic,
@@ -1760,6 +1761,83 @@ describe("[IOS-4] push channels", () => {
       event: "notification.deliver",
       data: { id: pushTopic(`reminder:mac:${T0}`), kind: "reminder" },
     });
+  });
+
+  const ACCESS_CARD = {
+    displayTitle: "想看一下你的日历",
+    bodyPreview: "用来：看明天的日程",
+  };
+  const askedOn = (deviceId: string) => ({
+    ...ACCESS_CARD,
+    accessAsk: { access: "calendar", deviceId, deviceName: deviceId },
+  });
+
+  it("[ADR-0449] asked on the Mac for something on the iPhone: the iPhone rings and the Mac in use does not", async () => {
+    const mac = macSetup();
+    const context = await setup({}, { placement: mac.placement });
+    for (const id of [IPHONE, SECOND]) {
+      context.device(id, "iphone");
+      await context.register(id, "alert");
+    }
+    context.approval("calendar", false, askedOn(IPHONE));
+    context.setClock(T0);
+    context.presence.beat(devicePresenceId(SECOND), true, T0);
+    mac.connect("dev_mac");
+    mac.presence.record("dev_mac", Date.parse(T0) - 1_000);
+    await context.push.tick();
+    await context.push.tick();
+    await settle();
+    expect(mac.frames).toEqual([]);
+    const alerts = context.apns.ofType("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "想看一下你的日历" },
+    });
+    expect(alerts[0]?.json["himawari"]).toMatchObject({
+      actions: [],
+      approvalRequestId: "calendar",
+    });
+  });
+
+  it("[ADR-0449] asked from the iPhone for something on the Mac: only that Mac rings, even when nobody used it lately", async () => {
+    const mac = macSetup();
+    const context = await setup({}, { placement: mac.placement });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.approval("messages", false, askedOn("dev_mac"));
+    context.setClock(T0);
+    context.presence.beat(devicePresenceId(IPHONE), true, T0);
+    for (const [id, minutes] of [
+      ["dev_mac", 90],
+      ["dev_other_mac", 1],
+    ] as const) {
+      mac.connect(id);
+      mac.presence.record(id, Date.parse(T0) - minutes * 60_000);
+    }
+    await context.push.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(mac.byDevice.get("dev_other_mac")).toEqual([]);
+    expect(mac.byDevice.get("dev_mac")).toMatchObject([
+      { event: "notification.deliver", data: { id: pushTopic("approval:messages") } },
+    ]);
+  });
+
+  it("[ADR-0449] REVERSE: asked on the very device the owner is looking at, nothing rings", async () => {
+    const mac = macSetup();
+    const context = await setup({}, { placement: mac.placement });
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.approval("calendar", false, askedOn(IPHONE));
+    context.setClock(T0);
+    context.presence.beat(devicePresenceId(IPHONE), true, T0);
+    mac.connect("dev_mac");
+    mac.presence.record("dev_mac", Date.parse(T0) - 1_000);
+    await context.push.tick();
+    await settle();
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(mac.frames).toEqual([]);
   });
 
   it("[IOS-9] REVERSE: sends to the iPhone when the Mac is connected but had no input within the window", async () => {

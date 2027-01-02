@@ -4,7 +4,6 @@ import {
   type OwnerId,
   type ProactiveSealPort,
   type ProactiveStorePort,
-  type ProductAuthorityFence,
   unreadablePushRule,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -27,7 +26,6 @@ export interface PushOutboxNeeds {
   readonly proactiveStore: ProactiveStorePort | undefined;
   readonly proactiveSeal: ProactiveSealPort | undefined;
   readonly proactiveScope: { ownerId: OwnerId; agentId: AgentId };
-  readonly authority: ProductAuthorityFence;
   readonly threadTitle: (threadId: string) => Promise<{ title: string | null } | null>;
   readonly applePush: ProductionApplePush | undefined;
 }
@@ -45,7 +43,6 @@ export function createPushOutbox(
     proactiveStore,
     proactiveSeal,
     proactiveScope,
-    authority,
     threadTitle,
     applePush,
   }: PushOutboxNeeds,
@@ -90,7 +87,7 @@ export function createPushOutbox(
     runThread: async (runId) =>
       (
         await pushRepository
-          .runLifecycle(configuration.ownerId, configuration.agentId, authority)
+          .runLifecycle(configuration.ownerId, configuration.agentId)
           .readRun(
             runId as Parameters<ReturnType<typeof pushRepository.runLifecycle>["readRun"]>[0],
           )

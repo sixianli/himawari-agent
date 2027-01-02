@@ -27,7 +27,7 @@ const STATES: readonly DeviceActionRecordState[] = [
   "rejected",
 ];
 const OPEN_STATES = "'waiting_owner', 'queued', 'delivered', 'result_unknown'";
-const ACCESS_ID = /^[a-z][a-z0-9_-]{0,63}$/u;
+const ACCESS_ID = /^(?:[a-z][a-z0-9_-]{0,63}|ability:[a-z][a-z0-9_.]{0,63})$/u;
 const ACTION_ID = /^dact_[0-9a-f]{32}$/u;
 const ACTION_NAME = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
 
@@ -121,7 +121,14 @@ export class SqliteDeviceActionOperations {
     this.assertDiskHeadroom();
     const now = this.time(input.now);
     const expiresAt = this.time(input.expiresAt);
-    if (!ACTION_ID.test(input.id) || expiresAt <= now)
+    if (
+      !ACTION_ID.test(input.id) ||
+      expiresAt <= now ||
+      (input.access &&
+        (!ACCESS_ID.test(input.access.id) ||
+          input.state !== "waiting_owner" ||
+          input.approvalId === null))
+    )
       this.fail("PORT_INVALID_OPERATION", "Device action is invalid");
     return this.database.transaction((): DeviceActionInsertResult => {
       const replayed = this.database
@@ -154,10 +161,10 @@ export class SqliteDeviceActionOperations {
         .prepare(
           `INSERT INTO device_actions
              (id, owner_id, agent_id, revision, device_id, action, schema_version, arguments_ref,
-              fingerprint, action_kind, risk, owner_presence, approval_id, data_classification,
-              state, reason_code, run_id, tool_call_id, created_at, expires_at, finished_at,
+              fingerprint, action_kind, risk, owner_presence, approval_id, access_id,
+              result_ref, data_classification, state, reason_code, run_id, tool_call_id, created_at, expires_at, finished_at,
               updated_at)
-           VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           input.id,
@@ -172,6 +179,8 @@ export class SqliteDeviceActionOperations {
           input.risk,
           input.ownerPresence ? 1 : 0,
           input.approvalId,
+          input.access?.id ?? null,
+          input.access?.resultRef ?? null,
           input.dataClassification,
           input.state,
           input.reasonCode,

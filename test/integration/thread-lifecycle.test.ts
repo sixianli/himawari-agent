@@ -12,7 +12,7 @@ import {
   createOwnerId,
   createSessionId,
   createThreadId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -30,7 +30,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
   const agentId = createAgentId("agent-thread-lifecycle");
   const deploymentId = createDeploymentId("deployment-thread-lifecycle");
   const sessionId = createSessionId("session-thread-lifecycle");
-  const authority: ProductAuthorityFence = {
+  const authority: ServiceStart = {
     deploymentId,
     authorityEpoch: 3,
     fencingToken: 7,
@@ -110,7 +110,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         const command = new ThreadCommandService({
           repository: threads,
           clock,
-          authority: () => authority,
         });
         const created = await command.create({
           ownerId,
@@ -201,7 +200,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
       const command = new ThreadCommandService({
         repository: threadRepository,
         clock,
-        authority: () => authority,
       });
 
       const created = await command.create({
@@ -337,7 +335,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
       const trashed = await new ThreadDeletionCoordinationService({
         repository: threadRepository,
         clock,
-        authority: () => authority,
         recentAuthentication: {
           assertRecentAuthentication: async () => {
             throw new Error("Moving a thread to the trash asks for no recent sign-in");
@@ -377,19 +374,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         thread: { revision: 7, answerLocale: "ja", titleSource: "owner", messageWatermark: 2 },
         messages: [{ sequence: 1 }, { sequence: 2 }],
       });
-      const staleCommand = new ThreadCommandService({
-        repository: threadRepository,
-        clock,
-        authority: () => ({ ...authority, fencingToken: authority.fencingToken - 1 }),
-      });
-      await expect(
-        staleCommand.create({
-          ownerId,
-          agentId,
-          idempotencyKey: "thread-create-stale",
-          resultRef: "payload-result-stale",
-        }),
-      ).rejects.toThrow(/stale/);
       await repository.close();
 
       const database = openQualifiedDatabase(paths.databasePath);
@@ -445,7 +429,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         const commands = new ThreadCommandService({
           repository: threads,
           clock,
-          authority: () => authority,
         });
         const threadIds = Array.from({ length: 6 }, (_, index) =>
           createThreadId(`thread-pagination-${index.toString().padStart(2, "0")}`),

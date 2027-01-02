@@ -156,7 +156,7 @@ public final class VoiceConversation {
         return what
     }
 
-    public func start(in threadId: String) {
+    public func start(in threadId: String, with ready: VoiceCallGear? = nil) {
         guard !active else { return }
         call += 1
         let started = call
@@ -170,7 +170,7 @@ public final class VoiceConversation {
         captions = VoiceCaptions()
         notice = nil
         startedAt = Date()
-        let gear = makeGear()
+        let gear = ready ?? makeGear()
         self.gear = gear
         let connect = connect
         let line = VoiceCallLine(

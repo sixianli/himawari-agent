@@ -7,7 +7,6 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type {
-  AuthorityFence,
   ClockPort,
   IdGeneratorPort,
   PayloadProtectorPort,
@@ -215,10 +214,6 @@ export class RunExecutionInputService {
       sessionId: source.sessionId,
       threadId: source.threadId,
     };
-    const authority: AuthorityFence = {
-      leaseId: lease.authorityLeaseId,
-      fencingToken: lease.fencingToken,
-    };
     const correlationId = `run:${source.runId}`;
     const transition = (phase: keyof RunCoordinatorCommands) => ({
       idempotencyKey: createIdempotencyKey(`run-execution:${source.runId}:${phase}`),
@@ -235,7 +230,6 @@ export class RunExecutionInputService {
     };
     return {
       ...scope,
-      authority,
       executionLease: claimFromRunExecutionLease(lease),
       ...((await this.#options.runsUntilDone?.(source)) ? {} : { roundMs: this.#options.roundMs }),
       context: {

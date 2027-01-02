@@ -22,11 +22,6 @@ const DEPLOYMENT_ID = "deployment-workspace-auto" as ProductConfiguration["deplo
 const INPUT_REF = "payload-workspace-auto-input";
 const WALL_NOW = Date.now();
 const NOW = new Date(WALL_NOW + 30_000).toISOString();
-const PRODUCT_AUTHORITY = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-} as const;
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -78,7 +73,6 @@ async function fixture() {
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock: { now: () => NOW },
-    authority: () => PRODUCT_AUTHORITY,
   });
   const thread = await commands.create({
     ownerId: OWNER_ID,

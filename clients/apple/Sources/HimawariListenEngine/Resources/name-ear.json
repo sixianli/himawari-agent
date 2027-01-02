@@ -1,0 +1,6 @@
+{
+  "call": 1.4,
+  "nearly": 0.5,
+  "pocketBelow": -30,
+  "woke": { "ears": 0.95, "pocket": 0.79, "table": 0.88 }
+}

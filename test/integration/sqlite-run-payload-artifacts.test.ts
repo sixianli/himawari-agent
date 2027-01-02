@@ -11,7 +11,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
@@ -45,7 +44,7 @@ describe.each(["worker", "direct"] as const)(
     const OWNER_ID = createOwnerId("owner-run-artifact");
     const AGENT_ID = createAgentId("agent-run-artifact");
     const DEPLOYMENT_ID = createDeploymentId("deployment-run-artifact");
-    const LEASE_ID = createAuthorityLeaseId("lease-run-artifact");
+    const LEASE_ID = "lease-run-artifact";
     const RUN_ID = createRunId("run-run-artifact");
     const SECOND_RUN_ID = createRunId("run-run-artifact-second");
     const SESSION_ID = createSessionId("session-run-artifact");
@@ -197,19 +196,18 @@ describe.each(["worker", "direct"] as const)(
             ...AUTHORITY.product,
             executionLeaseId: createRunExecutionLeaseId("execution:first"),
             expectedLeaseRevision: 1,
-            authorityLeaseId: LEASE_ID,
-            authorityFencingToken: 1,
             consumerId: "first",
           },
         };
         const service = () =>
           new RuntimeContinuationService({
-            artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+            artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
             payloads: repository.payloadStore(OWNER_ID, AGENT_ID),
             protector: protector(),
             clock: { now: () => NOW },
             ids: { next: () => "protected-tool-checkpoint" },
             assertActive: async () => {},
+            start: () => AUTHORITY.product,
           });
         const snapshot = {
           batch: {
@@ -257,11 +255,7 @@ describe.each(["worker", "direct"] as const)(
       it("[ADR 0331] atomically persists encrypted Payload and semantic receipt, records an old sensitive Payload as a private artifact, then replays by identity", async () => {
         const resource = await fixture();
         try {
-          const artifacts = resource.repository.runPayloadArtifactPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-          );
+          const artifacts = resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
           const firstPayload = await protectedPayload("payload-artifact-first", "same plaintext");
           const first = await artifacts.commit({
             runId: RUN_ID,
@@ -353,11 +347,7 @@ describe.each(["worker", "direct"] as const)(
         async (status) => {
           const resource = await fixture();
           try {
-            const artifacts = resource.repository.runPayloadArtifactPort(
-              OWNER_ID,
-              AGENT_ID,
-              AUTHORITY,
-            );
+            const artifacts = resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
             const first = await artifacts.commit({
               runId: RUN_ID,
               purpose: "context",
@@ -411,11 +401,7 @@ describe.each(["worker", "direct"] as const)(
       it("keeps the compressed envelope's plaintext size, so a committed Payload still opens", async () => {
         const resource = await fixture();
         try {
-          const artifacts = resource.repository.runPayloadArtifactPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-          );
+          const artifacts = resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
           const text = "東京 tool output ".repeat(400);
           const payload = await protectedPayload("payload-artifact-compressed", text);
           const committed = await artifacts.commit({
@@ -446,11 +432,7 @@ describe.each(["worker", "direct"] as const)(
       it("rejects semantic identity conflicts, stale leases, cross-scope refs, and terminal non-Trace writes", async () => {
         const resource = await fixture({ status: "cancelled" });
         try {
-          const artifacts = resource.repository.runPayloadArtifactPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-          );
+          const artifacts = resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
           const crossScope = openQualifiedDatabase(resource.databasePath);
           crossScope
             .prepare("INSERT INTO owners (id, revision) VALUES ('owner-other-artifact', 0)")
@@ -531,26 +513,6 @@ describe.each(["worker", "direct"] as const)(
               operationKey: "terminal-readback" as RunArtifactKey,
             }),
           ).resolves.toMatchObject({ payloadRef: existing.ref });
-          const stalled = openQualifiedDatabase(resource.databasePath);
-          stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
-          stalled.close();
-          await expect(
-            artifacts.commit({
-              runId: RUN_ID,
-              purpose: "trace",
-              operationKey: "trace-after-a-stall" as RunArtifactKey,
-              payload: await protectedPayload("payload-after-a-stall", "still held"),
-            }),
-          ).resolves.toMatchObject({ replayed: false });
-          await resource.repository.authorityLeasePort({ now: () => NOW }).release(LEASE_ID);
-          await expect(
-            artifacts.commit({
-              runId: RUN_ID,
-              purpose: "trace",
-              operationKey: "trace-terminal-2" as RunArtifactKey,
-              payload: await protectedPayload("payload-stale-lease", "stale"),
-            }),
-          ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
         } finally {
           await resource.repository.close();
         }
@@ -566,11 +528,7 @@ describe.each(["worker", "direct"] as const)(
         BEGIN SELECT RAISE(ABORT, 'test receipt failure'); END;
       `);
           database.close();
-          const artifacts = resource.repository.runPayloadArtifactPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-          );
+          const artifacts = resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
           await expect(
             artifacts.commit({
               runId: RUN_ID,
@@ -612,7 +570,7 @@ describe.each(["worker", "direct"] as const)(
               readSession: async () => [],
               readRecentByType: async () => [],
             },
-            artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+            artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
             protector: protector(),
             audit: adapters.audit,
             clock: { now: () => NOW },
@@ -683,11 +641,7 @@ describe.each(["worker", "direct"] as const)(
       it("preserves a shared Payload until the surviving Run-owned artifact is deleted", async () => {
         const resource = await fixture();
         try {
-          const artifacts = resource.repository.runPayloadArtifactPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-          );
+          const artifacts = resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
           const shared = await protectedPayload("payload-shared-artifact", "shared");
           await artifacts.commit({
             runId: RUN_ID,
@@ -745,7 +699,7 @@ describe.each(["worker", "direct"] as const)(
       try {
         const migrations = await loadBundledMigrations();
         applyMigrations(old, migrations.slice(0, 31));
-        const artifacts = f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY);
+        const artifacts = f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID);
         await artifacts.commit({
           runId: RUN_ID,
           purpose: "trace",
@@ -820,7 +774,7 @@ describe.each(["worker", "direct"] as const)(
           agentId: AGENT_ID,
           clock: { now: () => NOW },
           ids: createReferenceAdapterSet().ids,
-          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
           payloads: f.repository.payloadStore(OWNER_ID, AGENT_ID),
           protector: protector(),
         };
@@ -901,7 +855,7 @@ describe.each(["worker", "direct"] as const)(
           agentId: AGENT_ID,
           clock: { now: () => NOW },
           ids: createReferenceAdapterSet().ids,
-          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID),
           payloads: f.repository.payloadStore(OWNER_ID, AGENT_ID),
           protector: protector(),
         };
@@ -914,7 +868,7 @@ describe.each(["worker", "direct"] as const)(
       }
     });
 
-    it("persists final native history after cancellation but rejects an obsolete authority", async () => {
+    it("persists final native history after cancellation ", async () => {
       const f = await fixture({ status: "cancelled" });
       try {
         const commit = {
@@ -924,14 +878,8 @@ describe.each(["worker", "direct"] as const)(
           payload: await protectedPayload("cancelled-native-history", "final cancelled record"),
         };
         await expect(
-          f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY).commit(commit),
+          f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID).commit(commit),
         ).resolves.toMatchObject({ replayed: false });
-        const invalid = { ...AUTHORITY, product: { ...AUTHORITY.product, authorityEpoch: 2 } };
-        await expect(
-          f.repository
-            .runPayloadArtifactPort(OWNER_ID, AGENT_ID, invalid)
-            .commit({ ...commit, operationKey: "snapshot:stale" as RunArtifactKey }),
-        ).rejects.toThrow();
       } finally {
         await f.repository.close();
       }

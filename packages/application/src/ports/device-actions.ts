@@ -84,6 +84,7 @@ export interface DeviceActionInsert extends PairedDeviceScope {
   readonly risk: ActionRiskLevel;
   readonly ownerPresence: boolean;
   readonly approvalId: string | null;
+  readonly access?: { readonly id: string; readonly resultRef: string };
   readonly dataClassification: DataClassification;
   readonly state: "waiting_owner" | "queued" | "rejected";
   readonly reasonCode: DeviceActionReasonCode | null;
@@ -294,11 +295,17 @@ export interface DeviceAccessNeed {
   readonly ask: Readonly<Record<string, string>>;
 }
 
+export type DeviceAccessWaiting = Pick<
+  DeviceActionRecord,
+  "runId" | "toolCallId" | "deviceId" | "action" | "dataClassification" | "revision"
+>;
+
 export interface DeviceActionAccessPort {
-  wanted(record: DeviceActionRecord): Promise<boolean>;
+  wanted(runId: string): Promise<boolean>;
   ask(input: {
-    readonly record: DeviceActionRecord;
+    readonly record: DeviceAccessWaiting;
     readonly need: DeviceAccessNeed;
+    readonly settledOn: "device" | "server";
     readonly uses: readonly Readonly<Record<string, string>>[];
     readonly approvalId: string | null;
   }): Promise<string | null>;

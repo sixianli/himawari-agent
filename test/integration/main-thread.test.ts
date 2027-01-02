@@ -16,7 +16,7 @@ import {
   createDeviceId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
 import {
@@ -38,7 +38,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
   const deploymentId = createDeploymentId("deployment-main-thread");
   const sessionId = createSessionId("session-main-thread");
   const deviceId = createDeviceId("device-main-thread");
-  const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 3, fencingToken: 4 };
+  const authority: ServiceStart = { deploymentId, authorityEpoch: 3, fencingToken: 4 };
   const recentAuthentication: RecentAuthenticationGuardPort = {
     async assertRecentAuthentication({ authentication }) {
       return {
@@ -106,7 +106,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     const commands = new ThreadCommandService({
       repository: threads,
       clock,
-      authority: () => authority,
     });
     const deletion = new SqliteGovernedDeletionAdapter({
       stateRoot,
@@ -136,7 +135,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       deletion: new ThreadDeletionCoordinationService({
         repository: threads,
         clock,
-        authority: () => authority,
       }),
       mainThread,
       clock,
@@ -226,7 +224,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     const coordinator = new ThreadDeletionCoordinationService({
       repository: threads,
       clock,
-      authority: () => authority,
       recentAuthentication,
     });
     await expect(

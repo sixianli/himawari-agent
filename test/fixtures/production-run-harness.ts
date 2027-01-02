@@ -15,12 +15,11 @@ import {
 import type { ToolFailureCode } from "@himawari-agent/application/tool-failures";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -35,6 +34,7 @@ import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawa
 import { vi } from "vitest";
 import type { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import {
   createFauxModelFixture,
   createScriptedModelFixture,
@@ -187,8 +187,7 @@ export function runsWithTestModel({
 const ownerId = createOwnerId("owner-production-turn");
 const agentId = createAgentId("agent-production-turn");
 const deploymentId = createDeploymentId("deployment-production-turn");
-const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const lease = { leaseId: createAuthorityLeaseId("lease-production-turn"), fencingToken: 1 };
+const authority: ServiceStart = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 const RUN_MS = 300_000;
 
 export async function runProductionTurn(
@@ -215,7 +214,7 @@ export async function runProductionTurn(
     .prepare(`INSERT INTO authority_leases
     (id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at, expires_at)
     VALUES (?, ?, ?, ?, 'holder-production-turn', 1, 1, ?, '2026-12-08T00:00:00.000Z')`)
-    .run(lease.leaseId, ownerId, agentId, deploymentId, clock.now());
+    .run("lease-production-turn", ownerId, agentId, deploymentId, clock.now());
   database.close();
   const repository = await SqliteProductStateRepository.open({
     stateRoot,
@@ -251,7 +250,6 @@ export async function runProductionTurn(
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock,
-    authority: () => authority,
   });
   const adapters = createReferenceAdapterSet({ clock });
   const [firstBatch, ...followingBatches] = script.toolBatches;
@@ -268,6 +266,7 @@ export async function runProductionTurn(
     now: () => clock.now(),
   });
   const composed = runsWithTestModel({
+    runningService: new RunningService(authority),
     ...(endings ? { endings } : {}),
     ...(script.recall ?? {}),
     ...(script.answersInTime ? { answersInTime: script.answersInTime } : {}),
@@ -280,12 +279,6 @@ export async function runProductionTurn(
     execute: script.execute,
     ...(script.refuse ? { refuse: script.refuse } : {}),
     repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => lease,
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
     protector,
     memory: adapters.memory,
     clock,
@@ -334,13 +327,11 @@ export async function runProductionTurn(
   const runId = admitted.message.runId as RunId;
   script.beforeRun?.(databasePath);
   await composed.dispatcher.pump();
-  const status = (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run
-    .status;
+  const status = (await repository.runLifecycle(ownerId, agentId).readRun(runId))?.run.status;
   return {
     ownerId,
     agentId,
     authority,
-    lease,
     databasePath,
     repository,
     protector,

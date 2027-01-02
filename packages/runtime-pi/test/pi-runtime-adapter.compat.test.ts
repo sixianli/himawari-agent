@@ -71,11 +71,6 @@ function fixtureExecutionLease(): ModelInvocationExecutionContext["executionLeas
   const claim: ModelInvocationExecutionContext["executionLease"] = {
     executionLeaseId: fixtureIdentifier("execution-pi-runtime-test"),
     expectedLeaseRevision: 1,
-    authorityLeaseId: fixtureIdentifier("authority-pi-runtime-test"),
-    authorityFencingToken: 1,
-    deploymentId: fixtureIdentifier("deployment-pi-runtime-test"),
-    authorityEpoch: 1,
-    fencingToken: 1,
     consumerId: "pi-runtime-test",
   };
   return Object.freeze(claim);
@@ -109,15 +104,6 @@ function fixtureAdmissionIdentity(
     estimatedCostMicros: input.estimatedCostMicros,
     budgetAccountId: "account-pi-runtime-test",
     budgetOperationKey: input.logicalSlot,
-    authority: Object.freeze({
-      deploymentId: executionLease.deploymentId,
-      authorityEpoch: executionLease.authorityEpoch,
-      fencingToken: executionLease.fencingToken,
-    }),
-    authorityLease: Object.freeze({
-      leaseId: executionLease.authorityLeaseId,
-      fencingToken: executionLease.authorityFencingToken,
-    }),
     executionLease,
     status: "reserved",
     reservedAt: NOW,

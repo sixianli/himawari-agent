@@ -45,7 +45,6 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
   T1,
 } from "./sqlite-capability-invocation-fixture.js";
 
@@ -190,14 +189,12 @@ export async function appActionRun(
     configuration: scope,
     state: repository,
     source,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const allowances = new OwnerAllowances({
     configuration: scope,
     state: repository,
     store,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const reworded: CardReworded[] = [];
@@ -208,7 +205,6 @@ export async function appActionRun(
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     source,
     registry,
     ledger: repository.actionLedger(),
@@ -233,7 +229,6 @@ export async function appActionRun(
   const notes = appToolNotes({
     configuration: scope,
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const effects = configuredAppToolEffects({ judge: options.judge, notes });

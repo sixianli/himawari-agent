@@ -1,6 +1,4 @@
 import {
-  type AuthorityFence,
-  type ProductAuthorityFence,
   RunAccountReader,
   type RunExecutionSourcePort,
   ThreadCommandService,
@@ -38,10 +36,6 @@ export interface ReviewsAndMessagesNeeds {
   readonly quietHours: ProductionQuietHours;
   readonly owed: ProductionOwed;
   readonly inboxRuns: InboxRunRegistry;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
   readonly mainMessageExists: (threadId: string, messageId: string) => Promise<boolean>;
   readonly runSources: RunExecutionSourcePort;
   readonly skills: ProductionSkills;
@@ -58,7 +52,6 @@ export function startReviewsAndMessages(
     quietHours,
     owed,
     inboxRuns,
-    invocationAuthority,
     mainMessageExists,
     runSources,
     skills,
@@ -74,7 +67,6 @@ export function startReviewsAndMessages(
     protector,
     ownerTimeZone,
     errorOutput,
-    authorityLifecycle,
     parts,
   } = tenant;
   const passwordAsks = new ProductionPasswordAsks({
@@ -121,7 +113,6 @@ export function startReviewsAndMessages(
     commands: new ThreadCommandService({
       repository: repository.threadRepository(),
       clock: { now: () => clock.now() },
-      authority: () => authorityLifecycle.authorityFence(),
     }),
     ledger: repository.decisionLedger(),
     proposals: new ProductionProposals({
@@ -129,7 +120,6 @@ export function startReviewsAndMessages(
       ownerId: configuration.ownerId,
       agentId: configuration.agentId,
       state: repository,
-      authority: () => invocationAuthority().lease,
       clock: { now: () => clock.now() },
     }),
     push: { enqueue: (input) => repository.pushOutbox().enqueue(input) },
@@ -164,7 +154,6 @@ export function startReviewsAndMessages(
       ownerId: configuration.ownerId,
       agentId: configuration.agentId,
       state: repository,
-      authority: () => invocationAuthority().lease,
       now: () => clock.now(),
     }),
   });
@@ -201,7 +190,6 @@ export function startReviewsAndMessages(
   const subthreadCommands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock: { now: () => clock.now() },
-    authority: () => authorityLifecycle.authorityFence(),
     ownerInbox: { queued: () => undefined },
   });
   const threadOfRun = async (runId: string) => (await runSources.read(runId as never))?.threadId;

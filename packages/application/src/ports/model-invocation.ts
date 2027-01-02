@@ -1,6 +1,5 @@
-import type { AgentId, OwnerId, ProductAuthorityFence, RunId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
-import type { AuthorityFence } from "./persistence.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 
 export type ModelInvocationSource = "model-port" | "agent-stream" | "embedding";
@@ -91,8 +90,6 @@ export interface ModelInvocationIdentity {
   readonly estimatedCostMicros: number;
   readonly budgetAccountId: string;
   readonly budgetOperationKey: string;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
   readonly executionLease: RunExecutionLeaseClaim;
   readonly status: ModelInvocationIdentityStatus;
   readonly reservedAt: string;
@@ -124,8 +121,6 @@ export type ModelInvocationIdentityBeginResult =
 export interface ModelInvocationIdentityBeginInput extends ModelInvocationAdmissionInput {
   readonly runId: RunId;
   readonly executionLease: RunExecutionLeaseClaim;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
   readonly reservedAt: string;
 }
 

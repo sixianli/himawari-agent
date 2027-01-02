@@ -8,7 +8,7 @@ import type {
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { RuntimeSuccessfulOutput } from "./intelligence.js";
-import type { AuthorityFence, CommandResultRecord } from "./persistence.js";
+import type { CommandResultRecord } from "./persistence.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 
 export { isTerminalRunStatus } from "@himawari-agent/domain";
@@ -18,7 +18,6 @@ export interface RunCommandContext {
   readonly agentId: AgentId;
   readonly idempotencyKey: IdempotencyKey;
   readonly commandFingerprint: string;
-  readonly authority: AuthorityFence;
   readonly payloadRef: PayloadRef;
   readonly executionLease?: RunExecutionLeaseClaim;
 }
@@ -71,7 +70,6 @@ export interface FinishBackgroundRunInput {
   readonly agentId: AgentId;
   readonly runId: RunId;
   readonly idempotencyKey: IdempotencyKey;
-  readonly authority: AuthorityFence;
   readonly executionLease?: RunExecutionLeaseClaim;
   readonly outcomes: readonly {
     readonly taskRef: string;

@@ -106,7 +106,7 @@ verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 
 照“决定”一节做，下面几处是实现时定的细节，和决定的文字不完全一样，写在这里不改决定一节：
 
-- **认领人就是当前服务的执行权租约。** 决定第 1 条写“认领到期时间、干活时续期”。实现里认领人记的是服务的执行权租约编号（`memory_change_batches.claimed_by`）：同一时刻只有一个服务持有执行权，每次预算操作都核对它；准入时要求批次在跑、认领人等于这次申请的认领人、也等于当前租约（`sqlite-model-budget-operations.ts` 的 memory-batch 分支），否则以 `PORT_CONFLICT` “Memory batch is not claimed by this service”拒绝。换进程后租约换了，旧认领自然失效，新进程开始这份工作时改写认领人；所以不另记到期时间、也不用续期。
+- **认领人就是正在跑的那次启动。** 决定第 1 条写“认领到期时间、干活时续期”。实现里认领人记的是服务的启动编号（`memory_change_batches.claimed_by`）：一个库同一时刻只有一个服务能写（[ADR 0448](0448-one-machine-one-lock-decides-who-writes.md)）；准入时要求批次在跑、认领人等于这次申请的认领人（`sqlite-model-budget-operations.ts` 的 memory-batch 分支），否则以 `PORT_CONFLICT` “Memory batch is not claimed by this service”拒绝。换进程后启动编号换了，新进程开始这份工作时改写认领人；所以不另记到期时间、也不用续期。
 - **什么时候醒。** 后台工作（`production-memory-background.ts`）在服务启动、每轮对话结束（`production-titled-runtime.ts` 结束时叫醒）、失败退避到期和定时检查时跑一遍。从记忆页或导入改的记忆不经过对话，由定时检查接上，默认最多晚 1 分钟；检查间隔、首次退避、最长退避在配置 `memory.background`（`checkEveryMs`、`firstRetryMs`、`longestRetryMs`）里，默认 1 分钟、1 分钟、1 小时。
 - **没有对话时用哪个模型。** 有最近一轮对话就记在它名下（批次的 `sourceRunId` 指向它）；服务刚启动还没有对话时，用主人选的聊天模型，没选就用主模型。
 - **后台的向量请求只走本地免费模型。** 级联、做梦、片段总结找相关记忆时的向量请求改走维护通道（`embedForMaintenance`），不再记在某一轮对话的账上。维护通道只接受免费的本地向量模型；配置成收费向量模型时这些请求会被拒、按退避重试。生产用的是本地模型。

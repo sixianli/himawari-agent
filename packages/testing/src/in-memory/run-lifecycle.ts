@@ -1,37 +1,36 @@
 import {
-  RUN_STATUSES,
+  ApplicationPortError,
+  type ClockPort,
+  type CommandResultLookup,
+  type CommitStateAndEventsResult,
+  type JsonObject,
+  PORT_ERROR_CODES,
+  type ProductStateRepositoryPort,
+  type RunCancellationInput,
+  type RunCommandContext,
+  type RunCompletionInput,
+  type RunLifecyclePort,
+  type RunTransitionReceipt,
+  type StateRecord,
+  type StoredRun,
+  type TransitionRunStateInput,
+} from "@himawari-agent/application";
+import {
   type AgentId,
-  type IdempotencyKey,
-  type OwnerId,
-  type Run,
-  type RunId,
-  type RunStatus,
   createAgentId,
   createOwnerId,
   createRunId,
   createSessionId,
   createThreadId,
   createTriggerId,
+  type IdempotencyKey,
+  type OwnerId,
+  RUN_STATUSES,
+  type Run,
+  type RunId,
+  type RunStatus,
   transitionRun,
 } from "@himawari-agent/domain";
-import {
-  ApplicationPortError,
-  PORT_ERROR_CODES,
-  type AuthorityFence,
-  type ClockPort,
-  type CommandResultLookup,
-  type CommitStateAndEventsResult,
-  type JsonObject,
-  type ProductStateRepositoryPort,
-  type StateRecord,
-  type RunCommandContext,
-  type RunLifecyclePort,
-  type StoredRun,
-  type TransitionRunStateInput,
-  type RunCompletionInput,
-  type RunCancellationInput,
-  type RunTransitionReceipt,
-} from "@himawari-agent/application";
 
 export interface AdmitRunStateInput extends Omit<RunCommandContext, "ownerId" | "agentId"> {
   readonly run: Run;
@@ -133,7 +132,6 @@ export class InMemoryRunLifecycle implements RunLifecyclePort {
       idempotencyKey: input.idempotencyKey,
       commandType: "run.admit",
       commandFingerprint: input.commandFingerprint,
-      authority: input.authority,
       state: {
         key: runStateKey(input.run.id),
         expectedRevision: null,
@@ -232,7 +230,6 @@ export class InMemoryRunLifecycle implements RunLifecyclePort {
     readonly idempotencyKey: IdempotencyKey;
     readonly commandType: string;
     readonly commandFingerprint: string;
-    readonly authority: AuthorityFence;
     readonly state: {
       readonly key: string;
       readonly expectedRevision: number | null;
@@ -253,7 +250,6 @@ export class InMemoryRunLifecycle implements RunLifecyclePort {
         idempotencyKey: input.idempotencyKey,
         commandType: input.commandType,
         commandFingerprint: input.commandFingerprint,
-        authority: input.authority,
       },
       state: input.state,
       events: [

@@ -190,7 +190,6 @@ export function createGatewayV2(
       const app = await repository.chatApps().appOfRun({ ownerId, agentId, runId });
       return app === null ? null : chatAppTitle(app);
     },
-    ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
     ...(memoryControl ? { memoryControl } : {}),
     ...settingControls,
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),

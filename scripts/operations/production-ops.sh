@@ -218,9 +218,6 @@ summary() {
   local events
   events="$("$journalctl_bin" -u "$unit" --since "$window" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"[a-z_.]+"|"code":"[A-Z0-9_]+"|"reasonCode":"[A-Z0-9_]+"|"lastDrop":"[A-Za-z]+"' | sort | uniq -c | sort -rn | head -40 | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_JOURNAL_NAMES ${events:-none}"
-  local authority_lost
-  authority_lost="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"authority.lost"' | sed -nE 's/.*"timestamp":"([^"]+)".*"code":"([A-Z0-9_]+)".*"msSinceLastRenewal":([0-9]+).*/\1|\3|\2/p' | tr '\n' ';')"
-  echo "OPS_AUTHORITY_LOST since=\"30 days ago\" ${authority_lost:-none}"
   local episode_failures
   episode_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-episode.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"code":"[A-Z0-9_]+"' | paste -d' ' - - | sed -E 's/"timestamp":"//; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "=" $1}' | tr '\n' ' ')"
   echo "OPS_MEMORY_EPISODE_FAILURES since=\"30 days ago\" ${episode_failures:-none}"
@@ -4602,6 +4599,9 @@ report("queued", `SELECT o.created_at AS queued_at, a.updated_at AS settled_at, 
 report("held_back_by_utc_day", `SELECT substr(o.created_at, 1, 10) AS day, o.kind, count(*) AS n
   FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
   WHERE a.status = 'suppressed' GROUP BY 1, 2 ORDER BY 1, 2`);
+report("system_line", `SELECT m.committed_at AS said_at, m.thread_id IN (SELECT thread_id FROM main_threads) AS in_main,
+    m.message_status AS status, CASE WHEN m.internal = 1 THEN 'hidden' ELSE 'shown' END AS seen
+  FROM thread_messages m WHERE m.id LIKE 'message:notice:%' ORDER BY m.committed_at`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "14 days ago" --no-pager -q -o cat 2>/dev/null \

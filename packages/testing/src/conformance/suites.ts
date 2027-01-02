@@ -2,7 +2,6 @@ import type {
   AgentRuntimePort,
   ApprovalRequest,
   AuditLedgerPort,
-  AuthorityLeasePort,
   AuthorizationStorePort,
   ClockPort,
   GovernedActionIntent,
@@ -32,14 +31,8 @@ import {
   PORT_ERROR_CODES,
 } from "@himawari-agent/application";
 import {
-  createAgent,
-  createAgentAuthorityLease,
   createAgentId,
-  createAuthorityHolderId,
-  createAuthorityLeaseId,
-  createDeploymentId,
   createIdempotencyKey,
-  createOwner,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
@@ -67,11 +60,6 @@ const T2 = "2026-08-25T00:00:02.000Z";
 const EXECUTION_LEASE = Object.freeze({
   executionLeaseId: createRunExecutionLeaseId("execution-conformance"),
   expectedLeaseRevision: 1,
-  authorityLeaseId: createAuthorityLeaseId("authority-conformance"),
-  authorityFencingToken: 1,
-  deploymentId: createDeploymentId("deployment-conformance"),
-  authorityEpoch: 1,
-  fencingToken: 1,
   consumerId: "conformance-runtime",
 });
 
@@ -172,14 +160,6 @@ export function reliableEventPortConformance(
   });
 }
 
-export interface ProductStateRepositoryFixture {
-  readonly repository: ProductStateRepositoryPort;
-  readonly authority: {
-    readonly leaseId: ReturnType<typeof createAuthorityLeaseId>;
-    readonly fencingToken: number;
-  };
-}
-
 export interface ProductStateRepositoryConfiguration {
   readonly ownerId: typeof OWNER_ID;
   readonly agentId: typeof AGENT_ID;
@@ -187,7 +167,7 @@ export interface ProductStateRepositoryConfiguration {
 
 export function productStateRepositoryPortConformance(
   harness: ConfiguredPortConformanceHarness<
-    ProductStateRepositoryFixture,
+    ProductStateRepositoryPort,
     ProductStateRepositoryConfiguration
   >,
 ): void {
@@ -196,7 +176,7 @@ export function productStateRepositoryPortConformance(
       await withConfiguredPort(
         harness,
         { ownerId: OWNER_ID, agentId: AGENT_ID },
-        async ({ repository, authority }) => {
+        async (repository) => {
           const input = {
             command: {
               ownerId: OWNER_ID,
@@ -204,7 +184,6 @@ export function productStateRepositoryPortConformance(
               idempotencyKey: createIdempotencyKey("command-conformance-01"),
               commandType: "run.transition",
               commandFingerprint: "run.transition:accepted:running",
-              authority,
             },
             state: {
               key: "run:conformance",
@@ -250,7 +229,7 @@ export function productStateRepositoryPortConformance(
       await withConfiguredPort(
         harness,
         { ownerId: OWNER_ID, agentId: AGENT_ID },
-        async ({ repository, authority }) => {
+        async (repository) => {
           const idempotencyKey = createIdempotencyKey("command-conformance-02");
           const input = {
             command: {
@@ -259,7 +238,6 @@ export function productStateRepositoryPortConformance(
               idempotencyKey,
               commandType: "run.admit",
               commandFingerprint: "run.admit:one",
-              authority,
             },
             state: {
               key: "run:conformance",
@@ -1055,90 +1033,6 @@ export function schedulerPortConformance(harness: PortConformanceHarness<Schedul
         await port.cancel("job-01", created.revision);
         expect(await port.listDue(T2, 10)).toEqual([]);
       });
-    });
-  });
-}
-
-export interface AuthorityLeasePortHarness {
-  create(clock: ClockPort): AuthorityLeasePort | Promise<AuthorityLeasePort>;
-  dispose?(port: AuthorityLeasePort): void | Promise<void>;
-}
-
-class SuiteClock implements ClockPort {
-  private current: string;
-
-  constructor(current: string) {
-    this.current = current;
-  }
-
-  now(): string {
-    return this.current;
-  }
-
-  set(now: string): void {
-    this.current = now;
-  }
-}
-
-export function authorityLeasePortConformance(harness: AuthorityLeasePortHarness): void {
-  describe("AuthorityLeasePort conformance", () => {
-    const owner = createOwner(OWNER_ID);
-    const agent = createAgent({ id: AGENT_ID, owner });
-    const firstLease = createAgentAuthorityLease({
-      id: createAuthorityLeaseId("authority-lease-01"),
-      agent,
-      holderId: createAuthorityHolderId("authority-holder-01"),
-    });
-    const secondLease = createAgentAuthorityLease({
-      id: createAuthorityLeaseId("authority-lease-02"),
-      agent,
-      holderId: createAuthorityHolderId("authority-holder-02"),
-    });
-
-    it("enforces a single live lease and supports matching renewal", async () => {
-      const clock = new SuiteClock(T0);
-      const port = await harness.create(clock);
-      try {
-        const claimed = await port.claim(firstLease, 1000);
-        expect(claimed).toMatchObject({ fencingToken: 1, acquiredAt: T0, expiresAt: T1 });
-        await expectPortError(() => port.claim(secondLease, 1000), PORT_ERROR_CODES.CONFLICT);
-        expect((await port.renew(firstLease.id, 2000)).expiresAt).toBe(T2);
-      } finally {
-        await harness.dispose?.(port);
-      }
-    });
-
-    it("expires by injected clock and advances the fencing token on a new claim", async () => {
-      const clock = new SuiteClock(T0);
-      const port = await harness.create(clock);
-      try {
-        await port.claim(firstLease, 1000);
-        clock.set(T1);
-        expect(await port.current(AGENT_ID)).toBeUndefined();
-        expect((await port.claim(secondLease, 1000)).fencingToken).toBe(2);
-      } finally {
-        await harness.dispose?.(port);
-      }
-    });
-
-    it("lets a holder renew past expiry until another holder claims", async () => {
-      const clock = new SuiteClock(T0);
-      const port = await harness.create(clock);
-      try {
-        await port.claim(firstLease, 1000);
-        clock.set(T1);
-        expect(await port.renew(firstLease.id, 1000)).toMatchObject({
-          fencingToken: 1,
-          acquiredAt: T0,
-          expiresAt: T2,
-        });
-        clock.set(T2);
-        await port.claim(secondLease, 1000);
-        await expectPortError(() => port.renew(firstLease.id, 1000), PORT_ERROR_CODES.NOT_FOUND);
-        expect((await port.current(AGENT_ID))?.lease.id).toBe(secondLease.id);
-      } finally {
-        await harness.dispose?.(port);
-      }
     });
   });
 }

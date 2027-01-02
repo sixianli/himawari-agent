@@ -23,6 +23,7 @@ import {
   type ProductionRunInputFactory,
   ProductionRunUnknownResultError,
 } from "../src/production-run-dispatcher.js";
+import { RunningService } from "../src/running-service.js";
 import { fixedRunRoom } from "./fixed-run-room.js";
 
 const IDENTITY = createApplicationServiceIdentityFactory();
@@ -31,13 +32,6 @@ const AGENT_ID = RUN_IDENTITIES.agentId;
 const RUN_ID = RUN_IDENTITIES.runId;
 const SESSION_ID = RUN_IDENTITIES.sessionId;
 const TRIGGER_ID = RUN_IDENTITIES.triggerId;
-const DEPLOYMENT_ID = createV02Fixture().scope.authority.deploymentId;
-const AUTHORITY_LEASE_ID = IDENTITY.createAuthorityLease({
-  ownerId: OWNER_ID,
-  agentId: AGENT_ID,
-  leaseId: "authority-production-dispatch",
-  holderId: "holder-production-dispatch",
-}).id;
 const EXECUTION_LEASE_ID = IDENTITY.createExecutionLeaseId({
   instanceId: "production-dispatch-test",
   runId: RUN_ID,
@@ -66,10 +60,6 @@ function lease(candidate_: RunDispatchCandidate): RunExecutionLease {
     ownerId: candidate_.ownerId,
     agentId: candidate_.agentId,
     runId: candidate_.runId,
-    authorityLeaseId: AUTHORITY_LEASE_ID,
-    deploymentId: DEPLOYMENT_ID,
-    authorityEpoch: 3,
-    fencingToken: 9,
     consumerId: "consumer-production-dispatch",
     executionLeaseId: EXECUTION_LEASE_ID,
     revision: candidate_.leaseRevision + 1,
@@ -185,10 +175,6 @@ function inputFor(
     ownerId: current.ownerId,
     agentId: current.agentId,
     runId: current.runId,
-    authority: {
-      leaseId: currentLease.authorityLeaseId,
-      fencingToken: currentLease.fencingToken,
-    },
     executionLease: claimFromRunExecutionLease(currentLease),
     context: {} as ExecuteCoordinatedRunInput["context"],
     runtime: {} as ExecuteCoordinatedRunInput["runtime"],
@@ -267,10 +253,7 @@ function dispatcher(
     interruptExecution: coordinator.interruptExecution ?? (async () => undefined),
   };
   return new ProductionRunDispatcher({
-    authority: {
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
+    runningService: new RunningService(createV02Fixture().scope.authority),
     dispatch,
     coordinator: boundCoordinator,
     input:

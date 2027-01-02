@@ -19,14 +19,14 @@ assert.deepEqual(startupFailureEvents(from(201,
   { component: "agent-service", event: "future.check_retryable" },
   { component: "agent-service", event: "service.failed" },
   { component: "agent-service", event: "future.warm_up.failed" },
-  { component: "agent-service", event: "authority.lost" },
+  { component: "agent-service", event: "future.place_lost" },
   { component: "agent-service", event: "future.sync_failed", retryInMs: "1000" },
-)), ["pair.child_exit", "future.check_retryable", "service.failed", "future.warm_up.failed", "authority.lost", "future.sync_failed"], "FATAL_STARTUP_EVENTS_MUST_STILL_FAIL_THE_SWITCH");
+)), ["pair.child_exit", "future.check_retryable", "service.failed", "future.warm_up.failed", "future.place_lost", "future.sync_failed"], "FATAL_STARTUP_EVENTS_MUST_STILL_FAIL_THE_SWITCH");
 assert.deepEqual(startupFailureEvents([
   ...from(201, running, { component: "agent-service", event: "thread-title.failed", code: "PORT_CONFLICT" }, { component: "agent-service", event: "own_mailbox.failed" }, { component: "agent-service", event: "service.ready" }),
 ]), [], "BACKGROUND_WORK_AFTER_THE_RELEASE_IS_RUNNING_MUST_NOT_FAIL_THE_SWITCH");
 assert.deepEqual(startupFailureEvents([
-  ...from(201, { component: "agent-service", event: "future.sync_failed" }, running, { component: "agent-service", event: "runtime.failed" }, { component: "agent-service", event: "authority.lost" }, { component: "agent-service", event: "service.failed" }),
+  ...from(201, { component: "agent-service", event: "future.sync_failed" }, running, { component: "agent-service", event: "runtime.failed" }, { component: "agent-service", event: "service.failed" }),
   ...from(202, { component: "execution-worker", event: "future.warm_up.failed" }),
-]), ["future.sync_failed", "runtime.failed", "authority.lost", "service.failed", "future.warm_up.failed"], "A_RELEASE_THAT_STOPS_ITSELF_MUST_STILL_FAIL_THE_SWITCH");
+]), ["future.sync_failed", "runtime.failed", "service.failed", "future.warm_up.failed"], "A_RELEASE_THAT_STOPS_ITSELF_MUST_STILL_FAIL_THE_SWITCH");
 process.stdout.write("STARTUP_FAILURE_EVENT_FIXTURES_PASSED 4\n");

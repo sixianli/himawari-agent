@@ -15,7 +15,6 @@ import { copyMigratedDatabase } from "./support/migrated-database.ts";
 const AT = "2026-12-22T00:00:00.000Z";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
 const TALK = createThreadId("t");
-const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as never;
 const CHANGES = {
   messageIds: ["owner-3"],
   memories: NO_MEMORY_CHANGES,
@@ -150,7 +149,6 @@ async function trash() {
     skillEvidence: [],
     requestedAt: AT,
     purgeAt: "2026-12-29T00:00:00.000Z",
-    authority: AUTHORITY,
     forgetMemories: true,
     deleteFiles: true,
     memoryCount: 0,
@@ -166,6 +164,15 @@ beforeEach(async () => {
   database = openQualifiedDatabase(databasePath);
   insert("owners", { id: "o", revision: 0 });
   insert("agents", { id: "a", owner_id: "o", revision: 0 });
+  insert("deployments", {
+    id: "d",
+    owner_id: "o",
+    agent_id: "a",
+    revision: 1,
+    status: "active",
+    authority_epoch: 1,
+    fencing_token: 1,
+  });
   scoped("threads", {
     id: "t",
     revision: 1,
@@ -217,7 +224,6 @@ describe("[ADR-0375-D6] what is due again after a round is deleted", () => {
       deletionId: "deletion",
       bundle,
       skillEvidence: [],
-      authority: AUTHORITY,
       settledAt: AT,
     });
     expect(await indexDue()).toMatchObject([{ indexedFrom: 3, rebuildThrough: 4 }]);

@@ -38,20 +38,6 @@
     "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
   },
   {
-    "key": "23-listen-4|light|dynamicType",
-    "count": 2,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改",
-    "due": "2027-03-15",
-    "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
-  },
-  {
-    "key": "23-listen-5|light|dynamicType",
-    "count": 2,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改",
-    "due": "2027-03-15",
-    "owner": "cmsg_01EE1hey9cboYNfwFnBv5dgrJ88EWWggrq6gApWNbDhNki"
-  },
-  {
     "key": "23-listen-6|light|dynamicType",
     "count": 8,
     "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改",

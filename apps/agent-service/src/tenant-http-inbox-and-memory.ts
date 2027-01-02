@@ -1,9 +1,7 @@
 import {
-  type AuthorityFence,
   createProactiveSeal,
   type DurableMemoryService,
   type McpMemorySyncStorePort,
-  type ProductAuthorityFence,
 } from "@himawari-agent/application";
 import type { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
@@ -71,10 +69,6 @@ export interface HttpInboxAndMemoryNeeds {
   readonly durableMemory: DurableMemoryService;
   readonly externalProposals: ProductionMcpMemoryWriter;
   readonly mcpSyncStore: McpMemorySyncStorePort;
-  readonly invocationAuthority: () => Readonly<{
-    product: ProductAuthorityFence;
-    lease: AuthorityFence;
-  }>;
   readonly approvalThreadTitle: (threadId: string) => Promise<string | null>;
   readonly memoryClassifier: ProductionMemoryClassifier | undefined;
   readonly conversationTurns: ConversationTurnService | undefined;
@@ -111,7 +105,6 @@ export function httpInboxAndMemoryOptions(
     durableMemory,
     externalProposals,
     mcpSyncStore,
-    invocationAuthority,
     approvalThreadTitle,
     memoryClassifier,
     conversationTurns,
@@ -222,7 +215,6 @@ export function httpInboxAndMemoryOptions(
         configuration,
         state: repository,
         store: repository.authorizationStore(),
-        authority: () => invocationAuthority().lease,
         clock,
         threadTitle: async (threadId) =>
           approvalThreadTitle ? approvalThreadTitle(threadId) : null,

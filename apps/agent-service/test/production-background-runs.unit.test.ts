@@ -7,12 +7,9 @@ import type {
 } from "@himawari-agent/application";
 import { ApplicationPortError, fixedTimeZone, PORT_ERROR_CODES } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
-import {
-  PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES,
-  ProductionAuthorityLifecycleError,
-} from "../src/production-authority-lifecycle.js";
 import { ProductionBackgroundCommands } from "../src/production-background-commands.js";
 import { ProductionBackgroundRuns } from "../src/production-background-runs.js";
+import { ServiceStoppingError } from "../src/running-service.js";
 
 const ownerId = "owner-background" as RunExecutionLease["ownerId"];
 const agentId = "agent-background" as RunExecutionLease["agentId"];
@@ -33,10 +30,6 @@ const lease = {
   agentId,
   executionLeaseId: "execution-background" as RunExecutionLease["executionLeaseId"],
   revision: 1,
-  authorityLeaseId: "authority-lease" as RunExecutionLease["authorityLeaseId"],
-  fencingToken: 3,
-  deploymentId: "deployment-background" as RunExecutionLease["deploymentId"],
-  authorityEpoch: 1,
   consumerId: "agent-service",
   claimedAt: "2026-10-27T00:00:00.000Z",
   expiresAt: "2026-10-27T00:00:30.000Z",
@@ -101,10 +94,6 @@ function harness(
     storeNotice: async (input) => {
       notices.push(input);
     },
-    authority: () => ({
-      leaseId: "authority-current" as RunExecutionLease["authorityLeaseId"],
-      fencingToken: 4,
-    }),
     assertActive,
     clock: { now: () => new Date().toISOString() },
     onFailure: (_runId, error) => failures.push(error),
@@ -162,7 +151,6 @@ describe("ProductionBackgroundRuns", () => {
     expect(h.order).toEqual(["finish"]);
     expect(h.finished[0]).toMatchObject({
       runId,
-      authority: { leaseId: lease.authorityLeaseId, fencingToken: lease.fencingToken },
       executionLease: { executionLeaseId: lease.executionLeaseId },
       outcomes: [{ outcome: "completed" }],
       notice: { dataClassification: "private" },
@@ -212,14 +200,9 @@ describe("ProductionBackgroundRuns", () => {
     expect(h.notices[0]?.text).not.toContain("重启");
   });
 
-  it("[ADR-0369] 已经由别的进程接手：放手不停命令，也不抢着写结果", async () => {
+  it("[ADR-0369] 服务正在停：放手不停命令，也不抢着写结果", async () => {
     const h = harness();
-    h.assertActive.mockRejectedValue(
-      new ProductionAuthorityLifecycleError(
-        PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES.LOST,
-        "another process took over",
-      ),
-    );
+    h.assertActive.mockRejectedValue(new ServiceStoppingError());
     const command = controlled();
     await h.commands.run(bash, undefined, command.execute, h.receipt);
     h.runs.adopt(lease);
@@ -310,7 +293,6 @@ describe("ProductionBackgroundRuns", () => {
     expect(await h.runs.recover(new Set())).toBe(1);
     expect(h.finished).toHaveLength(1);
     expect(h.finished[0]).toMatchObject({
-      authority: { fencingToken: 4 },
       outcomes: [
         { taskRef: "background-command:cccccccccccccccccccccccc", outcome: "interrupted" },
       ],

@@ -7,18 +7,41 @@ import UIKit
 #endif
 
 public struct FilePermission: DevicePermission {
+    let files: FolderFiles
+
     public var id: String { "files" }
     public var name: LocalizedLine { line("文件", "Files", "ファイル") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
     public var shownToOwner: Bool { false }
+    public var ask: LocalizedLine { line("想看一下你的文件夹", "Wants to look in a folder of yours", "フォルダを見せてください") }
+    public var canGiveMore: Bool { true }
+
+    public func step(from status: DevicePermissionStatus) -> DeviceAccessStep? {
+        switch status {
+        case .authorized, .notDetermined: .chooseFolder
+        default: .usual(from: status)
+        }
+    }
+
     public var purpose: LocalizedLine {
         line("你问到文件时，Himawari 当场在你选过的文件夹里找，只取回挑中的。",
              "When you ask about a file, Himawari looks in the folders you chose right then and brings back only what it picks.",
              "ファイルについて聞くと、選んだフォルダの中をその場で探し、選んだものだけを取り出します。")
     }
 
-    public func status() async -> DevicePermissionStatus { .authorized }
-    public func request() async -> DevicePermissionStatus { .authorized }
+    public func status() async -> DevicePermissionStatus {
+        let files = files
+        guard let chosen = try? await DeviceFiles.aside({ try files.book.read() }) else { return .authorized }
+        if chosen.folders.isEmpty { return .notDetermined }
+        return chosen.on ? .authorized : .switchedOff
+    }
+
+    public func request() async -> DevicePermissionStatus {
+        let now = await status()
+        guard now == .switchedOff else { return now }
+        try? await FolderKeeper(files: files).turn(on: true)
+        return await status()
+    }
 }
 
 public final class FileActions: DeviceActionHandler, @unchecked Sendable {
@@ -27,13 +50,14 @@ public final class FileActions: DeviceActionHandler, @unchecked Sendable {
 
     public let names = ["files.find", "files.open", "files.save", "files.change", "files.delete", "files.undo"]
     public let readOnly: Set<String> = ["files.find", "files.open"]
-    public let permission: DevicePermission = FilePermission()
+    public let permission: DevicePermission
     private let files: FolderFiles
     private let server: any DeviceActionFileSending & DeviceActionFileFetching
 
     public init(files: FolderFiles, server: any DeviceActionFileSending & DeviceActionFileFetching) {
         self.files = files
         self.server = server
+        permission = FilePermission(files: files)
     }
 
     public func snapshot(_ delivery: DeviceActionDelivery) async throws -> JSONObject? {

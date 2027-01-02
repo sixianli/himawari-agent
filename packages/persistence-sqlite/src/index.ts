@@ -4,14 +4,14 @@ export const persistenceSqliteWorkspace = {
 } as const;
 
 export * from "./data-export/index.js";
-export { retiredNamesInUse } from "./schema-shape.js";
+export * from "./deployment-identity.js";
 export * from "./durable-adapters.js";
 export * from "./initialize-product-identity.js";
 export * from "./migration-engine.js";
 export { payloadOf } from "./payload-row.js";
 export * from "./product-state-repository.js";
 export * from "./schema-catalog.js";
-export * from "./sqlite-authority-transfer.js";
+export { retiredNamesInUse } from "./schema-shape.js";
 export type {
   SqliteLane,
   SqliteSlowOperation,

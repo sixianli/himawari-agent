@@ -1,4 +1,3 @@
-import type { AuthorityFence, ProductAuthorityFence } from "@himawari-agent/application";
 import {
   RuntimeHealthModel,
   stableErrorCode,
@@ -19,26 +18,12 @@ import { type CancelRun, cancellingWithCards } from "./production-waiting-cards.
 import type { TenantContext } from "./tenant-runtime-parts.js";
 
 export interface JudgingNeeds {
-  readonly authority: ProductAuthorityFence;
   readonly liveCalls: LiveCalls;
-  readonly authorityLease: AuthorityFence;
   readonly modelComposition: ProductionConfiguredModelComposition;
 }
 
-export function startJudging(
-  tenant: TenantContext,
-  { authority, liveCalls, authorityLease, modelComposition }: JudgingNeeds,
-) {
-  const {
-    parts,
-    configuration,
-    authorityLifecycle,
-    repository,
-    clock,
-    errorOutput,
-    sources,
-    lifecycle,
-  } = tenant;
+export function startJudging(tenant: TenantContext, { liveCalls, modelComposition }: JudgingNeeds) {
+  const { parts, configuration, repository, clock, errorOutput, sources, lifecycle } = tenant;
   const stopRun: CancelRun = async (input) => {
     if (!parts.runs) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
     if (await parts.runs.background?.cancel(input.runId)) return;
@@ -46,7 +31,6 @@ export function startJudging(
       ownerId: configuration.ownerId,
       agentId: configuration.agentId,
       runId: input.runId,
-      authority: authorityLifecycle.authorityLease(),
       command: input.command,
       reasonCode: "OWNER_REQUESTED_STOP",
       ...(input.leavesNoWords ? { leavesNoWords: true as const } : {}),
@@ -57,7 +41,7 @@ export function startJudging(
     ownerId: configuration.ownerId,
     agentId: configuration.agentId,
     threads: repository.threadRepository(),
-    runs: repository.runLifecycle(configuration.ownerId, configuration.agentId, authority),
+    runs: repository.runLifecycle(configuration.ownerId, configuration.agentId),
     calls: liveCalls,
     cancelRun: cancellingWithCards(
       {
@@ -76,11 +60,7 @@ export function startJudging(
         code: stableErrorCode(error),
       }),
   });
-  const artifacts = repository.runPayloadArtifactPort(
-    configuration.ownerId,
-    configuration.agentId,
-    { product: authority, lease: authorityLease },
-  );
+  const artifacts = repository.runPayloadArtifactPort(configuration.ownerId, configuration.agentId);
   const judgments = configuration.runPolicy?.judgments;
   const health = new RuntimeHealthModel({
     publicMode: true,

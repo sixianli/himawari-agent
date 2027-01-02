@@ -11,7 +11,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createMemoryGenerationId,
   createMemoryId,
@@ -19,7 +18,7 @@ import {
   createRunExecutionLeaseId,
   createRunId,
   createThreadId,
-  type ProductAuthorityFence,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   ConversationTurnService,
@@ -49,11 +48,11 @@ const AGENT_ID = createAgentId("agent-automatic-embedding");
 const RUN_ID = createRunId("run-automatic-embedding");
 const PAST = createThreadId("thread-automatic-embedding-past");
 const GENERATION_ID = createMemoryGenerationId("generation-automatic-embedding");
-const LEASE_ID = createAuthorityLeaseId("lease-automatic-embedding");
+const LEASE_ID = "lease-automatic-embedding";
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-automatic-embedding");
 const NOW = "2026-12-22T00:00:00.000Z";
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
-const AUTHORITY: ProductAuthorityFence = {
+const AUTHORITY: ServiceStart = {
   deploymentId: createDeploymentId("deployment-automatic-embedding"),
   authorityEpoch: 1,
   fencingToken: 1,
@@ -289,14 +288,7 @@ describe("embedding one automatic lookup through the real invocation records", (
     await turns.indexDue({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 5 });
     asked.length = 0;
 
-    const lease = { leaseId: LEASE_ID, fencingToken: 1 };
-    const dispatch = repository.runDispatch(
-      OWNER_ID,
-      AGENT_ID,
-      AUTHORITY,
-      lease,
-      "automatic-embedding",
-    );
+    const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, "automatic-embedding");
     const claimed = await dispatch.claim({
       runId: RUN_ID,
       expectedRunRevision: 1,
@@ -332,7 +324,7 @@ describe("embedding one automatic lookup through the real invocation records", (
       runId: RUN_ID,
       executionLease,
       dispatch,
-      invocations: repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID, AUTHORITY, lease),
+      invocations: repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID),
       clock: { now: () => NOW },
       registry: [embeddingAdmissionDescriptor(configuration)],
     });
@@ -344,7 +336,7 @@ describe("embedding one automatic lookup through the real invocation records", (
       payloads,
       memory: memories,
       admission: async () => admission,
-      budget: repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, lease),
+      budget: repository.modelBudgetPort(OWNER_ID, AGENT_ID),
       assertActive: async () => {},
       now: () => NOW,
     });

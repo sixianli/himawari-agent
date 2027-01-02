@@ -1,4 +1,4 @@
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
+import type { ServiceStart } from "@himawari-agent/domain";
 import type {
   ClockPort,
   IdGeneratorPort,
@@ -9,11 +9,6 @@ import type {
   RuntimeRequest,
 } from "../ports/index.js";
 import { runArtifactKey } from "../ports/run-artifact-registry.js";
-import {
-  type CarriedRunAuthority,
-  carriedRunAuthorityKey,
-  parseRunAuthority,
-} from "./carried-run-authority.js";
 import { sameClassification } from "./model-visibility.js";
 
 interface RuntimeContinuationDependencies {
@@ -22,11 +17,7 @@ interface RuntimeContinuationDependencies {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
-  readonly authorizeAuthorityChange?: (
-    request: RuntimeRequest,
-    ref: string,
-    previousAuthority: ProductAuthorityFence,
-  ) => Promise<boolean>;
+  readonly start: () => ServiceStart;
   readonly assertActive: (request: RuntimeRequest) => Promise<void>;
 }
 
@@ -60,11 +51,13 @@ const RESUME_MUST_MATCH: Readonly<Record<ContinuationField, boolean>> = {
   stepLimitMs: false,
 };
 
-function resumeIdentity(scope: Readonly<Record<string, unknown>>): Record<string, unknown> {
+function resumeIdentity(
+  scope: Readonly<Partial<Record<ContinuationField, unknown>>>,
+): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(RESUME_MUST_MATCH)
-      .filter(([, mustMatch]) => mustMatch)
-      .map(([field]) => [field, scope[field]]),
+    (Object.keys(RESUME_MUST_MATCH) as ContinuationField[])
+      .filter((field) => RESUME_MUST_MATCH[field])
+      .map((field) => [field, scope[field]]),
   );
 }
 
@@ -128,46 +121,11 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
     };
     if (!decoded.scope || typeof decoded.scope !== "object" || Array.isArray(decoded.scope))
       throw new Error("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
-    const { authority: savedAuthority, ...saved } = decoded.scope as Record<string, unknown>;
-    const { authority, ...current } = this.scope(request);
-    const previousAuthority = parseRunAuthority(savedAuthority);
-    const sameAuthority = canonical(savedAuthority) === canonical(authority);
-    if (
-      !previousAuthority ||
-      canonical(resumeIdentity(saved)) !== canonical(resumeIdentity(current)) ||
-      (!sameAuthority &&
-        !(await this.dependencies.authorizeAuthorityChange?.(request, ref, previousAuthority)))
-    )
+    const saved = decoded.scope as Record<string, unknown>;
+    if (canonical(resumeIdentity(saved)) !== canonical(resumeIdentity(request)))
       throw new Error("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
-    if (!sameAuthority)
-      await this.carry(request, { runId: request.runId, from: previousAuthority, to: authority });
     await this.dependencies.assertActive(request);
     return decoded.value;
-  }
-
-  private async carry(request: RuntimeRequest, record: CarriedRunAuthority): Promise<void> {
-    const operationKey = carriedRunAuthorityKey(record.to);
-    const carried = await this.dependencies.artifacts.lookup({
-      runId: request.runId,
-      purpose: "trace",
-      operationKey,
-    });
-    if (carried) return;
-    const payload = await this.dependencies.protector.protect({
-      ownerId: request.ownerId,
-      agentId: request.agentId,
-      ref: this.dependencies.ids.next("run-carried-authority"),
-      dataClassification: request.dataClassification,
-      contentType: "application/json",
-      plaintext: new TextEncoder().encode(JSON.stringify(record)),
-      createdAt: this.dependencies.clock.now(),
-    });
-    await this.dependencies.artifacts.commit({
-      runId: request.runId,
-      purpose: "trace",
-      operationKey,
-      payload,
-    });
   }
 
   private scope(request: RuntimeRequest) {
@@ -175,16 +133,9 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
       continuationRef: _continuation,
       executionDeadlineAt: _executionDeadlineAt,
       stepLimitMs: _stepLimitMs,
-      executionLease,
+      executionLease: _executionLease,
       ...semantic
     } = request;
-    return {
-      ...semantic,
-      authority: {
-        deploymentId: executionLease.deploymentId,
-        authorityEpoch: executionLease.authorityEpoch,
-        fencingToken: executionLease.fencingToken,
-      },
-    };
+    return { ...semantic, authority: this.dependencies.start() };
   }
 }

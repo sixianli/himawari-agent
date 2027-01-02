@@ -90,7 +90,7 @@ export function deviceActionContent(
 export function createProductionDeviceActions(options: ProductionDeviceActionsOptions): {
   readonly service: DeviceActionService;
   readonly tools: Required<
-    Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "perform">
+    Pick<ProductionPerceptionToolsOptions, "actions" | "offered" | "turnedOff" | "perform">
   > &
     Pick<ProductionPerceptionToolsOptions, "handOver">;
 } {
@@ -130,6 +130,7 @@ export function createProductionDeviceActions(options: ProductionDeviceActionsOp
     tools: {
       actions: () => service.descriptions(),
       offered: (device) => service.offered(device),
+      turnedOff: (device) => service.turnedOff(device),
       ...(files ? { handOver: (bytes: Uint8Array) => files.handOver(bytes) } : {}),
       perform: async (request: DeviceActionRequest): Promise<DeviceActionOutcome> => {
         const outcome = await service.request({

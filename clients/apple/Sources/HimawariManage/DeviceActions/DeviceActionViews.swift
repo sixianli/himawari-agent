@@ -13,6 +13,7 @@ struct ApprovalCard: View {
     let allowanceDays: Int?
     let busy: Bool
     let notice: String?
+    var systemAsks: String? = nil
     let open: () -> Void
     let respond: (Bool, ApprovalAllowFor) -> Void
     @State private var allowFor: ApprovalAllowFor = .once
@@ -49,11 +50,24 @@ struct ApprovalCard: View {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
+            if let systemAsks { SystemAsksNext(name: systemAsks) }
         }
     }
 
     private var origin: String? {
         approval.display?.origin?.chatApp.map { L.format("approval.asked.in", $0) }
+    }
+}
+
+struct SystemAsksNext: View {
+    let name: String
+
+    var body: some View {
+        Text(L.format("access.systemAsksNext", name))
+            .hmType(DesignTokens.TypeScale.caption)
+            .foregroundStyle(Color.hmMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("access.systemAsksNext")
     }
 }
 
@@ -412,7 +426,9 @@ struct WaitingAnswers: View {
 
     var body: some View {
         ForEach(model.pending) { approval in
-            if approval.display?.passwordAsk != nil {
+            if approval.display?.accessAsk != nil {
+                AccessCard(model: model, approval: approval)
+            } else if approval.display?.passwordAsk != nil {
                 HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }, takeOver: {}) {
                     Task { await model.respond(approval, approved: false) }
                 }
@@ -427,7 +443,7 @@ struct WaitingAnswers: View {
             } else if approval.deletesFiles, let heldFiles {
                 HeldDeletionCard(model: model, approval: approval, store: heldFiles) { opened = approval }
             } else {
-                ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { opened = approval }) { approved, allowFor in
+                ApprovalCard(approval: approval, phoneCards: model.phoneCards, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, systemAsks: model.systemAsksFirst(approval), open: { opened = approval }) { approved, allowFor in
                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                 }
             }
@@ -504,15 +520,18 @@ public struct InlineApprovalCard: View {
     public var body: some View {
         Group {
             let waiting = model.pending.filter { $0.intent.runId == runId }
-            if !waiting.isEmpty {
+            let given = model.access.lines(in: runId)
+            let notices = model.noticesWithoutRequest(in: runId)
+            if !waiting.isEmpty || (!given.isEmpty && notices.isEmpty) {
                 VStack(spacing: 12) {
+                    AccessLines(lines: given)
                     ForEach(waiting) { approval in
                         card(approval)
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.noticesWithoutRequest(in: runId), id: \.self) { FailureNote($0) }
+                    ForEach(notices, id: \.self) { FailureNote($0) }
                     Button(L.text("approval.openList"), action: openList)
                         .buttonStyle(.bordered)
                 }
@@ -528,7 +547,9 @@ public struct InlineApprovalCard: View {
 
     @ViewBuilder
     private func card(_ approval: PendingApproval) -> some View {
-        if approval.display?.passwordAsk != nil {
+        if approval.display?.accessAsk != nil {
+            AccessCard(place: .chat, model: model, approval: approval)
+        } else if approval.display?.passwordAsk != nil {
             HandOverCard(place: .chat, approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: { enterPassword(approval) }, takeOver: {}) {
                 Task { await model.respond(approval, approved: false) }
             }
@@ -550,6 +571,7 @@ public struct InlineApprovalCard: View {
                 allowanceDays: model.allowanceDays,
                 busy: model.busy.contains(approval.id),
                 notice: model.notices[approval.id]?.text,
+                systemAsks: model.systemAsksFirst(approval),
                 open: { detail = approval }
             ) { approved, allowFor in
                 let calling = approved ? model.phoneCards?.callingNow(approval.display?.phoneCallId) : nil
@@ -644,11 +666,14 @@ public struct ApprovalDetailView: View {
                 if approval.deletesFiles, let heldFiles {
                     HeldDeletionFiles(store: heldFiles, approval: approval, answering: waits)
                 }
+                if approval.display?.accessAsk != nil { AccessWords(model: model, approval: approval) }
             }
             content
-            Section {
-                reason
-                if let origin = approval.display?.origin { from(origin) }
+            if approval.display?.accessAsk == nil || approval.display?.origin != nil {
+                Section {
+                    if approval.display?.accessAsk == nil { reason }
+                    if let origin = approval.display?.origin { from(origin) }
+                }
             }
             if picksAllowance, typeSize.isAccessibilitySize {
                 Section { allowance }
@@ -663,7 +688,7 @@ public struct ApprovalDetailView: View {
     }
 
     private var picksAllowance: Bool {
-        waits && !approval.hasThreeAnswers && !approval.deletesFiles && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
+        waits && approval.display?.accessAsk == nil && !approval.hasThreeAnswers && !approval.deletesFiles && approval.display?.handOver == nil && !approval.asksForPassword && approval.allowanceLimit == nil
     }
 
     private var allowance: some View {
@@ -681,8 +706,11 @@ public struct ApprovalDetailView: View {
                     ThreeAnswers(model: model, approval: approval, answered: back)
                 } else if waits, approval.deletesFiles, let heldFiles {
                     HeldDeletionAnswers(model: model, approval: approval, store: heldFiles, answered: back)
+                } else if waits, approval.display?.accessAsk != nil {
+                    AccessButton(model: model, approval: approval)
                 } else if waits {
                     if picksAllowance, !typeSize.isAccessibilitySize { allowance }
+                    if let name = model.systemAsksFirst(approval) { SystemAsksNext(name: name) }
                     ButtonPair {
                         if approval.display?.passwordAsk != nil {
                             Button(ApprovalWords.confirm(approval)) { passwordAsk = PasswordAsk(approval: approval, takeOver: nil) }.prominentButton()
@@ -893,7 +921,7 @@ public struct PermissionPrimerView: View {
                 Text(L.text("permission.allowed"))
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(Color.hmMuted)
-            case .notDetermined:
+            case .notDetermined, .switchedOff:
                 Text(L.text("permission.next"))
                     .hmType(DesignTokens.TypeScale.secondary)
                     .foregroundStyle(Color.hmMuted)
@@ -908,7 +936,7 @@ public struct PermissionPrimerView: View {
     @ViewBuilder
     private var answer: some View {
         switch permission.status {
-        case .notDetermined:
+        case .notDetermined, .switchedOff:
             Button(L.text("permission.continue"), action: ask)
                 .prominentButton()
                 .controlSize(.large)

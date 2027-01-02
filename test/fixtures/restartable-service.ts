@@ -14,14 +14,12 @@ import {
 import {
   type AgentId,
   createAgentId,
-  createAuthorityHolderId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createSessionId,
   type OwnerId,
-  type ProductAuthorityFence,
   type RunId,
+  type ServiceStart,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -50,6 +48,7 @@ import {
 } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import type { ProductionToolRecovery } from "../../apps/agent-service/src/production-tool-recovery.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.ts";
 import {
   createFauxModelFixture,
@@ -82,7 +81,7 @@ export interface ServiceForTools {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly externalContent: ContextExternalContent;
-  readonly authority: () => ProductAuthorityFence;
+  readonly authority: () => ServiceStart;
   readonly leftHandOvers: LeftHandOvers;
 }
 
@@ -102,7 +101,6 @@ const agentId = createAgentId("agent-restartable");
 const deploymentId = createDeploymentId("deployment-restartable");
 const PROMPT_REF = "restartable-prompt";
 const SYSTEM_REF = "restartable-system";
-const LEASE_MS = 24 * 60 * 60_000;
 
 export async function openRestartableService(script: RestartableServiceScript) {
   const clock = script.systemClock
@@ -158,7 +156,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
   const model = script.replies
     ? await createScriptedModelFixture(script.replies)
     : await createFauxModelFixture(answer, firstBatch, followingBatches, laterAnswers);
-  const leases = repository.authorityLeasePort(clock);
   const store = repository.authorizationStore();
   const source = repository.runExecutionSource(ownerId, agentId);
   const registry = productionToolActionRegistry();
@@ -169,33 +166,19 @@ export async function openRestartableService(script: RestartableServiceScript) {
     processes += 1;
     const descriptor = { ...model.descriptor, ...version.model };
     const instanceId = `agent-service:${processes}`;
-    const claimed = await leases.claim(
-      {
-        id: createAuthorityLeaseId(`authority:${instanceId}`),
-        ownerId,
-        agentId,
-        holderId: createAuthorityHolderId(instanceId),
-      },
-      LEASE_MS,
-    );
-    const authority = { deploymentId, authorityEpoch: 1, fencingToken: claimed.fencingToken };
-    const lease = { leaseId: claimed.lease.id, fencingToken: claimed.fencingToken };
+    const start = await repository.startService({ ownerId, agentId, deploymentId });
     const externalContent = new ContextExternalContent({
       configuration: { ownerId, agentId },
       state: repository,
       source,
-      authority: () => lease,
       clock,
     });
     const tools = new ProductionRuntimeTools({
       ...runtimeToolFixture().options,
       ownerId,
       agentId,
-      authority: () => ({ product: authority, lease }),
-      artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
-        product: authority,
-        lease,
-      }),
+      start: () => start,
+      artifacts: repository.runPayloadArtifactPort(ownerId, agentId),
       payloads,
       protector,
       clock,
@@ -208,7 +191,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         store,
         audit: repository.auditLedger(),
         state: repository,
-        authority: () => lease,
         source,
         registry,
         clock,
@@ -216,7 +198,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
         intentLifetimeMs: 600_000,
       }),
       assertRunActive: async (runId) => {
-        const run = await repository.runLifecycle(ownerId, agentId, authority).readRun(runId);
+        const run = await repository.runLifecycle(ownerId, agentId).readRun(runId);
         if (run?.run.status !== "running") throw new Error("RUN_NOT_ACTIVE");
       },
       ...(version.tools ??
@@ -225,7 +207,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
           browserMemory: new DurableBrowserMemory({
             configuration: { ownerId, agentId },
             state: repository,
-            authority: () => lease,
             clock,
           }),
           vaultStore: repository.vault(),
@@ -235,11 +216,12 @@ export async function openRestartableService(script: RestartableServiceScript) {
           payloads,
           protector,
           externalContent,
-          authority: () => authority,
+          authority: () => start,
           leftHandOvers: leftHandOvers({ ownerId, agentId, store }),
         })),
     });
     const composed = createProductionRunComposition({
+      runningService: new RunningService(start),
       ...(script.onRunSettled ? { onRunSettled: script.onRunSettled } : {}),
       timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
@@ -254,12 +236,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
         deadlines: { runMs: 300_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
       },
       repository,
-      authority: {
-        authorityFence: () => authority,
-        authorityLease: () => lease,
-        assertActive: async () => undefined,
-        isAccepting: () => true,
-      },
       models: {
         resolve: async (ref) => ({ ...(await model.models.resolve(ref)), descriptor }),
       },
@@ -288,7 +264,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
         failures.push(error instanceof Error ? error.message : String(error));
       },
     });
-    return { claimed, authority, composed, tools };
+    return { start, composed, tools };
   };
 
   let current = await startProcess();
@@ -296,7 +272,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock,
-    authority: () => current.authority,
   });
   const created = await commands.create({
     ownerId,
@@ -355,8 +330,7 @@ export async function openRestartableService(script: RestartableServiceScript) {
       return admitted.message.runId as RunId;
     },
     async statusOf(runId: RunId) {
-      return (await repository.runLifecycle(ownerId, agentId, current.authority).readRun(runId))
-        ?.run.status;
+      return (await repository.runLifecycle(ownerId, agentId).readRun(runId))?.run.status;
     },
     async failureOf(runId: RunId) {
       return (await recorded(runId, "runtime.failed")).at(-1) as
@@ -378,18 +352,17 @@ export async function openRestartableService(script: RestartableServiceScript) {
       if (changes !== 1) throw new Error("RESTARTABLE_CONVERSATION_NOT_LOST");
     },
     async checkpointOf(runId: RunId) {
-      return (await repository.runCheckpointStore(ownerId, agentId, current.authority).read(runId))
-        ?.checkpoint;
+      return (await repository.runCheckpointStore(ownerId, agentId).read(runId))?.checkpoint;
     },
-    async forgetWhoStopped(runId: RunId) {
+    async noteWhoStoppedAsTheReleaseBeforeDid(runId: RunId) {
       const stored = openQualifiedDatabase(databasePath);
       const { changes } = stored
         .prepare(
           `UPDATE run_coordination_checkpoints
-              SET suspension_json = json_remove(suspension_json, '$.authority')
-            WHERE run_id = ? AND json_extract(suspension_json, '$.authority') IS NOT NULL`,
+              SET suspension_json = json_set(suspension_json, '$.authority', json(?))
+            WHERE run_id = ? AND suspension_json IS NOT NULL`,
         )
-        .run(runId);
+        .run(JSON.stringify(current.start), runId);
       stored.close();
       return changes;
     },
@@ -445,7 +418,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     },
     async takeOver(version?: NewVersion) {
       const previous = current;
-      await leases.release(previous.claimed.lease.id);
       current = await startProcess(version);
       return previous;
     },

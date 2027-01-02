@@ -12,13 +12,11 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
   createSessionId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -39,17 +37,11 @@ import { testModelEgress } from "../../packages/runtime-pi/test/helpers/model-eg
 const OWNER_ID = createOwnerId("owner-model-route");
 const AGENT_ID = createAgentId("agent-model-route");
 const DEPLOYMENT_ID = createDeploymentId("deployment-model-route");
-const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-model-route");
+const AUTHORITY_LEASE_ID = "lease-model-route";
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-model-route");
 const RUN_ID = createRunId("run-model-route");
 const NOW = "2026-12-12T00:00:00.000Z";
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
-const AUTHORITY_LEASE = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
 const directories: string[] = [];
 const servers: Server[] = [];
 let clock = NOW;
@@ -162,7 +154,7 @@ async function productState() {
 async function startHimawari(beforeRefusalIsRecorded?: Promise<void>) {
   const server = await gateway();
   const { repository, databasePath } = await productState();
-  const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE, "route");
+  const dispatch = repository.runDispatch(OWNER_ID, AGENT_ID, "route");
   const claimed = await dispatch.claim({
     runId: RUN_ID,
     expectedRunRevision: 1,
@@ -277,9 +269,7 @@ async function startHimawari(beforeRefusalIsRecorded?: Promise<void>) {
         runId: RUN_ID,
         executionLease,
         dispatch,
-        invocations: monitor.watch(
-          repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE),
-        ),
+        invocations: monitor.watch(repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID)),
         clock: { now: () => clock },
         registry: [{ ...descriptor, ...admissionCost }],
       }),

@@ -9,12 +9,10 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createOwnerId,
   createSessionId,
-  type ProductAuthorityFence,
   type RunId,
 } from "@himawari-agent/domain";
 import {
@@ -25,6 +23,7 @@ import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -36,9 +35,8 @@ describe.each(["worker", "direct"] as const)(
     const ownerId = createOwnerId("owner-concurrent-dispatch");
     const agentId = createAgentId("agent-concurrent-dispatch");
     const deploymentId = createDeploymentId("deployment-concurrent-dispatch");
-    const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
     const lease = {
-      leaseId: createAuthorityLeaseId("lease-concurrent-dispatch"),
+      leaseId: "lease-concurrent-dispatch",
       fencingToken: 1,
     };
     const roots: string[] = [];
@@ -89,7 +87,6 @@ describe.each(["worker", "direct"] as const)(
       const commands = new ThreadCommandService({
         repository: repository.threadRepository(),
         clock,
-        authority: () => authority,
       });
       return { repository, commands, databasePath };
     }
@@ -157,13 +154,7 @@ describe.each(["worker", "direct"] as const)(
     it("runs three conversations at the same time, each with its own lease, and releases all", async () => {
       const { repository, commands } = await open();
       const runIds = await admitConversations(commands, 3);
-      const dispatch = repository.runDispatch(
-        ownerId,
-        agentId,
-        authority,
-        lease,
-        "concurrent-dispatch",
-      );
+      const dispatch = repository.runDispatch(ownerId, agentId, "concurrent-dispatch");
       let open3!: () => void;
       const opened = new Promise<void>((resolve) => {
         open3 = resolve;
@@ -171,7 +162,7 @@ describe.each(["worker", "direct"] as const)(
       const running = new Set<string>();
       let peak = 0;
       const dispatcher = new ProductionRunDispatcher({
-        authority: { assertActive: async () => undefined, isAccepting: () => true },
+        runningService: new RunningService({ deploymentId, authorityEpoch: 1, fencingToken: 1 }),
         dispatch,
         coordinator: {
           execute: async (input) => {
@@ -191,7 +182,6 @@ describe.each(["worker", "direct"] as const)(
             ownerId: candidate.ownerId,
             agentId: candidate.agentId,
             runId: candidate.runId,
-            authority: { leaseId: executionLease.authorityLeaseId, fencingToken: 1 },
             executionLease: claimFromRunExecutionLease(executionLease),
             context: {},
             runtime: {},
@@ -225,19 +215,13 @@ describe.each(["worker", "direct"] as const)(
       const { repository, commands } = await open();
       const background = { triggerSource: "external_event", internal: true } as const;
       const runIds = await admitConversations(commands, 3, background);
-      const dispatch = repository.runDispatch(
-        ownerId,
-        agentId,
-        authority,
-        lease,
-        "concurrent-dispatch",
-      );
+      const dispatch = repository.runDispatch(ownerId, agentId, "concurrent-dispatch");
       const gates = new Map<string, () => void>();
       const running = new Set<string>();
       const order: string[] = [];
       let peak = 0;
       const dispatcher = new ProductionRunDispatcher({
-        authority: { assertActive: async () => undefined, isAccepting: () => true },
+        runningService: new RunningService({ deploymentId, authorityEpoch: 1, fencingToken: 1 }),
         dispatch,
         coordinator: {
           execute: async (input) => {
@@ -245,14 +229,13 @@ describe.each(["worker", "direct"] as const)(
             order.push(input.runId);
             peak = Math.max(peak, running.size);
             await new Promise<void>((resolve) => gates.set(input.runId, resolve));
-            await repository.runLifecycle(ownerId, agentId, authority).cancelRun({
+            await repository.runLifecycle(ownerId, agentId).cancelRun({
               ownerId,
               agentId,
               runId: input.runId,
               expectedRevision: 1,
               idempotencyKey: createIdempotencyKey(`cancel-${input.runId}`),
               commandFingerprint: `cancel:${input.runId}`,
-              authority: lease,
               payloadRef: "payload-concurrent-dispatch",
             });
             running.delete(input.runId);
@@ -268,7 +251,6 @@ describe.each(["worker", "direct"] as const)(
             ownerId: candidate.ownerId,
             agentId: candidate.agentId,
             runId: candidate.runId,
-            authority: { leaseId: executionLease.authorityLeaseId, fencingToken: 1 },
             executionLease: claimFromRunExecutionLease(executionLease),
             context: {},
             runtime: {},

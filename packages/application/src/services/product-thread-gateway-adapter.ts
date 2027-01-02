@@ -955,7 +955,7 @@ export class ProductThreadGatewayAdapter
           correlationId: event.causationCommandId,
           causationId: event.causationCommandId,
           scope: { ownerId: event.ownerId, agentId: event.agentId },
-          authority: event.authority,
+          authority: input.subscription.authority,
           actor: { actorType: "system", actorId: "thread-gateway" },
           payload: {
             eventId: event.eventId,

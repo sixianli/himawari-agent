@@ -16,7 +16,6 @@ import {
 import {
   type BackgroundOccurrence,
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
   createJobId,
@@ -24,13 +23,11 @@ import {
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
-  type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
   loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
-  type SqliteRecoveryAuthorityScope,
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
@@ -55,22 +52,8 @@ const NOW = "2026-09-05T00:00:00.000Z";
 const LATER = "2026-09-05T00:00:01.000Z";
 const MUCH_LATER = "2026-09-05T00:00:02.000Z";
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
-const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-model-budget");
+const AUTHORITY_LEASE_ID = "lease-model-budget";
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-model-budget");
-const AUTHORITY: ProductAuthorityFence = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-};
-const RECOVERY_SCOPE: SqliteRecoveryAuthorityScope = {
-  ownerId: OWNER_ID,
-  agentId: AGENT_ID,
-  authority: AUTHORITY,
-  authorityLease: {
-    leaseId: AUTHORITY_LEASE_ID,
-    fencingToken: AUTHORITY.fencingToken,
-  },
-};
 const LIMITS: BackgroundAdmissionLimits = {
   totalRuns: 4,
   foregroundReserved: 0,
@@ -121,7 +104,6 @@ function occurrence(): BackgroundOccurrence {
     revision: 1,
     stableKey: "model-budget-occurrence",
     status: "queued",
-    authority: AUTHORITY,
     category: "monitor",
     dataClassification: "private",
     foreground: false,
@@ -143,7 +125,6 @@ function unknownSettlement(current: BackgroundOccurrence): BackgroundOccurrenceS
   return {
     occurrenceId: current.id,
     expectedRevision: current.revision,
-    authority: AUTHORITY,
     leaseId: current.workLease.id,
     settledAt: LATER,
     outcome: "external_result_unknown",
@@ -244,14 +225,12 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: created.id,
           expectedRevision: created.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: NOW,
         });
         const claimed = await state.claimOccurrence({
           occurrenceId: admitted.occurrence.id,
           expectedRevision: admitted.occurrence.revision,
-          authority: AUTHORITY,
           leaseId: "work-lease-model-budget",
           holderId: "worker-model-budget",
           claimedAt: NOW,
@@ -264,7 +243,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: unknown.id,
           expectedRevision: unknown.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: LATER,
         });
@@ -277,7 +255,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           minimumFreeBytes: 0,
           now: () => NOW,
         });
-        const recovery = await restarted.startupRecovery(RECOVERY_SCOPE);
+        const recovery = await restarted.startupRecovery();
         expect(recovery.unknownExternalResultOccurrenceIds).toContain(created.id);
         expect(recovery.retryableJobOccurrenceIds).not.toContain(created.id);
         await restarted.close();
@@ -301,24 +279,19 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: created.id,
           expectedRevision: created.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: NOW,
         });
         const claimed = await state.claimOccurrence({
           occurrenceId: admitted.occurrence.id,
           expectedRevision: admitted.occurrence.revision,
-          authority: AUTHORITY,
           leaseId: "work-lease-classification",
           holderId: "worker-classification",
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
         if (!claimed.workLease) throw new Error("Expected a claimed occurrence");
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const parent = {
           kind: "occurrence" as const,
           occurrenceId: claimed.id,
@@ -358,24 +331,19 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: created.id,
           expectedRevision: created.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: NOW,
         });
         const claimed = await state.claimOccurrence({
           occurrenceId: admitted.occurrence.id,
           expectedRevision: admitted.occurrence.revision,
-          authority: AUTHORITY,
           leaseId: "work-lease-unknown-recovery",
           holderId: "worker-unknown-recovery",
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
         if (!claimed.workLease) throw new Error("Expected a claimed occurrence");
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const activeParent = {
           kind: "occurrence" as const,
           occurrenceId: claimed.id,
@@ -432,7 +400,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => LATER,
         });
         try {
-          const recovery = await restarted.startupRecovery(RECOVERY_SCOPE);
+          const recovery = await restarted.startupRecovery();
           expect(recovery.unknownExternalResultOccurrenceIds).toContain(claimed.id);
           const recoverable = await restarted
             .backgroundWorkState()
@@ -444,7 +412,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             restarted.backgroundWorkState().claimOccurrence({
               occurrenceId: claimed.id,
               expectedRevision: claimed.revision,
-              authority: AUTHORITY,
               leaseId: "work-lease-unknown-recovery-retry",
               holderId: "worker-unknown-recovery-retry",
               claimedAt: LATER,
@@ -456,7 +423,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               occurrenceId: claimed.id,
               expectedRevision: claimed.revision,
               runId: RUN_ID,
-              authority: AUTHORITY,
               limits: LIMITS,
               admittedAt: LATER,
             }),
@@ -481,7 +447,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: created.id,
           expectedRevision: created.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: NOW,
         });
@@ -521,7 +486,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => LATER,
         });
         try {
-          const recovery = await retryRepository.startupRecovery(RECOVERY_SCOPE);
+          const recovery = await retryRepository.startupRecovery();
           expect(recovery.retryableJobOccurrenceIds).not.toContain(created.id);
           expect(recovery.unknownExternalResultOccurrenceIds).toContain(created.id);
           const recoverable = await retryRepository
@@ -581,7 +546,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => LATER,
         });
         try {
-          const recovery = await expiredRepository.startupRecovery(RECOVERY_SCOPE);
+          const recovery = await expiredRepository.startupRecovery();
           expect(recovery.expiredWorkLeaseOccurrenceIds).not.toContain(created.id);
           const recoverable = await expiredRepository
             .backgroundWorkState()
@@ -604,24 +569,19 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: created.id,
           expectedRevision: created.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: NOW,
         });
         const claimed = await state.claimOccurrence({
           occurrenceId: admitted.occurrence.id,
           expectedRevision: admitted.occurrence.revision,
-          authority: AUTHORITY,
           leaseId: "work-lease-child-budget",
           holderId: "worker-child-budget",
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
         if (!claimed.workLease) throw new Error("Expected a claimed occurrence");
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const activeParent = {
           kind: "occurrence" as const,
           occurrenceId: claimed.id,
@@ -702,7 +662,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const closed = await state.settleOccurrence({
           occurrenceId: claimed.id,
           expectedRevision: claimed.revision,
-          authority: AUTHORITY,
           leaseId: claimed.workLease.id,
           settledAt: LATER,
           outcome: "completed",
@@ -732,15 +691,12 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           occurrenceId: created.id,
           expectedRevision: created.revision,
           runId: RUN_ID,
-          authority: AUTHORITY,
           limits: LIMITS,
           admittedAt: NOW,
         });
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-budget-ownership-consumer",
         );
         const claimed = await dispatch.claim({
@@ -751,10 +707,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         await expect(
           budget.reserve({
             parent: {
@@ -776,7 +729,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             limit: 10,
           }),
         ).toBeUndefined();
-        const runs = resource.repository.runLifecycle(OWNER_ID, AGENT_ID, AUTHORITY);
+        const runs = resource.repository.runLifecycle(OWNER_ID, AGENT_ID);
         const executionLease = claimFromRunExecutionLease(claimed);
         await runs.transitionRun({
           ownerId: OWNER_ID,
@@ -787,7 +740,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           idempotencyKey: createIdempotencyKey("budget-ownership-finalize-building"),
           commandFingerprint: "budget-ownership-finalize-building",
           payloadRef: "payload-model-budget",
-          authority: { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           executionLease,
         });
         await runs.transitionRun({
@@ -799,7 +751,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           idempotencyKey: createIdempotencyKey("budget-ownership-finalize-failed"),
           commandFingerprint: "budget-ownership-finalize-failed",
           payloadRef: "payload-model-budget",
-          authority: { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           executionLease,
         });
         await expect(
@@ -823,8 +774,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const dispatch = reverse.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-budget-ownership-reverse",
         );
         const claimed = await dispatch.claim({
@@ -835,10 +784,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
-        const budget = reverse.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = reverse.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         await budget.reserve({
           parent: {
             kind: "run",
@@ -859,7 +805,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             occurrenceId: created.id,
             expectedRevision: created.revision,
             runId: RUN_ID,
-            authority: AUTHORITY,
             limits: LIMITS,
             admittedAt: NOW,
           }),
@@ -878,13 +823,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const resource = await fixture(triggerClassification);
         try {
           const claimed = await resource.repository
-            .runDispatch(
-              OWNER_ID,
-              AGENT_ID,
-              AUTHORITY,
-              { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
-              "model-budget-folded-input",
-            )
+            .runDispatch(OWNER_ID, AGENT_ID, "model-budget-folded-input")
             .claim({
               runId: RUN_ID,
               expectedRunRevision: 1,
@@ -893,23 +832,18 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               claimedAt: NOW,
               expiresAt: FAR_FUTURE,
             });
-          const reserved = resource.repository
-            .modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-              leaseId: AUTHORITY_LEASE_ID,
-              fencingToken: 1,
-            })
-            .reserve({
-              parent: {
-                kind: "run",
-                runId: RUN_ID,
-                executionLease: claimFromRunExecutionLease(claimed),
-              },
-              operationKey: "run-folded-input",
-              modelRef: "approved-model-v1",
-              dataClassification: "private",
-              estimatedCostMicros: 1,
-              reservedAt: NOW,
-            });
+          const reserved = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID).reserve({
+            parent: {
+              kind: "run",
+              runId: RUN_ID,
+              executionLease: claimFromRunExecutionLease(claimed),
+            },
+            operationKey: "run-folded-input",
+            modelRef: "approved-model-v1",
+            dataClassification: "private",
+            estimatedCostMicros: 1,
+            reservedAt: NOW,
+          });
           if (outcome === "resolves") await expect(reserved).resolves.toBeDefined();
           else
             await expect(reserved).rejects.toMatchObject({
@@ -928,8 +862,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-budget-overrun-consumer",
         );
         const claimed = await dispatch.claim({
@@ -941,10 +873,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           expiresAt: FAR_FUTURE,
         });
         const executionLease = claimFromRunExecutionLease(claimed);
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const parent = { kind: "run" as const, runId: RUN_ID, executionLease };
         const large = 1_000_000_000_000;
         const first = await budget.reserve({
@@ -1018,10 +947,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => NOW,
         });
         try {
-          const restartedBudget = restarted.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-            leaseId: AUTHORITY_LEASE_ID,
-            fencingToken: 1,
-          });
+          const restartedBudget = restarted.modelBudgetPort(OWNER_ID, AGENT_ID);
           const legacy = await restartedBudget.reserve({
             parent,
             operationKey: "legacy-over-budget-account",
@@ -1051,59 +977,12 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("rejects a stale deployment fence before creating a foreground allocation", async () => {
-      const resource = await fixture();
-      await resource.repository.close();
-      const database = openQualifiedDatabase(resource.databasePath);
-      database.prepare("UPDATE deployments SET fencing_token = 2 WHERE id = ?").run(DEPLOYMENT_ID);
-      database.close();
-      const restarted = await SqliteProductStateRepository.open({
-        stateRoot: path.dirname(resource.databasePath),
-        databasePath: resource.databasePath,
-        minimumFreeBytes: 0,
-        now: () => NOW,
-      });
-      try {
-        const budget = restarted.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
-        await expect(
-          budget.reserve({
-            parent: {
-              kind: "run",
-              runId: RUN_ID,
-              executionLease: {
-                executionLeaseId: EXECUTION_LEASE_ID,
-                expectedLeaseRevision: 0,
-                authorityLeaseId: AUTHORITY_LEASE_ID,
-                authorityFencingToken: 1,
-                deploymentId: DEPLOYMENT_ID,
-                authorityEpoch: 1,
-                fencingToken: 1,
-                consumerId: "stale-authority-consumer",
-              },
-            },
-            operationKey: "stale-authority-call",
-            modelRef: "approved-model-v1",
-            dataClassification: "private",
-            estimatedCostMicros: 1,
-            reservedAt: NOW,
-          }),
-        ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-      } finally {
-        await restarted.close();
-      }
-    });
-
     it("accepts a foreground allocation past expiry until another consumer claims the Run", async () => {
       const resource = await fixture();
       try {
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-budget-expiry-consumer",
         );
         const claimed = await dispatch.claim({
@@ -1114,10 +993,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: LATER,
         });
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const reserve = (operationKey: string) =>
           budget.reserve({
             parent: {
@@ -1137,22 +1013,14 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         await expect(reserve("call-after-a-stall")).resolves.toMatchObject({
           allocation: { status: "reserved" },
         });
-        await resource.repository
-          .runDispatch(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-            { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
-            "model-budget-successor",
-          )
-          .claim({
-            runId: RUN_ID,
-            expectedRunRevision: 1,
-            expectedLeaseRevision: claimed.revision,
-            executionLeaseId: createRunExecutionLeaseId("execution-model-budget-successor"),
-            claimedAt: LATER,
-            expiresAt: MUCH_LATER,
-          });
+        await resource.repository.runDispatch(OWNER_ID, AGENT_ID, "model-budget-successor").claim({
+          runId: RUN_ID,
+          expectedRunRevision: 1,
+          expectedLeaseRevision: claimed.revision,
+          executionLeaseId: createRunExecutionLeaseId("execution-model-budget-successor"),
+          claimedAt: LATER,
+          expiresAt: MUCH_LATER,
+        });
         await expect(reserve("call-after-takeover")).rejects.toMatchObject({
           code: "PORT_CONFLICT",
         });
@@ -1167,8 +1035,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-budget-finalize-consumer",
         );
         const claimed = await dispatch.claim({
@@ -1180,10 +1046,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           expiresAt: FAR_FUTURE,
         });
         const executionLease = claimFromRunExecutionLease(claimed);
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         await budget.reserve({
           parent: { kind: "run", runId: RUN_ID, executionLease },
           operationKey: "finalize-open-call",
@@ -1205,7 +1068,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           operationKey: startedAllocation.allocation.operationKey,
           startedAt: NOW,
         });
-        const runs = resource.repository.runLifecycle(OWNER_ID, AGENT_ID, AUTHORITY);
+        const runs = resource.repository.runLifecycle(OWNER_ID, AGENT_ID);
         await runs.transitionRun({
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
@@ -1215,7 +1078,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           idempotencyKey: createIdempotencyKey("budget-finalize-building"),
           commandFingerprint: "budget-finalize-building",
           payloadRef: "payload-model-budget",
-          authority: { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           executionLease,
         });
         await runs.transitionRun({
@@ -1227,7 +1089,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           idempotencyKey: createIdempotencyKey("budget-finalize-failed"),
           commandFingerprint: "budget-finalize-failed",
           payloadRef: "payload-model-budget",
-          authority: { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           executionLease,
         });
         const openFinalized = await budget.finalize({
@@ -1275,8 +1136,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-budget-consumer",
         );
         const claimed = await dispatch.claim({
@@ -1287,10 +1146,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const activeParent = {
           kind: "run" as const,
           runId: RUN_ID,
@@ -1394,10 +1250,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => NOW,
         });
         try {
-          const restartedBudget = restarted.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-            leaseId: AUTHORITY_LEASE_ID,
-            fencingToken: 1,
-          });
+          const restartedBudget = restarted.modelBudgetPort(OWNER_ID, AGENT_ID);
           const restored = await restartedBudget.read({
             parent: { kind: "run", runId: RUN_ID },
             limit: 10,
@@ -1418,12 +1271,9 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
     it("keeps an uncertain model call from being sent again while other calls in the same run go on", async () => {
       const resource = await fixture();
       try {
-        const authorityLease = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          authorityLease,
           "uncertain-call-integration",
         );
         const claimed = await dispatch.claim({
@@ -1434,12 +1284,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
-        const budget = resource.repository.modelBudgetPort(
-          OWNER_ID,
-          AGENT_ID,
-          AUTHORITY,
-          authorityLease,
-        );
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
         const descriptor: ModelInvocationAdmissionDescriptor = {
           ref: "approved-model-v1",
           provider: "fixture-provider",
@@ -1459,12 +1304,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           runId: RUN_ID,
           executionLease: claimFromRunExecutionLease(claimed),
           dispatch,
-          invocations: resource.repository.modelInvocationIdentityPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-            authorityLease,
-          ),
+          invocations: resource.repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID),
           clock: { now: () => NOW },
           registry: [descriptor],
         });
@@ -1513,12 +1353,9 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
     it("charges an embedding attempt cut off at three seconds and still admits the retry and the main model call", async () => {
       const resource = await fixture();
       try {
-        const authorityLease = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          authorityLease,
           "embedding-retry-integration",
         );
         const claimed = await dispatch.claim({
@@ -1529,18 +1366,8 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
-        const budget = resource.repository.modelBudgetPort(
-          OWNER_ID,
-          AGENT_ID,
-          AUTHORITY,
-          authorityLease,
-        );
-        const invocations = resource.repository.modelInvocationIdentityPort(
-          OWNER_ID,
-          AGENT_ID,
-          AUTHORITY,
-          authorityLease,
-        );
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
+        const invocations = resource.repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID);
         const configuration = {
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
@@ -1657,8 +1484,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const dispatch = resource.repository.runDispatch(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
           "model-admission-integration",
         );
         const claimed = await dispatch.claim({
@@ -1669,16 +1494,8 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           claimedAt: NOW,
           expiresAt: FAR_FUTURE,
         });
-        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-          leaseId: AUTHORITY_LEASE_ID,
-          fencingToken: 1,
-        });
-        const invocations = resource.repository.modelInvocationIdentityPort(
-          OWNER_ID,
-          AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
-        );
+        const budget = resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID);
+        const invocations = resource.repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID);
         const descriptor: ModelInvocationAdmissionDescriptor = {
           ref: "approved-model-v1",
           provider: "fixture-provider",
@@ -1772,8 +1589,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       estimatedCostMicros: 100,
       pricing: INVOCATION_PRICING,
       executionLease,
-      authority: AUTHORITY,
-      authorityLease: { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
       reservedAt: NOW,
       ...overrides,
     };
@@ -1781,13 +1596,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
 
   async function identityFixture() {
     const resource = await fixture();
-    const dispatch = resource.repository.runDispatch(
-      OWNER_ID,
-      AGENT_ID,
-      AUTHORITY,
-      { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
-      "model-identity-consumer",
-    );
+    const dispatch = resource.repository.runDispatch(OWNER_ID, AGENT_ID, "model-identity-consumer");
     const claimed = await dispatch.claim({
       runId: RUN_ID,
       expectedRunRevision: 1,
@@ -1800,14 +1609,8 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       resource,
       dispatch,
       claim: claimFromRunExecutionLease(claimed),
-      identity: resource.repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-        leaseId: AUTHORITY_LEASE_ID,
-        fencingToken: AUTHORITY.fencingToken,
-      }),
-      budget: resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
-        leaseId: AUTHORITY_LEASE_ID,
-        fencingToken: AUTHORITY.fencingToken,
-      }),
+      identity: resource.repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID),
+      budget: resource.repository.modelBudgetPort(OWNER_ID, AGENT_ID),
     };
   }
 
@@ -1877,16 +1680,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             now: () => NOW,
           });
           try {
-            const authorityLease = {
-              leaseId: AUTHORITY_LEASE_ID,
-              fencingToken: AUTHORITY.fencingToken,
-            };
-            const identities = reopened.modelInvocationIdentityPort(
-              OWNER_ID,
-              AGENT_ID,
-              AUTHORITY,
-              authorityLease,
-            );
+            const identities = reopened.modelInvocationIdentityPort(OWNER_ID, AGENT_ID);
             expect(
               await identities.read({ runId: RUN_ID, invocationId: first.identity.invocationId }),
             ).toMatchObject({
@@ -1896,7 +1690,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               status: outcome,
               actualCostMicros,
             });
-            const budget = reopened.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, authorityLease);
+            const budget = reopened.modelBudgetPort(OWNER_ID, AGENT_ID);
             const snapshot = await budget.read({
               parent: { kind: "run", runId: RUN_ID },
               limit: 10,
@@ -1912,8 +1706,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               ...request,
               runId: RUN_ID,
               executionLease: state.claim,
-              authority: AUTHORITY,
-              authorityLease,
               reservedAt: NOW,
             });
             expect(replay).toMatchObject({
@@ -1932,57 +1724,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         }
       },
     );
-
-    it("revalidates current authority before replaying an identity", async () => {
-      const fixtureState = await identityFixture();
-      try {
-        const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
-        if (first.disposition !== "fresh") throw new Error("Expected a fresh identity");
-
-        await fixtureState.resource.repository.close();
-        const database = openQualifiedDatabase(fixtureState.resource.databasePath);
-        database
-          .prepare("UPDATE deployments SET fencing_token = 2 WHERE id = ?")
-          .run(DEPLOYMENT_ID);
-        database.close();
-
-        const restarted = await SqliteProductStateRepository.open({
-          stateRoot: path.dirname(fixtureState.resource.databasePath),
-          databasePath: fixtureState.resource.databasePath,
-          minimumFreeBytes: 0,
-          now: () => NOW,
-        });
-        try {
-          const staleIdentity = restarted.modelInvocationIdentityPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-            {
-              leaseId: AUTHORITY_LEASE_ID,
-              fencingToken: AUTHORITY.fencingToken,
-            },
-          );
-          await expect(
-            staleIdentity.begin(identityInput(fixtureState.claim)),
-          ).rejects.toMatchObject({
-            code: "PORT_NOT_AUTHORITATIVE",
-          });
-          await expect(
-            staleIdentity.releaseReserved({
-              runId: RUN_ID,
-              invocationId: first.identity.invocationId,
-              budgetOperationKey: first.identity.budgetOperationKey,
-              executionLease: fixtureState.claim,
-              at: NOW,
-            }),
-          ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-        } finally {
-          await restarted.close();
-        }
-      } finally {
-        await fixtureState.resource.repository.close();
-      }
-    });
 
     it("requires a held execution lease before begin replay or idempotent start", async () => {
       const fixtureState = await identityFixture();
@@ -2016,12 +1757,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => NOW,
         });
         try {
-          const formerIdentity = restarted.modelInvocationIdentityPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-            { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
-          );
+          const formerIdentity = restarted.modelInvocationIdentityPort(OWNER_ID, AGENT_ID);
           await expect(
             formerIdentity.begin(identityInput(fixtureState.claim, { reservedAt: LATER })),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
@@ -2150,12 +1886,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => NOW,
         });
         try {
-          const reopenedIdentity = reopened.modelInvocationIdentityPort(
-            OWNER_ID,
-            AGENT_ID,
-            AUTHORITY,
-            { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
-          );
+          const reopenedIdentity = reopened.modelInvocationIdentityPort(OWNER_ID, AGENT_ID);
           await expect(
             reopenedIdentity.begin(identityInput(fixtureState.claim)),
           ).resolves.toMatchObject({
@@ -2325,8 +2056,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const reclaimedIdentity = fixtureState.resource.repository.modelInvocationIdentityPort(
           OWNER_ID,
           AGENT_ID,
-          AUTHORITY,
-          { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
         );
         const replay = await reclaimedIdentity.begin(
           identityInput(claimFromRunExecutionLease(reclaimedLease)),

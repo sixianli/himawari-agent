@@ -30,7 +30,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 import { newProtector } from "./data-export-fixture.ts";
@@ -144,14 +144,12 @@ async function setup(
     configuration: scope,
     state: repository,
     source,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   const allowances = new OwnerAllowances({
     configuration: scope,
     state: repository,
     store,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   let waited = 0;
@@ -164,7 +162,6 @@ async function setup(
       store,
       audit: repository.auditLedger(),
       state: repository,
-      authority: () => SERVICE_AUTHORITY.lease,
       source,
       registry,
       ledger: announcingHolds(repository.actionLedger(), (threadId) => heldThreads.push(threadId)),
@@ -251,9 +248,9 @@ async function setup(
       threadId: "thread-capability-invocation",
       modelRef: "model:test",
       executionLease: {
-        deploymentId: SERVICE_AUTHORITY.product.deploymentId,
-        authorityEpoch: SERVICE_AUTHORITY.product.authorityEpoch,
-        fencingToken: SERVICE_AUTHORITY.product.fencingToken,
+        deploymentId: SERVICE_START.deploymentId,
+        authorityEpoch: SERVICE_START.authorityEpoch,
+        fencingToken: SERVICE_START.fencingToken,
       },
       continuationRef: null,
     } as never,

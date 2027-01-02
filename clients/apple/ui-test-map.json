@@ -354,6 +354,18 @@
       ]
     },
     {
+      "feature": "缺权限时在聊天里点一下就给（ADR 0449）",
+      "scenes": ["next-33-chat-access-cards"],
+      "checks": "四张卡各写要什么、用来做什么，按钮是“继续”“选文件夹”“去设置打开”，在 Mac 上才能给的那张写“在 我的 MacBook 上点一下”、没有按钮；没有“允许”“同意”“先不给”。整条路连真服务器、点真的系统窗口：点允许，那句话下面自动接着做，卡收成一行“已允许”，再问一次不出卡；点不允许收成“没有允许”，再要就是“去设置打开”，在设置里打开后回来自动接着做；文件夹取消了卡还在，选了就接着找；Himawari 自己想到的事不出卡",
+      "tests": [
+        "HimawariUITests/AccessCardSceneTests/testEachCardSaysWhatItIsForAndItsButtonSaysWhatHappensNext",
+        "HimawariUITests/EndToEndTests/testAllowingOnTheAccessCardDoesTheWaitingThingByItselfAndTheNextTimeThereIsNoCard",
+        "HimawariUITests/EndToEndTests/testRefusingInTheSystemWindowIsSaidAndTheNextCardLeadsToTheSettingsAndCarriesOnOnceTurnedOn",
+        "HimawariUITests/EndToEndTests/testChoosingAFolderFromTheCardLooksInItAndClosingThePickerKeepsTheCard",
+        "HimawariUITests/EndToEndTests/testWhatHimawariThinksOfItselfNeverBringsUpAnAccessCard"
+      ]
+    },
+    {
       "feature": "要删你的文件：一件事一张卡，逐个能留下（ADR 0446 决定 5、6）",
       "scenes": ["next-32-chat-delete-files", "next-32-chat-delete-files-for-good"],
       "checks": "一张卡列出两个文件的缩略图和名字，写全“删了也能找回”，没有“看改动”和“以后都行”；点圆圈留下一个，按钮从“删掉 2 个”变“删掉 1 个”，都留下就是点不动的“没选”；交回去的是留下的那一个；点缩略图看那个文件；没存副本的点名写“删了找不回”，留下它以后这句就不见",
@@ -674,13 +686,14 @@
         "next-22-her-model-jobs-unexamined",
         "next-22-her-model-job"
       ],
-      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到记忆、技能、照片和文件、Himawari 的邮箱、设置，等你同意、任务、做过的事、定时提醒不在这一页；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，“开发者”是设置最后一行、只给运营者看，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到记忆、技能、照片和文件、Himawari 的邮箱、设置，等你同意、任务、做过的事、定时提醒不在这一页；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，“开发者”是设置最后一行、只给运营者看，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页最上面是“待命”开关，默认关着、点了才开，戴耳机、放兜里、放桌上各写自己量到的，没过线写“还不灵”，没量过写“真机还没量”；还有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
+        "HimawariUITests/SettingsPagesTests/testStandbyIsOffUntilItIsTurnedOnAndEachPlaceSaysHowWellItWorks",
         "HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
         "HimawariUITests/SettingsPagesTests/testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches",
         "HimawariUITests/SettingsPagesTests/testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords",
@@ -1635,15 +1648,16 @@
       ]
     },
     {
-      "feature": "一直听着：录声纹、收听、被打断、来电、提问、停止",
-      "scenes": [
-        "23-listen-2",
-        "23-listen-3",
-        "23-listen-3b",
-        "23-listen-4",
-        "23-listen-5",
-        "23-listen-6"
-      ],
+      "feature": "待命：锁屏卡",
+      "scenes": ["23-listen-7-standby"],
+      "checks": "待命中、说话中、停了各是一张卡；只有停了的那张有“重新待命”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheStandbyCardOffersToStartAgainOnlyOnceItHasStopped"
+      ]
+    },
+    {
+      "feature": "一直听着：录声纹、收听、被打断、停止",
+      "scenes": ["23-listen-2", "23-listen-3", "23-listen-3b", "23-listen-6"],
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {

@@ -28,7 +28,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 import { newProtector } from "./data-export-fixture.ts";
@@ -111,12 +111,10 @@ async function setup() {
   const registry = productionToolActionRegistry();
   const store = repository.authorizationStore();
   const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
-  const authority = () => SERVICE_AUTHORITY.lease;
   const externalContent = new ContextExternalContent({
     configuration: scope,
     state: repository,
     source,
-    authority,
     clock,
   });
   const ledger = repository.actionLedger();
@@ -141,7 +139,6 @@ async function setup() {
       store,
       audit: repository.auditLedger(),
       state: repository,
-      authority,
       source,
       registry,
       ledger,
@@ -171,9 +168,9 @@ async function setup() {
         threadId: THREAD_ID,
         modelRef: "model:test",
         executionLease: {
-          deploymentId: SERVICE_AUTHORITY.product.deploymentId,
-          authorityEpoch: SERVICE_AUTHORITY.product.authorityEpoch,
-          fencingToken: SERVICE_AUTHORITY.product.fencingToken,
+          deploymentId: SERVICE_START.deploymentId,
+          authorityEpoch: SERVICE_START.authorityEpoch,
+          fencingToken: SERVICE_START.fencingToken,
         },
         continuationRef: null,
       } as never,

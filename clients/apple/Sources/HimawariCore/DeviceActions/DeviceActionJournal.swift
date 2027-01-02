@@ -49,6 +49,15 @@ struct DeviceActionJournalFile: Codable, Sendable {
     var entries: [String: DeviceActionJournalEntry] = [:]
     var blocked: [String]?
     var reportedSupported: [String]?
+    var reportedAccess: [DeviceAccess]?
+    var asked: [String: DeviceAccessAsked]?
+
+    mutating func remember(_ asking: DeviceAccessAsked, for actionId: String) {
+        var all = asked ?? [:]
+        all[actionId] = asking
+        while all.count > DeviceAccessAsked.most, let oldest = all.min(by: { $0.value.at < $1.value.at }) { all[oldest.key] = nil }
+        asked = all
+    }
 }
 
 public final class DeviceActionJournal: @unchecked Sendable {

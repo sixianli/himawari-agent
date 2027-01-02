@@ -5,7 +5,6 @@ import type {
   RewrittenQuotes,
   TrashRoundsInput,
 } from "@himawari-agent/application";
-import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { ChatDeletionError, ChatDeletionStore } from "./chat-deletion/chat-deletion-store.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -50,7 +49,6 @@ export class SqliteChatDeletionOperations {
       }),
     "chatDeletion.restore": (
       payload: Chosen & {
-        readonly authority: ProductAuthorityFence;
         readonly bundle: string;
         readonly skillEvidence: readonly RewrittenQuotes[];
         readonly settledAt: string;

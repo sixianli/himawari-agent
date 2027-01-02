@@ -17,7 +17,6 @@ import {
   type DeploymentAuthorityState,
   DomainError,
   evaluateDeploymentHealth,
-  retireDeployment,
 } from "../src/index.ts";
 
 const ownerId = createOwnerId("owner-01");
@@ -60,22 +59,9 @@ describe("deployment authority and fencing", () => {
       DomainError,
     );
   });
-
-  it("keeps retired deployments permanently non-authoritative", () => {
-    const active = activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 1 });
-    const retired = retireDeployment(
-      retireDeployment(active, "retired_pending_transfer"),
-      "retired",
-    );
-
-    expect(retired.status).toBe("retired");
-    expect(() => activateDeployment(retired, { authorityEpoch: 9, fencingToken: 2 })).toThrow(
-      DomainError,
-    );
-  });
 });
 
-describe("backup, transfer and health state", () => {
+describe("health state", () => {
   it("keeps readiness false for a failed critical dependency and only degrades optional reachability", () => {
     expect(
       evaluateDeploymentHealth({

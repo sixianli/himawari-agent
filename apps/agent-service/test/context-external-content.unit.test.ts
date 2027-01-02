@@ -99,7 +99,6 @@ function content(
       read: async (runId: string) =>
         threads[runId] ? ({ runId, threadId: threads[runId] } as never) : undefined,
     } as never,
-    authority: () => ({}) as never,
     clock: { now: () => "2026-11-13T00:00:00.000Z" },
   });
 }
@@ -144,7 +143,6 @@ it("[ADR-0257] reports a mark that could not be written apart from a mark state 
       },
     } as never,
     source: { read: async () => undefined } as never,
-    authority: () => ({}) as never,
     clock: { now: () => "2026-11-13T00:00:00.000Z" },
   });
   const error = await unreadable.mark("run-a" as never, "web_fetch").catch((caught) => caught);
@@ -173,7 +171,6 @@ it("[ADR-0257] writes many different sources read at the same moment without run
       },
     } as never,
     source: { read: async () => ({ threadId: "thread-a" }) as never },
-    authority: () => ({}) as never,
     clock: { now: () => "2026-11-13T00:00:00.000Z" },
   });
   const origins = Array.from({ length: 12 }, (_, index) => `source_${index}`);
@@ -204,7 +201,6 @@ it("[ADR-0285] marks the conversation as soon as an outside event starts a run, 
       },
     } as never,
     source: { read: async (runId: string) => ({ runId, ...sources[runId] }) as never },
-    authority: () => ({}) as never,
     clock: { now: () => "2026-11-24T00:00:00.000Z" },
   });
   expect(await store.markRunSource("run-mail" as never)).toEqual(["external_event:mail:42"]);

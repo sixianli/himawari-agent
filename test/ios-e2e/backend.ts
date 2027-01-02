@@ -93,11 +93,11 @@ import {
   replaceWaitingCard,
   type WaitingCardScope,
 } from "../../apps/agent-service/src/production-waiting-cards.ts";
+import { RunningService } from "../../apps/agent-service/src/running-service.js";
 import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import {
   agentId,
   authority,
-  authorityLease,
   type Harness,
   harness,
   issueSetupCode,
@@ -222,6 +222,7 @@ import {
   WHAT_IS_THIS,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
+import { ACCESS_ANSWERS, accessCall, accessSaid, lateAccessSaid } from "./device-access.ts";
 import { E2eMemories } from "./memories.ts";
 import { OwnersMac } from "./owners-mac.ts";
 import { realModels } from "./real-models.ts";
@@ -940,6 +941,9 @@ function nextToolCall(context: unknown): ScriptedCall | null {
     return event.answered === "handed_back" && results.length === 0
       ? { name: BROWSER_TOOL, input: { action: "read" } }
       : null;
+  if (lateAccessSaid(owner) !== undefined) return null;
+  const onDevice = accessCall(owner);
+  if (onDevice) return results.length === 0 ? onDevice : null;
   const steps = handOverCalls(owner, results);
   if (steps.length > 0)
     return results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
@@ -965,6 +969,10 @@ function finalAnswer(context: unknown): string {
       event,
       contentText((event.asked === signUpAsked ? results.at(-1) : results[0])?.content),
     );
+  const late = lateAccessSaid(owner);
+  if (late !== undefined) return late;
+  const asked = accessSaid(owner, contentText(results.at(-1)?.content) || "{}");
+  if (asked !== undefined) return `${ANSWER_OPENING}“${owner}”。${asked}${ANSWER_ENDING}`;
   const tool = toolOutcomeSinceOwner(context);
   if (owner.startsWith(DRAW_REQUEST) && tool === "succeeded")
     return `${ANSWER_OPENING}“${owner}”。\n\n![${DRAWN_CAPTION}](notes/${drawingNameFor(owner)})\n\n${ANSWER_ENDING}（${owner}）`;
@@ -1189,7 +1197,6 @@ export async function seedEarlierConversation(
   await new ThreadCommandService({
     repository: h.repository.threadRepository(),
     clock: h.clock,
-    authority: () => authority,
   }).create({
     ownerId,
     agentId,
@@ -1351,7 +1358,6 @@ export async function startE2eBackend(
       ownerId,
       agentId,
       runId: input.runId,
-      authority: authorityLease,
       command: input.command,
       reasonCode: "OWNER_REQUESTED_STOP",
     });
@@ -1367,7 +1373,6 @@ export async function startE2eBackend(
       readScopedState: (...scope) => h.repository.readScopedState(...scope),
       commitStateAndEvents: (commit) => h.repository.commitStateAndEvents(commit),
     },
-    authority: () => authorityLease as never,
     clock,
   });
   let owedThings: ProductionOwed | undefined;
@@ -1431,7 +1436,6 @@ export async function startE2eBackend(
           configuration: { ownerId, agentId },
           state: repository,
           source: runSources,
-          authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
@@ -1486,7 +1490,6 @@ export async function startE2eBackend(
         hold: ownerActionHold({
           state: repository,
           configuration: scope,
-          authority: () => authorityLease,
           clock,
         }),
         threadTitle: async () => null,
@@ -1656,6 +1659,7 @@ export async function startE2eBackend(
     onFailure: (_runId, error) => failures.push(error),
   });
   const runs: ReturnType<typeof createProductionRunComposition> = createProductionRunComposition({
+    runningService: new RunningService(authority),
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
@@ -1669,12 +1673,6 @@ export async function startE2eBackend(
       },
     },
     repository: h.repository,
-    authority: {
-      authorityFence: () => authority,
-      authorityLease: () => authorityLease,
-      assertActive: async () => undefined,
-      isAccepting: () => true,
-    },
     models: real?.models ?? model.models,
     modelRegistry: [real?.descriptor ?? model.descriptor],
     ...(real ? { recallPick: real.recallPick, conversationRecall: real.conversationRecall } : {}),
@@ -1738,6 +1736,13 @@ export async function startE2eBackend(
     },
   };
   answeredHandOvers.attach(inbox);
+  tools.access.attach(sources, {
+    inbox,
+    mainThread: {
+      read: async () =>
+        (await h.repository.threadRepository().readMain(ownerId, agentId)) ?? undefined,
+    },
+  });
   untoldResults.registerSources(sources);
   await untoldResults.attach({
     inbox,
@@ -1780,7 +1785,6 @@ export async function startE2eBackend(
     commands: new ThreadCommandService({
       repository: h.repository.threadRepository(),
       clock: h.clock,
-      authority: () => authority,
     }),
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
@@ -1824,6 +1828,7 @@ export async function startE2eBackend(
           splitActivity: SPLIT_ACTIVITY,
           splitTitle: SPLIT_TITLE,
           approvalRequest: APPROVAL_REQUEST,
+          ...ACCESS_ANSWERS,
           sent: SENT,
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
@@ -1898,6 +1903,11 @@ export async function startE2eBackend(
           url.searchParams.get("answer") === "long",
         );
         return reply(200, { said: true });
+      }
+      if (request.method === "POST" && url.pathname === "/call/wear") {
+        const headset = url.searchParams.get("headset") === "true";
+        await staged.wear(headset);
+        return reply(200, { headset });
       }
       if (route === "POST /mac-chrome/connect") {
         await ownersMac.connect();
@@ -2144,7 +2154,6 @@ function backgroundRuns(
   const commands = new ThreadCommandService({
     repository: threads,
     clock,
-    authority: () => authority,
   });
   const mainThread = new ProductionMainThread({
     ownerId,
@@ -2162,7 +2171,7 @@ function backgroundRuns(
     mainThread,
     threads,
     commands,
-    runs: h.repository.runLifecycle(ownerId, agentId, authority),
+    runs: h.repository.runLifecycle(ownerId, agentId),
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
     handedBack: handedBackTo(h.repository.authorizationStore(), browser),
@@ -2172,7 +2181,7 @@ function backgroundRuns(
     payloads: h.repository.payloadStore(ownerId, agentId),
     protector: h.protector,
     clock,
-    checkpoints: h.repository.runCheckpointStore(ownerId, agentId, authority),
+    checkpoints: h.repository.runCheckpointStore(ownerId, agentId),
     wakeRuns,
   });
   type Entry = {

@@ -5,26 +5,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import {
-  type AuthorityLeasePort,
-  type ClockPort,
-  type CommitStateAndEventsInput,
-  PORT_ERROR_CODES,
-} from "@himawari-agent/application";
+import { type CommitStateAndEventsInput, PORT_ERROR_CODES } from "@himawari-agent/application";
 import {
   activateDeployment,
-  createAgent,
-  createAgentAuthorityLease,
   createAgentId,
-  createAuthorityHolderId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
-  createOwner,
   createOwnerId,
   createTransferId,
   type DeploymentAuthorityState,
-  retireDeployment,
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -34,10 +23,7 @@ import {
   type SqliteTimedOperation,
 } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
-import {
-  authorityLeasePortConformance,
-  productStateRepositoryPortConformance,
-} from "@himawari-agent/testing/conformance";
+import { productStateRepositoryPortConformance } from "@himawari-agent/testing/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const executeFile = promisify(execFile);
@@ -134,7 +120,7 @@ async function seedAuthority(input: {
 productStateRepositoryPortConformance({
   create: async ({ ownerId, agentId }) => {
     const paths = await newStateRoot();
-    const leaseId = createAuthorityLeaseId("lease-product-state-conformance");
+    const leaseId = "lease-product-state-conformance";
     await seedAuthority({
       databasePath: paths.databasePath,
       ownerId,
@@ -147,36 +133,9 @@ productStateRepositoryPortConformance({
       minimumFreeBytes: 0,
       now: () => "2026-08-26T00:00:00.000Z",
     });
-    return { repository, authority: { leaseId, fencingToken: 1 } };
+    return repository;
   },
-  dispose: ({ repository }) => (repository as SqliteProductStateRepository).close(),
-});
-
-const authorityRepositories = new WeakMap<object, SqliteProductStateRepository>();
-authorityLeasePortConformance({
-  create: async (clock) => {
-    const paths = await newStateRoot("himawari-sqlite-authority-");
-    await seedAuthority({
-      databasePath: paths.databasePath,
-      ownerId: "owner-conformance",
-      agentId: "agent-conformance",
-      leaseId: "unused-authority-lease",
-      payloadRefs: [],
-      fencingToken: 0,
-      insertLease: false,
-    });
-    const repository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => clock.now(),
-    });
-    const port = repository.authorityLeasePort(clock);
-    authorityRepositories.set(port, repository);
-    return port;
-  },
-  dispose: async (port: AuthorityLeasePort) => {
-    await authorityRepositories.get(port)?.close();
-  },
+  dispose: (repository) => (repository as SqliteProductStateRepository).close(),
 });
 
 function commitInput(suffix: string): CommitStateAndEventsInput {
@@ -188,10 +147,6 @@ function commitInput(suffix: string): CommitStateAndEventsInput {
       idempotencyKey,
       commandType: "run.transition",
       commandFingerprint: `run.transition:${suffix}`,
-      authority: {
-        leaseId: createAuthorityLeaseId("lease-sqlite-integration"),
-        fencingToken: 1,
-      },
     },
     state: {
       key: `run:sqlite-${suffix}`,
@@ -264,65 +219,7 @@ describe("SQLite product-state transaction boundary", () => {
     expect(await port.save(inactive, 0)).toEqual(inactive);
     const active = activateDeployment(inactive, { authorityEpoch: 8, fencingToken: 1 });
     expect(await port.save(active, 0)).toEqual(active);
-    await expect(
-      port.assertCurrent({
-        deploymentId: active.id,
-        authorityEpoch: 8,
-        fencingToken: 1,
-      }),
-    ).resolves.toEqual(active);
-    const retiring = retireDeployment(active, "retired_pending_transfer");
-    const retired = retireDeployment(retiring, "retired");
-    await port.save(retiring, 1);
-    await port.save(retired, 2);
-    await expect(
-      port.assertCurrent({
-        deploymentId: retired.id,
-        authorityEpoch: 8,
-        fencingToken: 1,
-      }),
-    ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-    await expect(port.save({ ...active, revision: 4 }, 3)).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.CONFLICT,
-    });
-    expect(await port.read(retired.id)).toEqual(retired);
-    await repository.close();
-  });
-
-  it("uses a persisted lease to authorize the product transaction", async () => {
-    const paths = await newStateRoot("himawari-sqlite-lease-commit-");
-    await seedAuthority({
-      databasePath: paths.databasePath,
-      ownerId: "owner-sqlite-integration",
-      agentId: "agent-sqlite-integration",
-      leaseId: "unused-authority-lease",
-      payloadRefs: ["payload-sqlite-persisted-lease", "payload-sqlite-stale-lease"],
-      insertLease: false,
-    });
-    const clock: ClockPort = { now: () => "2026-08-26T00:00:00.000Z" };
-    const repository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => clock.now(),
-    });
-    const owner = createOwner(createOwnerId("owner-sqlite-integration"));
-    const agent = createAgent({ id: createAgentId("agent-sqlite-integration"), owner });
-    const lease = createAgentAuthorityLease({
-      id: createAuthorityLeaseId("lease-sqlite-integration"),
-      agent,
-      holderId: createAuthorityHolderId("holder-sqlite-integration"),
-    });
-    const claimed = await repository.authorityLeasePort(clock).claim(lease, 60_000);
-    expect(claimed.fencingToken).toBe(1);
-    await expect(
-      repository.commitStateAndEvents(commitInput("persisted-lease")),
-    ).resolves.toMatchObject({ replayed: false, state: { revision: 1 } });
-    await repository.authorityLeasePort(clock).release(lease.id);
-    await expect(repository.commitStateAndEvents(commitInput("stale-lease"))).rejects.toMatchObject(
-      {
-        code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-      },
-    );
+    expect(await port.read(active.id)).toEqual(active);
     await repository.close();
   });
 
@@ -598,53 +495,27 @@ describe("SQLite product-state transaction boundary", () => {
     await reopened.close();
   });
 
-  it("rejects inactive deployments, stale epochs and stale fencing tokens", async () => {
+  it("does not start on a database whose deployment is not active", async () => {
     const paths = await newStateRoot();
+    const ownerId = createOwnerId("owner-sqlite-integration");
+    const agentId = createAgentId("agent-sqlite-integration");
     await seedAuthority({
       databasePath: paths.databasePath,
-      ownerId: "owner-sqlite-integration",
-      agentId: "agent-sqlite-integration",
+      ownerId,
+      agentId,
       leaseId: "lease-sqlite-integration",
       payloadRefs: ["payload-sqlite-authority"],
       deploymentStatus: "inactive_ready",
     });
-    const repository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => "2026-08-26T00:00:00.000Z",
-    });
-    await expect(repository.commitStateAndEvents(commitInput("authority"))).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-    });
-    await repository.close();
-
-    const database = openQualifiedDatabase(paths.databasePath);
-    database.prepare("UPDATE deployments SET status = 'active', authority_epoch = 2").run();
-    database.close();
-    const reopened = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => "2026-08-26T00:00:00.000Z",
-    });
-    await expect(reopened.commitStateAndEvents(commitInput("authority"))).rejects.toMatchObject({
-      code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-    });
-    await reopened.close();
-
-    const staleFenceDatabase = openQualifiedDatabase(paths.databasePath);
-    staleFenceDatabase
-      .prepare("UPDATE deployments SET authority_epoch = 1, fencing_token = 2")
-      .run();
-    staleFenceDatabase.close();
-    const staleFenceRepository = await SqliteProductStateRepository.open({
-      ...paths,
-      minimumFreeBytes: 0,
-      now: () => "2026-08-26T00:00:00.000Z",
-    });
+    const repository = await SqliteProductStateRepository.open({ ...paths, minimumFreeBytes: 0 });
     await expect(
-      staleFenceRepository.commitStateAndEvents(commitInput("authority")),
+      repository.startService({
+        ownerId,
+        agentId,
+        deploymentId: createDeploymentId(`deployment:${agentId}`),
+      }),
     ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
-    await staleFenceRepository.close();
+    await repository.close();
   });
 
   it("bounds SQLITE_BUSY and resumes after the competing writer releases", async () => {
@@ -845,10 +716,6 @@ describe("SQLite product-state transaction boundary", () => {
         idempotencyKey: createIdempotencyKey("command-sqlite-crash"),
         commandType: "run.transition",
         commandFingerprint: "run.transition:crash-matrix",
-        authority: {
-          leaseId: createAuthorityLeaseId("lease-sqlite-crash"),
-          fencingToken: 1,
-        },
       },
       state: {
         key: "run:sqlite-crash",

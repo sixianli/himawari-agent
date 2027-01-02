@@ -25,7 +25,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
@@ -84,7 +84,7 @@ function configuration(stateRoot: string) {
         };
   return {
     schemaVersion: CONFIGURATION_SCHEMA_VERSION,
-    deploymentId: SERVICE_AUTHORITY.product.deploymentId,
+    deploymentId: SERVICE_START.deploymentId,
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     stateRoot,
@@ -162,11 +162,6 @@ async function diagnosedState() {
       purpose,
       operationKey: storedRunArtifactKey(purpose, operationKey),
       payload,
-      authority: {
-        product: SERVICE_AUTHORITY.product,
-        leaseId: SERVICE_AUTHORITY.lease.leaseId,
-        leaseFencingToken: SERVICE_AUTHORITY.lease.fencingToken,
-      },
       now: T1,
     });
   };

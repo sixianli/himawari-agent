@@ -8,10 +8,10 @@ function currentRoot() {
 }
 const CONFIG_PATH = "scripts/repo-hygiene/config.json";
 
-function git(root, args, input) {
+function git(root, args, input, encoding = "utf8") {
   return execFileSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding,
     input,
     maxBuffer: 256 * 1024 * 1024,
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
@@ -94,7 +94,40 @@ function matchesPrefix(path, prefix) {
   return prefix.endsWith("/") ? path.startsWith(prefix) : path === prefix;
 }
 
+function bytesWrittenIntoOldFiles(root, range) {
+  const patch = git(
+    root,
+    [
+      "diff",
+      "-U0",
+      "-M",
+      "--diff-filter=MR",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      range,
+    ],
+    undefined,
+    "latin1",
+  );
+  return patch
+    .split(/^(?=diff --git )/m)
+    .filter(Boolean)
+    .map((file) => {
+      const firstHunk = file.search(/^@@ /m);
+      if (firstHunk === -1) return /^Binary files /m.test(file) ? null : 0;
+      return file
+        .slice(firstHunk)
+        .split("\n")
+        .reduce((total, line) => (line.startsWith("+") ? total + line.length : total), 0);
+    });
+}
+
 export function changedBlobs(root, base, head = "HEAD") {
+  const written = bytesWrittenIntoOldFiles(root, `${base}...${head}`);
+  let oldFile = 0;
   const raw = git(root, ["diff", "--raw", "-z", "-M", "--no-abbrev", `${base}...${head}`]);
   const fields = raw.split("\0");
   const changes = [];
@@ -109,10 +142,13 @@ export function changedBlobs(root, base, head = "HEAD") {
     const paths = kind === "R" || kind === "C" ? 2 : 1;
     const path = fields[index + paths];
     index += paths + 1;
+    const addedText = kind === "M" || kind === "R" ? written[oldFile++] : null;
+    if (addedText === undefined) throw new Error(`REPO_HYGIENE_DIFF_MISMATCH ${path}`);
     if (kind === "D") continue;
     if (kind === "R" && status === "R100") continue;
-    changes.push({ path, blob });
+    changes.push({ path, blob, addedText });
   }
+  if (oldFile !== written.length) throw new Error("REPO_HYGIENE_DIFF_MISMATCH");
   if (changes.length === 0) return [];
   const sizes = git(
     root,
@@ -121,10 +157,10 @@ export function changedBlobs(root, base, head = "HEAD") {
   )
     .trim()
     .split("\n");
-  return changes.map((change, position) => ({
-    ...change,
-    bytes: Number(sizes[position].split(" ")[1]),
-  }));
+  return changes.map(({ path, addedText }, position) => {
+    const bytes = Number(sizes[position].split(" ")[1]);
+    return { path, bytes, bytesAdded: addedText ?? bytes };
+  });
 }
 
 export function trackedFiles(root) {
@@ -168,7 +204,7 @@ export function evaluate({ config, changes, tracked, ignored, pulls = null }) {
   let changeBytes = 0;
   for (const change of changes) {
     if (allowed(change.path)) continue;
-    changeBytes += change.bytes;
+    changeBytes += change.bytesAdded;
     if (change.bytes > config.maxFileBytes)
       findings.push(
         `REPO_HYGIENE_FILE_TOO_LARGE ${change.path} bytes=${change.bytes} limit=${config.maxFileBytes}`,
@@ -178,7 +214,7 @@ export function evaluate({ config, changes, tracked, ignored, pulls = null }) {
   for (const group of groups) {
     const bytes = group.changes
       .filter((change) => !allowed(change.path))
-      .reduce((total, change) => total + change.bytes, 0);
+      .reduce((total, change) => total + change.bytesAdded, 0);
     if (bytes > config.maxChangeBytes)
       findings.push(
         `REPO_HYGIENE_CHANGE_TOO_LARGE ${group.number ? `pr=#${group.number} ` : ""}bytes=${bytes} limit=${config.maxChangeBytes}`,

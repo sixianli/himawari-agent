@@ -41,7 +41,7 @@ import {
   OWNER_ID,
   openRepository,
   RUN_ID,
-  SERVICE_AUTHORITY,
+  SERVICE_START,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 import { newProtector } from "./data-export-fixture.ts";
@@ -134,7 +134,6 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     configuration: scope,
     state: repository,
     source,
-    authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
   await externalContent.markRunSource(EARLIER_RUN as never);
@@ -149,7 +148,6 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     store,
     audit: repository.auditLedger(),
     state: repository,
-    authority: () => SERVICE_AUTHORITY.lease,
     source,
     registry,
     ledger: repository.actionLedger(),
@@ -213,9 +211,9 @@ async function setup(limits?: { readonly maximumBytes: number }) {
         threadId: THREAD_ID,
         modelRef: "model:test",
         executionLease: {
-          deploymentId: SERVICE_AUTHORITY.product.deploymentId,
-          authorityEpoch: SERVICE_AUTHORITY.product.authorityEpoch,
-          fencingToken: SERVICE_AUTHORITY.product.fencingToken,
+          deploymentId: SERVICE_START.deploymentId,
+          authorityEpoch: SERVICE_START.authorityEpoch,
+          fencingToken: SERVICE_START.fencingToken,
         },
         continuationRef: null,
       } as never,
@@ -303,8 +301,7 @@ async function setup(limits?: { readonly maximumBytes: number }) {
       createProductionApprovalGateway({
         configuration: scope,
         repository,
-        authority: () => SERVICE_AUTHORITY.product,
-        executionAuthority: () => SERVICE_AUTHORITY.lease,
+        authority: () => SERVICE_START,
         clock,
         access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
         recentAuthentication: {
@@ -912,7 +909,7 @@ describe("[ADR-0368] the skills page", () => {
         risk: "low",
         authorizationRef: kind === "command" ? "owner-session" : null,
         scope,
-        authority: SERVICE_AUTHORITY.product,
+        authority: SERVICE_START,
         actor: { actorType: "owner", actorId: OWNER_ID },
         ...(kind === "command" ? { idempotencyKey: `key:${type}` } : {}),
         payload,

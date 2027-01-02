@@ -11,6 +11,7 @@ public struct AlarmPermission: DevicePermission {
     public var id: String { "alarms" }
     public var name: LocalizedLine { line("闹钟", "Alarms", "アラーム") }
     public var settingsPath: LocalizedLine { SettingsPath.app }
+    public var ask: LocalizedLine { line("想帮你设闹钟", "Wants to set alarms for you", "アラームを設定させてください") }
     public var purpose: LocalizedLine {
         line("你让 Himawari 设闹钟时，Himawari 在这台 iPhone 上替你设，到点会像系统闹钟一样响，静音和专注模式下也响。",
              "When you ask Himawari to set an alarm, it sets it on this iPhone. It rings like a system alarm, even in silent mode or Focus.",
@@ -18,6 +19,10 @@ public struct AlarmPermission: DevicePermission {
     }
 
     public func status() async -> DevicePermissionStatus {
+        SystemAnswers.thisLaunch.status(of: id, system: Self.system())
+    }
+
+    private static func system() -> DevicePermissionStatus {
         switch AlarmManager.shared.authorizationState {
         case .authorized: .authorized
         case .notDetermined: .notDetermined
@@ -25,10 +30,12 @@ public struct AlarmPermission: DevicePermission {
         }
     }
 
+    public func statusAfterSettings() async -> DevicePermissionStatus { await request() }
+
     public func request() async -> DevicePermissionStatus {
-        if await status() != .notDetermined { return await status() }
-        _ = try? await AlarmManager.shared.requestAuthorization()
-        return await status()
+        await SystemAnswers.thisLaunch.ask(id, system: { Self.system() }) {
+            try await AlarmManager.shared.requestAuthorization() == .authorized
+        }
     }
 }
 

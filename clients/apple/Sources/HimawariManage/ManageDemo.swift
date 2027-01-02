@@ -840,8 +840,17 @@ final class DemoListening: HerListening {
     let hasVoiceprint = true
     let voiceprintIsOld = false
     let isListening = false
+    let standby: (any HerStandby)? = DemoStandby()
     func deleteVoiceprint() {}
     func stop() {}
+}
+
+@MainActor
+@Observable
+final class DemoStandby: HerStandby {
+    private(set) var isOn = false
+    func turn(on: Bool) { isOn = on }
+    func reading(_ scene: StandbyScene) -> StandbyRecord.Reading { scene == .pocket ? .notReliable : .notYet }
 }
 
 extension OwedStore {

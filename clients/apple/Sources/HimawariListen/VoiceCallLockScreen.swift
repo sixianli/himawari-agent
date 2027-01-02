@@ -8,14 +8,18 @@ import HimawariListenUI
 public final class VoiceCallLockScreen: VoiceCallLiveSurface {
     private var shownId: String?
 
-    public init() {}
+    private let isHidden: @MainActor () -> Bool
+
+    public init(isHidden: @escaping @MainActor () -> Bool = { false }) {
+        self.isHidden = isHidden
+    }
 
     public func show(_ state: VoiceCallLiveState, staleAt: Date) async {
         if let shownId {
             await Self.update(id: shownId, state: state, staleAt: staleAt)
             return
         }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard !isHidden(), ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         shownId = (try? Activity.request(attributes: VoiceCallAttributes(), content: ActivityContent(state: state, staleDate: staleAt)))?.id
     }
 

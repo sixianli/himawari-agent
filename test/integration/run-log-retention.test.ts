@@ -1,11 +1,11 @@
 import {
   type ConversationHead,
+  RUN_ARTIFACT_KINDS,
   RUN_LOG_RETENTION_DAYS,
   type RunId,
   RunLogRetentionService,
   runArtifactKey,
   runArtifactKind,
-  RUN_ARTIFACT_KINDS,
   THREAD_EVENT_RETENTION_DAYS,
   ThreadCommandService,
 } from "@himawari-agent/application";
@@ -78,7 +78,6 @@ function sweeper(turn: Turn, clock: ManualClock) {
     clock,
     ownerId: turn.ownerId,
     agentId: turn.agentId,
-    authority: () => turn.authority,
     pause: async () => undefined,
   });
 }
@@ -93,10 +92,7 @@ async function readable(turn: Turn) {
       await turn.protector.unprotect({ ownerId: turn.ownerId, agentId: turn.agentId, payload }),
     );
   };
-  const artifacts = turn.repository.runPayloadArtifactPort(turn.ownerId, turn.agentId, {
-    product: turn.authority,
-    lease: turn.lease,
-  });
+  const artifacts = turn.repository.runPayloadArtifactPort(turn.ownerId, turn.agentId);
   const [head] = query<{ segmentId: string; length: number; classification: string }>(
     turn,
     `SELECT segment_id AS segmentId, length, classification FROM conversation_heads WHERE run_id = ?`,
@@ -201,10 +197,7 @@ describe("[ADR-0329] run logs expire by the registry's retention", () => {
 
   it("keeps the tool output of a turn whose action can still be undone, and payloads another record still uses", async () => {
     const turn = await toolTurn();
-    const artifacts = turn.repository.runPayloadArtifactPort(turn.ownerId, turn.agentId, {
-      product: turn.authority,
-      lease: turn.lease,
-    });
+    const artifacts = turn.repository.runPayloadArtifactPort(turn.ownerId, turn.agentId);
     const payloads = turn.repository.payloadStore(turn.ownerId, turn.agentId);
     const [answer] = query<{ payloadRef: string }>(
       turn,
@@ -251,24 +244,6 @@ describe("[ADR-0329] run logs expire by the registry's retention", () => {
     expect(swept.payloadsStillReferenced).toBeGreaterThanOrEqual(1);
     expect((await readable(turn)).answers).toHaveLength(1);
     expect(query(turn, "PRAGMA foreign_key_check")).toEqual([]);
-  });
-
-  it("refuses to delete under a stale authority", async () => {
-    const turn = await toolTurn();
-    const clock = new ManualClock(
-      new Date(endedAt(turn) + (RUN_LOG_RETENTION_DAYS.normal + 1) * DAY_MS).toISOString(),
-    );
-    const stale = new RunLogRetentionService({
-      port: turn.repository.runLogRetention(),
-      clock,
-      ownerId: turn.ownerId,
-      agentId: turn.agentId,
-      authority: () => ({ ...turn.authority, fencingToken: turn.authority.fencingToken + 1 }),
-    });
-    await expect(stale.sweep()).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
-    expect(
-      count(turn, "SELECT count(*) FROM trace_events WHERE run_id = ?", turn.runId),
-    ).toBeGreaterThan(0);
   });
 });
 
@@ -345,7 +320,6 @@ describe("change notices for the App are kept for a week", () => {
     await new ThreadCommandService({
       repository: threads,
       clock: new ManualClock(daysAgo(0)),
-      authority: () => turn.authority,
     }).setAnswerLocale({
       ownerId: turn.ownerId,
       agentId: turn.agentId,

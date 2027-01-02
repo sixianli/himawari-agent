@@ -2,12 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { InboxReread } from "@himawari-agent/application";
-import {
-  createAgentId,
-  createAuthorityLeaseId,
-  createDeploymentId,
-  createOwnerId,
-} from "@himawari-agent/domain";
+import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
   SqlitePersistenceError,
@@ -76,7 +71,7 @@ describe("inbox", () => {
           acquired_at, expires_at)
         VALUES (?, ?, ?, ?, 'holder-inbox', 1, 1, ?, '2026-11-25T00:00:00.000Z')`,
       )
-      .run(createAuthorityLeaseId("lease-inbox"), OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
+      .run("lease-inbox", OWNER_ID, AGENT_ID, DEPLOYMENT_ID, START);
     for (const thread of ["thread-a", "thread-b"])
       database
         .prepare(

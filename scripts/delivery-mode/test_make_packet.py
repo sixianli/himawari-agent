@@ -341,7 +341,7 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
         with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
             self.takeover_wait((43, 202, title), running, ready_at=50)
-        for event in ('service.failed', 'runtime.failed', 'authority.lost'):
+        for event in ('service.failed', 'runtime.failed'):
             with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
                 self.takeover_wait(running, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
@@ -2632,7 +2632,7 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(self.failures({'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}), [])
 
     def test_fatal_and_unlisted_startup_events_fail_the_handover_and_are_named_without_their_text(self):
-        events = ['future.sync_retryable', 'service.failed', 'authority.lost', 'future.prewarm.failed']
+        events = ['future.sync_retryable', 'service.failed', 'future.place_lost', 'future.prewarm.failed']
         self.assertEqual([failure['event'] for failure in self.failures(*[{'component': 'agent-service', 'event': event} for event in events])], events)
         self.assertEqual(self.failures({'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER', 'retryInMs': '1000', 'text': 'owner said hello'}), [{'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER'}])
 

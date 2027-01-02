@@ -9,11 +9,11 @@ import {
   stableErrorCode,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
-import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { FailureIsolation } from "./production-failure-isolation.js";
 import type { ProductionMemoryComposition } from "./production-memory-composition.js";
 import { ProductionMemoryWorker } from "./production-memory-worker.js";
 import type { ProductionServiceLifecycle } from "./production-service-lifecycle.js";
+import type { RunningService } from "./running-service.js";
 import type { TenantParts } from "./tenant-runtime-parts.js";
 import { AGENT_SERVICE_ERROR_CODES } from "./tenant-runtime-support.js";
 
@@ -27,7 +27,7 @@ export interface DurableMemoryNeeds {
   readonly agentServiceBootId: string;
   readonly clock: ClockPort;
   readonly failureIsolation: FailureIsolation;
-  readonly authorityLifecycle: ProductionAuthorityLifecycle;
+  readonly runningService: RunningService;
   readonly errorOutput: NodeJS.WritableStream;
   readonly lifecycle: ProductionServiceLifecycle;
 }
@@ -42,7 +42,7 @@ export async function startDurableMemory({
   agentServiceBootId,
   clock,
   failureIsolation,
-  authorityLifecycle,
+  runningService,
   errorOutput,
   lifecycle,
 }: DurableMemoryNeeds) {
@@ -107,9 +107,9 @@ export async function startDurableMemory({
       service: memory,
       isolateFailure: (error) => failureIsolation.isolate(error, "memory_projection"),
       assertActive: async () => {
-        if (!authorityLifecycle) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
-        await authorityLifecycle.assertActive();
-        if (parts.authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
+        if (!runningService) throw new Error(AGENT_SERVICE_ERROR_CODES.RUNTIME_FAILED);
+        await runningService.assertActive();
+        if (parts.failed) throw new Error(AGENT_SERVICE_ERROR_CODES.RUNTIME_FAILED);
       },
       onFailure: (error) => {
         writeServiceDiagnostic(errorOutput, {
@@ -118,9 +118,9 @@ export async function startDurableMemory({
           code: stableErrorCode(error),
         });
         parts.health?.setAuthorityActive(false);
-        parts.authorityLost = true;
-        parts.authorityLossError = error;
-        parts.resolveAuthorityLoss?.();
+        parts.failed = true;
+        parts.failure = error;
+        parts.resolveFailure?.();
       },
     });
     const worker = memoryWorker;

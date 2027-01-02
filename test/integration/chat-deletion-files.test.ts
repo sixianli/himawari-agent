@@ -297,6 +297,13 @@ beforeEach(async () => {
       .run(AGENT_ID, OWNER_ID);
     connection
       .prepare(
+        `INSERT INTO deployments (id, owner_id, agent_id, revision, status, authority_epoch,
+          fencing_token)
+        VALUES ('deployment', ?, ?, 0, 'active', 1, 1)`,
+      )
+      .run(OWNER_ID, AGENT_ID);
+    connection
+      .prepare(
         `INSERT INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
         VALUES (?, ?, ?, 1, 'open', ?, ?)`,
       )

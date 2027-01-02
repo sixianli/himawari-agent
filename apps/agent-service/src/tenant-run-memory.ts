@@ -1,11 +1,9 @@
 import {
-  type AuthorityFence,
   type ConfiguredCompletionsGenerationModelDescriptor,
   type DurableMemoryService,
   type JudgmentPort,
   type ModelInvocationAdmissionResolver,
   modelUsagePurpose,
-  type ProductAuthorityFence,
   RecallPickJudgment,
   type RuntimeRequest,
 } from "@himawari-agent/application";
@@ -44,8 +42,6 @@ import { requireValue, siteField } from "./tenant-runtime-support.js";
 export interface RunMemoryNeeds {
   readonly durableMemory: DurableMemoryService;
   readonly memoryComposition: ProductionMemoryComposition;
-  readonly authority: ProductAuthorityFence;
-  readonly authorityLease: AuthorityFence;
   readonly admission: ModelInvocationAdmissionResolver;
   readonly requeueStaleMemoryVectors: () => Promise<void>;
   readonly conversationTurns: ConversationTurnService | undefined;
@@ -57,8 +53,6 @@ export function startRunMemory(
   {
     durableMemory,
     memoryComposition,
-    authority,
-    authorityLease,
     admission,
     requeueStaleMemoryVectors,
     conversationTurns,
@@ -68,7 +62,7 @@ export function startRunMemory(
   const {
     configuration,
     repository,
-    authorityLifecycle,
+    runningService,
     clock,
     payloads,
     errorOutput,
@@ -81,13 +75,8 @@ export function startRunMemory(
     configuration,
     memory: durableMemory,
     projection: memoryComposition,
-    budget: repository.modelBudgetPort(
-      configuration.ownerId,
-      configuration.agentId,
-      authority,
-      authorityLease,
-    ),
-    assertActive: () => authorityLifecycle.assertActive(),
+    budget: repository.modelBudgetPort(configuration.ownerId, configuration.agentId),
+    assertActive: () => runningService.assertActive(),
     now: () => clock.now(),
     payloads,
     admission,

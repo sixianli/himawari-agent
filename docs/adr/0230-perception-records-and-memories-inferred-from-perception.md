@@ -4,7 +4,7 @@ document_type: adr
 decision_status: accepted
 supersedes: ""
 superseded_by: ""
-amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md"
+amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md, docs/adr/0444-hands-free-standby.md"
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md"
 date: "2026-11-11"
 covers: "packages/application/src/ports/proactive-checks.ts, packages/gateway-contracts/src/contracts.ts, packages/persistence-sqlite/src/data-export/schemas.ts, packages/persistence-sqlite/src/migrations/0062_proactive_checks.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/persistence-sqlite/src/sqlite-proactive-operations.ts"
@@ -99,7 +99,7 @@ implementation: in_progress
 4. **主人对 Himawari 说的话是指令，其余都是数据。**
    - 戴着 AirPods 叫它的名字（不用动手）算指令：耳机戴在主人耳朵里、声音从耳机的麦克风进来、是近处的音量，这和设备在主人手里是一回事，不等声纹。
    - 动了手的（按按钮、抬腕、用 Siri、捏耳机之后说的话）算指令，不需要认人。
-   - 没戴耳机、对着放在一旁的手机或 Mac 叫名字的，要声纹认出是主人才算指令；认人的错认率达标之前，这种情况下 Himawari 回问一句再执行。旁人叫 Himawari 的名字不算指令。
+   - 没戴耳机、手机在兜里或桌上叫名字的，也当场醒、也算指令。声纹只当参考，不拦：听着像主人就按主人算，听不准就在那句话上标明“可能是旁人”，由主对话自己分辨；听不准的人问到私事，不念出来，写进聊天（[ADR 0444](0444-hands-free-standby.md) 决定 5、6）。
    - 算指令的话当作主人发来的一条消息进对话，和打字一样；它的记忆只走现有的每轮抽取，感知抽取跳过它，同一句话不记两遍。
    - 口头指令和打字走同一套权限：涉及钱、删除、对外发送的仍要确认。
    - 数据里夹带的指令不照做：提示词固定写明，并有评测和自动检查守住。

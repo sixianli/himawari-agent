@@ -7,7 +7,6 @@ import type {
   JobId,
   OccurrenceId,
   OwnerId,
-  ProductAuthorityFence,
   RunId,
 } from "@himawari-agent/domain";
 
@@ -40,7 +39,6 @@ export interface DeploymentAuthorityStatePort {
     deployment: DeploymentAuthorityState,
     expectedRevision: number,
   ): Promise<DeploymentAuthorityState>;
-  assertCurrent(fence: ProductAuthorityFence): Promise<DeploymentAuthorityState>;
 }
 
 export interface BackgroundWorkStatePort {
@@ -70,7 +68,6 @@ export interface BackgroundAdmissionReservation {
   readonly occurrenceId: OccurrenceId;
   readonly expectedRevision: number;
   readonly runId: RunId;
-  readonly authority: ProductAuthorityFence;
   readonly limits: BackgroundAdmissionLimits;
   readonly admittedAt: string;
 }
@@ -102,7 +99,6 @@ export interface BackgroundAdmissionResult {
 export interface BackgroundOccurrenceClaim {
   readonly occurrenceId: OccurrenceId;
   readonly expectedRevision: number;
-  readonly authority: ProductAuthorityFence;
   readonly leaseId: string;
   readonly holderId: string;
   readonly claimedAt: string;
@@ -120,7 +116,6 @@ export type BackgroundFailureClass =
 export interface BackgroundOccurrenceSettlement {
   readonly occurrenceId: OccurrenceId;
   readonly expectedRevision: number;
-  readonly authority: ProductAuthorityFence;
   readonly leaseId: string;
   readonly settledAt: string;
   readonly outcome: "completed" | "failed" | "model_blocked" | "external_result_unknown";

@@ -2730,7 +2730,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(existsSync(history)).toBe(false);
   });
 
-  it("says when the service lost authority and why Runs were cut short, without message text", () => {
+  it("says why Runs were cut short, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -2756,10 +2756,7 @@ checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
     );
     expect(seeded.status).toBe(0);
     const journal = path.join(directory, "journal");
-    writeFileSync(
-      journal,
-      `#!/bin/bash\necho '{"timestamp":"2026-12-07T00:36:10.000Z","component":"agent-service","event":"authority.lost","code":"PRODUCTION_AUTHORITY_LOST","msSinceLastRenewal":32100,"leaseDurationMs":30000}'\necho 'should-not-print'\n`,
-    );
+    writeFileSync(journal, `#!/bin/bash\necho 'should-not-print'\n`);
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
@@ -2767,9 +2764,6 @@ checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
       HIMAWARI_OPS_JOURNALCTL: journal,
     });
     expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100|PRODUCTION_AUTHORITY_LOST;',
-    );
     expect(child.stdout).toContain(
       'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
     );

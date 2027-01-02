@@ -43,32 +43,18 @@ try {
     loadPackage("@himawari-agent/domain"),
     loadPackage("@himawari-agent/persistence-sqlite"),
   ]);
-  const { createAgentId, createAuthorityLeaseId, createDeploymentId, createOwnerId } = domain;
+  const { createAgentId, createDeploymentId, createOwnerId } = domain;
   const { openQualifiedDatabase, SqliteProductStateRepository } = persistence;
 
   const OWNER_ID = createOwnerId("owner-phase-process");
   const AGENT_ID = createAgentId("agent-phase-process");
   const DEPLOYMENT_ID = createDeploymentId("deployment-phase-process");
-  const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-phase-process");
+  const AUTHORITY_LEASE_ID = "lease-phase-process";
   const THREAD_ID = "thread-phase-process";
   const RUN_ID = "run-phase-process";
   const PAYLOAD_REF = "payload-phase-process";
   const T0 = "2026-08-27T00:00:00.000Z";
   const T1 = "2026-08-27T00:01:00.000Z";
-  const RECOVERY_SCOPE = {
-    ownerId: OWNER_ID,
-    agentId: AGENT_ID,
-    authority: {
-      deploymentId: DEPLOYMENT_ID,
-      authorityEpoch: 1,
-      fencingToken: 1,
-    },
-    authorityLease: {
-      leaseId: AUTHORITY_LEASE_ID,
-      fencingToken: 1,
-    },
-  };
-
   async function initialize(databasePath) {
     await copyFile(templatePath, databasePath);
     const database = openQualifiedDatabase(databasePath);
@@ -247,7 +233,7 @@ try {
 
   const identity = `${phase}:stable-identity`;
   const marker = await repository.read(`phase:${phase}`);
-  const recovery = await repository.startupRecovery(RECOVERY_SCOPE);
+  const recovery = await repository.startupRecovery();
   const operational = await repository.operationalStatus();
   const evidence = {
     context_formation: recovery.unfinishedRunKeys.includes(`phase:${phase}`),

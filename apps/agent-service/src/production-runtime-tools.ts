@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import type { OwnerTimeZoneReader, RunArtifactKey } from "@himawari-agent/application";
+import type {
+  OwnerTimeZoneReader,
+  RunArtifactKey,
+  ServiceStart,
+} from "@himawari-agent/application";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
@@ -10,7 +14,6 @@ import {
   APPROVAL_WAIT_DEFAULT_MS,
   ApplicationPortError,
   approvalBodyPreview,
-  type CapabilityInvocationAuthority,
   type ClockPort,
   cardWordsProblem,
   type DataClassification,
@@ -39,7 +42,6 @@ import {
   type RuntimeToolSettledResult,
   type RuntimeWebHistory,
   runArtifactKey,
-  runCarriedAuthorities,
   runtimeToolAuthorizationResult,
   storedRunArtifactKey,
   type ToolActionRegistry,
@@ -576,24 +578,18 @@ function digest(value: unknown): string {
     .digest("hex");
 }
 
-function executionIdentity(
-  invocation: RuntimeToolInvocation,
-  originalAuthority?: { deploymentId: string; authorityEpoch: number; fencingToken: number },
-) {
+function executionIdentity(invocation: RuntimeToolInvocation) {
   const stable = callAsFingerprinted(invocation);
   if (!invocation.context) return stable;
-  const { executionLease, continuationRef: _continuation, ...context } = invocation.context;
-  return {
-    ...stable,
-    context: {
-      ...context,
-      authority: originalAuthority ?? {
-        deploymentId: executionLease.deploymentId,
-        authorityEpoch: executionLease.authorityEpoch,
-        fencingToken: executionLease.fencingToken,
-      },
-    },
-  };
+  const { executionLease: _lease, continuationRef: _continuation, ...context } = invocation.context;
+  return { ...stable, context };
+}
+
+function identityForEarlierRelease(invocation: RuntimeToolInvocation, start: ServiceStart) {
+  const identity = executionIdentity(invocation);
+  return identity.context
+    ? { ...identity, context: { ...identity.context, authority: start } }
+    : identity;
 }
 
 function appCallTargets(access: AppCallAccess) {
@@ -975,9 +971,9 @@ export interface ProductionRuntimeToolsOptions {
   readonly fileRead?: ProductionFileReadServices;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
-  readonly authority: () => CapabilityInvocationAuthority;
+  readonly start: () => ServiceStart;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
-  readonly assertAuthority?: () => Promise<void>;
+  readonly assertServing?: () => Promise<void>;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: Pick<PayloadProtectorPort, "protect" | "unprotect">;
@@ -2696,33 +2692,22 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       purpose: "trace",
       operationKey,
     });
+    const callFingerprint = digest(executionIdentity(invocation));
     const ref =
       claimed?.payloadRef ??
       (
         await this.#writeJson(invocation, operationKey, {
-          fingerprint: digest(executionIdentity(invocation)),
+          fingerprint: digest(identityForEarlierRelease(invocation, this.#options.start())),
+          callFingerprint,
           [marker]: true,
         })
       ).ref;
     const intent = (await this.#readJson(ref)) as Record<string, unknown>;
-    if (intent[marker] !== true || !(await this.#isSameCall(invocation, intent["fingerprint"])))
+    if (
+      intent[marker] !== true ||
+      (intent["callFingerprint"] ?? callFingerprint) !== callFingerprint
+    )
       throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
-  }
-  async #isSameCall(invocation: RuntimeToolInvocation, fingerprint: unknown): Promise<boolean> {
-    if (fingerprint === digest(executionIdentity(invocation))) return true;
-    return (await this.#carriedAuthorities(invocation.runId)).some(
-      (authority) => fingerprint === digest(executionIdentity(invocation, authority)),
-    );
-  }
-  #carriedAuthorities(runId: RuntimeToolInvocation["runId"]) {
-    return runCarriedAuthorities(runId, this.#options.authority().product, async (operationKey) => {
-      const carried = await this.#options.artifacts.lookup({
-        runId,
-        purpose: "trace",
-        operationKey,
-      });
-      return carried ? this.#readJson(carried.payloadRef) : undefined;
-    });
   }
   async #runBrowser(
     browser: NonNullable<ProductionRuntimeToolsOptions["browser"]>,
@@ -3276,7 +3261,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     signal?: AbortSignal,
     tellFirst?: TellFirst,
   ): FileReadExecutionContext {
-    const assertAuthority = this.#options.assertAuthority;
+    const assertServing = this.#options.assertServing;
     const operationKey = (suffix: string) =>
       runArtifactKey("runtime-file-read", `${key}:${suffix}`);
     return {
@@ -3285,11 +3270,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ownerId: this.#options.ownerId,
       agentId: this.#options.agentId,
       now: () => this.#options.clock.now(),
-      authorityFence: () => this.#options.authority().product.fencingToken,
-      canResumeAuthority: async (previous) =>
-        (await this.#carriedAuthorities(invocation.runId)).some(
-          (authority) => digest(authority) === digest(previous),
-        ),
+      start: this.#options.start,
       movedToBackground: () => this.#background?.movedToBackground(invocation) ?? false,
       answerNow: () => this.#background?.answerNow(invocation) ?? true,
       assertActive: async () => {
@@ -3297,7 +3278,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         await this.#options.assertRunActive(invocation.runId);
         signal?.throwIfAborted();
       },
-      ...(assertAuthority ? { assertAuthority } : {}),
+      ...(assertServing ? { assertServing } : {}),
       load: async (suffix) => {
         const record = await this.#options.artifacts.lookup({
           runId: invocation.runId,

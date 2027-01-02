@@ -5,7 +5,6 @@ import path from "node:path";
 import {
   type ApprovalPurchase,
   ApprovalService,
-  type AuthorityFence,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   type GovernedGrantRecord,
@@ -33,7 +32,7 @@ const AGENT_ID = "agent-workspace-auto" as GovernedActionIntent["agentId"];
 const RUN_ID = "run-workspace-auto" as GovernedActionIntent["runId"];
 const THREAD_ID = "thread-workspace-auto";
 const DEPLOYMENT_ID = "deployment-workspace-auto" as ProductConfiguration["deploymentId"];
-const LEASE_ID = "lease-workspace-auto" as AuthorityFence["leaseId"];
+const LEASE_ID = "lease-workspace-auto";
 const INPUT_REF = "payload-workspace-auto-input";
 const GRANT_ID = "directory:workspace-auto";
 const HOST_ID = "host-workspace-auto";
@@ -43,12 +42,6 @@ const DISPLAY_PATH = "/srv/workspace-auto";
 const WALL_NOW = Date.now();
 const NOW = new Date(WALL_NOW + 30_000).toISOString();
 const EXPIRES_AT = new Date(WALL_NOW + 600_000).toISOString();
-const AUTHORITY: AuthorityFence = { leaseId: LEASE_ID, fencingToken: 1 };
-const PRODUCT_AUTHORITY = {
-  deploymentId: DEPLOYMENT_ID,
-  authorityEpoch: 1,
-  fencingToken: 1,
-} as const;
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -243,7 +236,6 @@ async function fixture(options: {
   const commands = new ThreadCommandService({
     repository: repository.threadRepository(),
     clock: { now: () => NOW },
-    authority: () => PRODUCT_AUTHORITY,
   });
   const thread = await commands.create({
     ownerId: OWNER_ID,
@@ -301,7 +293,7 @@ async function policyApprovals(
 describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
   it("[R2-T2] enables the policy by default and records the enabled audit", async () => {
     const { workspaceAuto, store, repository } = await fixture({});
-    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.sync();
     const state = await readState(repository);
     expect(state?.value["enabled"]).toBe(true);
     const audits = await repository.auditLedger().listByAgent(AGENT_ID, null);
@@ -311,11 +303,11 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[R2-T2] keeps the policy enabled for an explicit workspace_auto and revokes it for ask", async () => {
     const enabled = await fixture({ approval: "workspace_auto" });
-    await enabled.workspaceAuto.sync(AUTHORITY);
+    await enabled.workspaceAuto.sync();
     expect((await readState(enabled.repository))?.value["enabled"]).toBe(true);
 
     const asking = await fixture({ approval: "ask" });
-    await asking.workspaceAuto.sync(AUTHORITY);
+    await asking.workspaceAuto.sync();
     expect((await readState(asking.repository))?.value["enabled"]).toBe(false);
     const audits = await asking.repository.auditLedger().listByAgent(AGENT_ID, null);
     expect(audits.map((record) => record.action)).toContain("workspace.authorization.revoked");
@@ -323,9 +315,9 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[R2-T2] bumps the state revision when the configuration switches to ask and is idempotent otherwise", async () => {
     const auto = await fixture({ approval: "workspace_auto" });
-    await auto.workspaceAuto.sync(AUTHORITY);
+    await auto.workspaceAuto.sync();
     const first = await readState(auto.repository);
-    await auto.workspaceAuto.sync(AUTHORITY);
+    await auto.workspaceAuto.sync();
     const again = await readState(auto.repository);
     expect(again?.revision).toBe(first?.revision);
 
@@ -339,7 +331,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     "[R2-T2] approves %s inside the granted directory with an exact one-time grant",
     async (operation) => {
       const { workspaceAuto, store } = await fixture({});
-      await workspaceAuto.sync(AUTHORITY);
+      await workspaceAuto.sync();
       const action = intent({ operation });
       await workspaceAuto.authorize(action);
       const approvals = await policyApprovals(store);
@@ -402,7 +394,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
         },
       });
       const { workspaceAuto, store } = await fixture({ configuration: catalog.configuration });
-      await workspaceAuto.sync(AUTHORITY);
+      await workspaceAuto.sync();
       const early = intent({ operation, recipients: [addedIdentity] });
       await workspaceAuto.authorize(early);
       expect(await policyApprovals(store)).toHaveLength(0);
@@ -420,7 +412,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[R2-T2] records the applied-policy audit with the approval id", async () => {
     const { workspaceAuto, store, repository } = await fixture({});
-    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.sync();
     await workspaceAuto.authorize(intent({ operation: "read" }));
     const approval = (await policyApprovals(store))[0];
     const applied = (await repository.auditLedger().listByAgent(AGENT_ID, null)).filter(
@@ -432,7 +424,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[R2-T2] does not create a second approval or grant for a repeated intent", async () => {
     const { workspaceAuto, store } = await fixture({});
-    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.sync();
     const action = intent({ operation: "write" });
     await workspaceAuto.authorize(action);
     await workspaceAuto.authorize(action);
@@ -442,7 +434,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[I-261226-6u5i] a step a policy lets through is never listed as a card waiting for the owner", async () => {
     const { repository, workspaceAuto, store } = await fixture({});
-    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.sync();
     const waiting: string[] = [];
     const watched = new Proxy({} as typeof store, {
       get(_target, name) {
@@ -476,7 +468,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[I-261226-6u5i] lets no policy answer for a payment or a step that needs the owner's face", async () => {
     const { workspaceAuto, store } = await fixture({});
-    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.sync();
     await workspaceAuto.authorize(intent({ operation: "read" }));
     const [request] = (await policyApprovals(store)) as GovernedApprovalRequest[];
     const [grant] = (await store.listGrants(OWNER_ID, AGENT_ID)) as GovernedGrantRecord[];
@@ -497,7 +489,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
   it("[R2-T2] never overrides a pending or denied human approval", async () => {
     for (const status of ["pending", "denied"] as const) {
       const { workspaceAuto, store } = await fixture({});
-      await workspaceAuto.sync(AUTHORITY);
+      await workspaceAuto.sync();
       const action = intent({ operation: "read" });
       const created = await store.createApproval({
         id: `human:${status}`,
@@ -526,7 +518,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
 
   it("[ADR-0369] 试跑的草稿授权自己记一份状态：主人设成“先问”时它照样开着，也不会把真文件的自动放行打开", async () => {
     const asking = await fixture({ approval: "ask" });
-    await asking.workspaceAuto.sync(AUTHORITY);
+    await asking.workspaceAuto.sync();
     const drafts = new WorkspaceAutoAuthorization({
       configuration: configuration("ask"),
       repository: asking.repository,
@@ -535,7 +527,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
       network: OFFLINE_NETWORK,
       use: "trial_draft",
     });
-    await drafts.sync(AUTHORITY);
+    await drafts.sync();
     expect((await readState(asking.repository))?.value["enabled"]).toBe(false);
     await asking.workspaceAuto.authorize(intent({ operation: "write" }));
     expect(await policyApprovals(asking.store)).toHaveLength(0);
@@ -555,7 +547,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
       network: { allowedDomains: ["example.com:443"], operationNetwork: { bash: "grant_targets" } },
       use: "trial_draft",
     });
-    await drafts.sync(AUTHORITY);
+    await drafts.sync();
     await drafts.authorize(intent({ operation: "bash" }));
     await drafts.authorize(intent({ operation: "write", actionKind: "DELETE" }));
     expect(await policyApprovals(store)).toHaveLength(0);
@@ -567,12 +559,12 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     expect(await policyApprovals(absent.store)).toHaveLength(0);
 
     const disabled = await fixture({ approval: "ask" });
-    await disabled.workspaceAuto.sync(AUTHORITY);
+    await disabled.workspaceAuto.sync();
     await disabled.workspaceAuto.authorize(intent({ operation: "read" }));
     expect(await policyApprovals(disabled.store)).toHaveLength(0);
 
     const rebound = await fixture({});
-    await rebound.workspaceAuto.sync(AUTHORITY);
+    await rebound.workspaceAuto.sync();
     const otherNetwork = new WorkspaceAutoAuthorization({
       configuration: configuration(),
       repository: rebound.repository,
@@ -607,7 +599,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
   ];
   it.each(negatives)("[R2-T2] stays silent for %s", async (_label, overrides) => {
     const { workspaceAuto, store } = await fixture({});
-    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.sync();
     await workspaceAuto.authorize(intent(overrides));
     expect(await policyApprovals(store)).toHaveLength(0);
     expect(await store.listGrants(OWNER_ID, AGENT_ID)).toHaveLength(0);
@@ -629,7 +621,7 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     "[R2-T2] stays silent when the directory grant is %s",
     async (_label, grant) => {
       const { workspaceAuto, store } = await fixture({ grant });
-      await workspaceAuto.sync(AUTHORITY);
+      await workspaceAuto.sync();
       await workspaceAuto.authorize(intent({ operation: "write" }));
       expect(await policyApprovals(store)).toHaveLength(0);
     },
@@ -639,26 +631,26 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     const online = await fixture({
       network: { allowedDomains: ["example.com:443"], operationNetwork: { bash: "disabled" } },
     });
-    await online.workspaceAuto.sync(AUTHORITY);
+    await online.workspaceAuto.sync();
     await online.workspaceAuto.authorize(intent({ operation: "bash" }));
     expect(await policyApprovals(online.store)).toHaveLength(0);
 
     const grantTargets = await fixture({
       network: { allowedDomains: [], operationNetwork: { bash: "grant_targets" } },
     });
-    await grantTargets.workspaceAuto.sync(AUTHORITY);
+    await grantTargets.workspaceAuto.sync();
     await grantTargets.workspaceAuto.authorize(intent({ operation: "bash" }));
     expect(await policyApprovals(grantTargets.store)).toHaveLength(0);
 
     const undeclared = await fixture({
       network: { allowedDomains: [], operationNetwork: {} },
     });
-    await undeclared.workspaceAuto.sync(AUTHORITY);
+    await undeclared.workspaceAuto.sync();
     await undeclared.workspaceAuto.authorize(intent({ operation: "bash" }));
     expect(await policyApprovals(undeclared.store)).toHaveLength(0);
 
     const offline = await fixture({ network: OFFLINE_NETWORK });
-    await offline.workspaceAuto.sync(AUTHORITY);
+    await offline.workspaceAuto.sync();
     await offline.workspaceAuto.authorize(intent({ operation: "bash" }));
     expect(await policyApprovals(offline.store)).toHaveLength(1);
   });
@@ -675,5 +667,5 @@ async function workspaceSwitchToAsk(
     ids: { next: (scope: string) => `${scope}:switch` },
     network: OFFLINE_NETWORK,
   });
-  await switched.sync(AUTHORITY);
+  await switched.sync();
 }

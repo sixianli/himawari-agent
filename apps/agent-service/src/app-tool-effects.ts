@@ -5,7 +5,6 @@ import {
   type AppToolEffect,
   AppToolJudgment,
   type AppToolReading,
-  type AuthorityFence,
   type ClockPort,
   type IdempotentAgentCommand,
   type JsonObject,
@@ -195,7 +194,6 @@ const CALLS_KEPT = 200;
 export function appToolNotes(options: {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-  readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
 }): AppToolNotes {
   const { ownerId, agentId } = options.configuration;
@@ -216,7 +214,6 @@ export function appToolNotes(options: {
               idempotencyKey:
                 `${key}:${expectedRevision ?? 0}:${digest(value).slice(0, 16)}` as IdempotentAgentCommand["idempotencyKey"],
               commandFingerprint: digest([expectedRevision, value]),
-              authority: options.authority(),
             },
             state: { key, expectedRevision, value },
             events: [],

@@ -34,13 +34,6 @@
       "lasting": true
     }
   ],
-  "packages/persistence-sqlite/src/sqlite-authority-transfer.ts": [
-    {
-      "call": "readFile(\n              path.join(\n                dataRoot,\n                \"payload-ciphertext\",\n                safeLogicalPath(`data/payload-ciphertext/${row.ciphertextPath ?? \"\"}`).replace(\n                  \"data/payload-ciphertext/\",\n                  \"\",\n                ),\n              ),\n            )",
-      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库",
-      "lasting": true
-    }
-  ],
   "packages/persistence-sqlite/src/sqlite-recovery-point.ts": [
     {
       "call": "readFile(\n                path.join(\n                  restoredRoot,\n                  safeLogicalPath(`data/payload-ciphertext/${row.ciphertextPath ?? \"\"}`),\n                ),\n              )",

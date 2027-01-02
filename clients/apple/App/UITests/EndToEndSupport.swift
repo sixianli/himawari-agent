@@ -79,6 +79,15 @@ struct EndToEndBackend: Sendable {
         let macNotUsed: String
         let seatsFound: String
         let nothingShown: String
+        let accessAddRequest: String
+        let accessReadRequest: String
+        let accessFolderRequest: String
+        let accessWaits: String
+        let accessAdded: String
+        let accessNotAdded: String
+        let accessRead: String
+        let accessNotRead: String
+        let accessLooked: String
     }
 
     struct Login: Decodable, Sendable {
@@ -300,6 +309,20 @@ struct EndToEndBackend: Sendable {
         }
         let told: Told = try await call("GET", "call")
         return (told.reports, told.conditions)
+    }
+
+    func wearHeadset(_ worn: Bool) async throws {
+        struct Worn: Decodable { let headset: Bool }
+        let _: Worn = try await call("POST", "call/wear", query: [URLQueryItem(name: "headset", value: String(worn))])
+    }
+
+    func standbyFacts() async throws -> [String] {
+        struct Told: Decodable {
+            struct Fact: Decodable { let what: String }
+            let standby: [Fact]
+        }
+        let told: Told = try await call("GET", "call")
+        return told.standby.map(\.what)
     }
 
     func connectMac() async throws {
@@ -526,6 +549,11 @@ extension XCUIApplication {
 }
 
 enum SystemAlerts {
+    static func button(_ labels: [String]) -> XCUIElement {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+    }
+
     static func allow(within timeout: TimeInterval) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let alert = springboard.alerts.firstMatch
@@ -557,7 +585,7 @@ extension XCUIApplication {
         server.tap()
         let address = textFields[AppStrings.text("signIn.server.title")].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10), "the server sheet has no address field")
-        address.tap()
+        putCursor(in: address)
         let typed = (address.value as? String) ?? ""
         address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count + 8))
         address.typeText(origin)
@@ -569,7 +597,7 @@ extension XCUIApplication {
         let field = textFields[AppStrings.text("signIn.code.title")].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "the setup code page has no code field")
         let code = try await backend.setupCode()
-        field.tap()
+        putCursor(in: field)
         field.typeText(code)
         let next = navigationBars[AppStrings.text("signIn.code.title")].buttons[AppStrings.text("signIn.code.continue")].firstMatch
         XCTAssertTrue(waitFor(10) { next.isEnabled }, "continue stayed grey after typing the setup code")
@@ -579,5 +607,14 @@ extension XCUIApplication {
         guard first.waitForExistence(timeout: 10) else { return }
         first.tap()
         XCTAssertTrue(first.waitForNonExistence(timeout: 20), "keeping the sunflower did not close the first look page")
+    }
+
+    private func putCursor(in field: XCUIElement) {
+        let ready = { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        for _ in 0 ..< 3 where !ready() {
+            field.tap()
+            if waitFor(5, ready) { return }
+        }
+        XCTAssertTrue(ready(), "tapping \(field) never put the cursor in it")
     }
 }

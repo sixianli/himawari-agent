@@ -13,7 +13,6 @@ import type {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createAuthorityLeaseId,
   createDeploymentId,
   createOwnerId,
   createRunExecutionLeaseId,
@@ -81,7 +80,7 @@ function executionContext() {
     executionLease: {
       executionLeaseId: createRunExecutionLeaseId("execution-trusted-model-test"),
       expectedLeaseRevision: 1,
-      authorityLeaseId: createAuthorityLeaseId("authority-trusted-model-test"),
+      authorityLeaseId: "authority-trusted-model-test",
       authorityFencingToken: 1,
       deploymentId: createDeploymentId("deployment-trusted-model-test"),
       authorityEpoch: 1,
@@ -114,15 +113,6 @@ function freshAdmission(permit: ModelInvocationPermit): ModelInvocationAdmission
       estimatedCostMicros: admissionCost.estimatedCostMicros,
       budgetAccountId: "run-account-trusted-model-test",
       budgetOperationKey: "model-invocation:trusted-model-test",
-      authority: Object.freeze({
-        deploymentId: context.executionLease.deploymentId,
-        authorityEpoch: context.executionLease.authorityEpoch,
-        fencingToken: context.executionLease.fencingToken,
-      }),
-      authorityLease: Object.freeze({
-        leaseId: context.executionLease.authorityLeaseId,
-        fencingToken: context.executionLease.authorityFencingToken,
-      }),
       executionLease: context.executionLease,
       status: "reserved",
       reservedAt: NOW,

@@ -11,6 +11,7 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolSettledResult,
   runtimeToolAuthorizationResult,
+  type ServiceStart,
   type ThreadArtifactSource,
   WEB_FETCH_MAXIMUM_OFFSET,
   webProviderEgress,
@@ -35,7 +36,6 @@ import {
   executionBound,
   type FileReadExecutionContext,
   type ProductionFileReadServices,
-  type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
 import {
   invalidPicturePart,
@@ -68,21 +68,25 @@ const hash = (value: unknown) =>
       ),
     )
     .digest("hex");
-function stableCall(call: RuntimeToolInvocation, authority?: WorkflowAuthority) {
+function stableCall(call: RuntimeToolInvocation) {
   if (!call.context) throw new Error("CODING_CONTEXT_UNAVAILABLE");
-  const { executionLease, continuationRef: _continuation, ...context } = call.context;
-  const stable = callAsFingerprinted(call);
+  const { executionLease: _lease, continuationRef: _continuation, ...context } = call.context;
+  return { ...callAsFingerprinted(call), context };
+}
+function readableByEarlierRelease<Request extends { readonly call: ReturnType<typeof stableCall> }>(
+  request: Request,
+  start: ServiceStart,
+) {
   return {
-    ...stable,
-    context: {
-      ...context,
-      authority: authority ?? {
-        deploymentId: executionLease.deploymentId,
-        authorityEpoch: executionLease.authorityEpoch,
-        fencingToken: executionLease.fencingToken,
-      },
-    },
+    ...request,
+    call: { ...request.call, context: { ...request.call.context, authority: start } },
+    authorityFence: start.fencingToken,
   };
+}
+function withoutStart(frozen: ReturnType<typeof readableByEarlierRelease>) {
+  const { authorityFence: _fence, ...request } = frozen;
+  const { authority: _start, ...context } = request.call.context;
+  return { ...request, call: { ...request.call, context } };
 }
 const failed = (code: ToolFailureCode): RuntimeToolSettledResult => ({
   dispatchState: "not_sent",
@@ -246,32 +250,20 @@ export async function executeProductionCodingRequest(
     call: stableCall(call),
     binding,
     tool,
-    authorityFence: ctx.authorityFence(),
     requestedAt: now,
     expiresAt,
   };
-  const frozen = (await ctx.save("context", proposed)).value as typeof proposed;
-  const previousAuthority = frozen.call.context.authority;
-  const rebound =
-    frozen.authorityFence === previousAuthority.fencingToken &&
-    (await ctx.canResumeAuthority?.(previousAuthority));
-  const activeFence = rebound ? ctx.authorityFence() : frozen.authorityFence;
+  const frozen = (await ctx.save("context", readableByEarlierRelease(proposed, ctx.start())))
+    .value as ReturnType<typeof readableByEarlierRelease<typeof proposed>>;
   if (
-    hash({
-      ...proposed,
-      ...(rebound
-        ? { call: stableCall(call, previousAuthority), authorityFence: frozen.authorityFence }
-        : {}),
-      requestedAt: frozen.requestedAt,
-      expiresAt: frozen.expiresAt,
-    }) !== hash(frozen)
+    hash({ ...proposed, requestedAt: frozen.requestedAt, expiresAt: frozen.expiresAt }) !==
+    hash(withoutStart(frozen))
   )
     return failed("CODING_CONTEXT_CHANGED");
   const active = async () => {
     await ctx.assertActive();
     if (
       ctx.now() >= executionBound(frozen.expiresAt, call) ||
-      ctx.authorityFence() !== activeFence ||
       hash(await services.binding(call)) !== hash(binding)
     )
       throw new Error("CODING_CONTEXT_CHANGED");
@@ -413,7 +405,7 @@ export async function executeProductionCodingRequest(
           ...(ctx.signal ? { signal: ctx.signal } : {}),
         })
       : ran;
-    if (tool === "bash" && ctx.assertAuthority) await assertStillOurs(target);
+    if (tool === "bash" && ctx.assertServing) await assertStillOurs(target);
     else await active();
     return executed.errorCode === "COMPUTER_COMMAND_UNKNOWN"
       ? saveUnknownResult(target)
@@ -573,7 +565,7 @@ interface ComputerCallTarget {
 
 async function assertStillOurs({ services, ctx, grant }: ComputerCallTarget): Promise<void> {
   ctx.signal?.throwIfAborted();
-  await ctx.assertAuthority?.();
+  await ctx.assertServing?.();
   const current = await services.directoryGrant(grant);
   if (hash(current?.grant ?? null) !== hash(grant)) throw new Error("CODING_CONTEXT_CHANGED");
   ctx.signal?.throwIfAborted();

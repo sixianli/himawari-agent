@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type {
-  AuthorityFence,
   ClockPort,
   IdempotentAgentCommand,
   JsonObject,
@@ -33,14 +32,12 @@ export class DurableBrowserMemory implements BrowserMemory {
   readonly #options: {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
     readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-    readonly authority: () => AuthorityFence;
     readonly clock: ClockPort;
   };
 
   constructor(options: {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
     readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
-    readonly authority: () => AuthorityFence;
     readonly clock: ClockPort;
   }) {
     this.#options = options;
@@ -51,7 +48,7 @@ export class DurableBrowserMemory implements BrowserMemory {
   }
 
   async write(name: string, value: Readonly<Record<string, unknown>>) {
-    const { configuration, state, authority, clock } = this.#options;
+    const { configuration, state, clock } = this.#options;
     const { ownerId, agentId } = configuration;
     const key = `${KEY_PREFIX}${name}`;
     const record = await this.#record(name);
@@ -66,7 +63,6 @@ export class DurableBrowserMemory implements BrowserMemory {
         idempotencyKey:
           `${key}:${revision ?? 0}:${commandFingerprint}` as IdempotentAgentCommand["idempotencyKey"],
         commandFingerprint,
-        authority: authority(),
       },
       state: { key, expectedRevision: revision, value: stored },
       events: [],

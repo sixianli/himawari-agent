@@ -154,7 +154,7 @@ export function startDeviceWork(
         (await repository.pairedDevices().listDevices(perceptionScope)).find(
           ({ id }) => id === deviceId,
         )?.name ?? deviceId,
-      wanted: (record) => deviceLateReads.wantedByOwner(record),
+      wanted: (runId) => deviceLateReads.wantedByOwner(runId),
     }),
     scope: perceptionScope,
     store: deviceActionStore,
