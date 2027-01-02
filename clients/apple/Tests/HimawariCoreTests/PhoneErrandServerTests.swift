@@ -54,7 +54,7 @@ private actor Server: PhoneErrandServer {
         return covered
     }
 
-    func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone]) async throws -> PhoneDecision {
+    func phoneErrandStep(_ actionId: String, picture: Data, width: Int, height: Int, words: [PictureLine], done: [PhoneStepDone], routes: [PhoneRoute]) async throws -> PhoneDecision {
         pictures.append(picture)
         self.words = words
         return .answer("好", last: nil)
@@ -120,7 +120,9 @@ private actor Server: PhoneErrandServer {
     @Test func coveredWordsNeverTravelWithThePicture() async throws {
         let server = Server(covered: [PictureArea(x: 90, y: 98, width: 130, height: 24)])
         let eyes = PhoneErrandEyes(actionId: "a", server: server) { _ in Screen(words: [Self.secret, Self.plain]) }
-        #expect(try await eyes.next(on: Frame(), done: []) == .answer("好", last: nil))
+        let look = try await eyes.next(on: Frame(), done: []) { _ in [] }
+        #expect(look.decision == .answer("好", last: nil))
+        #expect(look.words.map(\.text) == [Self.plain.text])
         #expect(await server.pictures == [Data("covered 1".utf8)])
         #expect(await server.words == [Self.plain])
     }
@@ -128,10 +130,10 @@ private actor Server: PhoneErrandServer {
     @Test func whenNobodyCanSayWhatToCoverThePictureStaysOnThePhone() async throws {
         let server = Server(covered: nil)
         let eyes = PhoneErrandEyes(actionId: "a", server: server) { _ in Screen(words: [Self.secret]) }
-        await #expect(throws: PhoneEyesFailure.mayHoldSecrets) { try await eyes.next(on: Frame(), done: []) }
+        await #expect(throws: PhoneEyesFailure.mayHoldSecrets) { try await eyes.next(on: Frame(), done: []) { _ in [] } }
         #expect(await server.pictures.isEmpty)
         let blind = PhoneErrandEyes(actionId: "a", server: server) { _ in nil }
-        await #expect(throws: PhoneEyesFailure.mayHoldSecrets) { try await blind.next(on: Frame(), done: []) }
+        await #expect(throws: PhoneEyesFailure.mayHoldSecrets) { try await blind.next(on: Frame(), done: []) { _ in [] } }
     }
 
     @Test func theServersStepsBecomeOrdersForTheHand() async throws {
@@ -141,28 +143,53 @@ private actor Server: PhoneErrandServer {
         {"do":"tap","at":[0.5,0.25]},{"do":"hold","at":[0.5,0.5],"seconds":1.5},
         {"do":"swipe","from":[0.5,0.72],"to":[0.5,0.3]},{"do":"type","text":"\(long)"},{"do":"enter"},{"do":"home"}]}
         """)
-        let decision = try await api.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+        let decision = try await api.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [], routes: [])
         let parts = String(repeating: "长", count: 53)
         #expect(decision == .steps([
             .tap(ScreenSpot(x: 0.5, y: 0.25)), .hold(ScreenSpot(x: 0.5, y: 0.5), seconds: 1.5),
             .swipe(from: ScreenSpot(x: 0.5, y: 0.72), to: ScreenSpot(x: 0.5, y: 0.3), seconds: 0.3),
             .type(parts), .type(String(repeating: "长", count: 47)), .enter, .home,
         ], risky: [ScreenBox(left: 0.1, top: 0.2, right: 0.3, bottom: 0.4)], note: "打开", last: .worked))
+        let fixed = try Self.answer(200, #"{"kind":"steps","last":"none","weight":"same_every_time","risky":[],"note":"n","steps":[{"do":"enter"}]}"#)
+        #expect(try await fixed.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [], routes: []) == .steps([.enter], risky: [], note: "n", last: nil, weight: .sameEveryTime))
+    }
+
+    @Test func aRouteIsFollowedOnlyWhenThisPhoneOfferedIt() async throws {
+        let shades = try #require(Self.shades())
+        let face = ScreenFace(width: 393, height: 852, untouchableTop: 59, untouchableBottom: 34)
+        let routes = PhoneRoutes(PhoneRouteBook(salt: 1), app: "示例外卖", face: face) { _ in }
+        let button = ScreenWord(text: "点单", box: ScreenBox(left: 0.4, top: 0.4, right: 0.6, bottom: 0.45))
+        let steps = try #require(await routes.steps([.tap(ScreenSpot(x: 0.5, y: 0.425)), .type("茶"), .enter], before: [shades, shades, shades], words: [button]))
+        let route = PhoneRoute(steps: steps, usedAt: .now)
+        func asked(_ said: String) async throws -> PhoneDecision {
+            try await Self.answer(200, said).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [], routes: [route])
+        }
+        let follow = try await asked(#"{"kind":"follow","last":"worked","route":0,"count":3,"typed":["咖啡"],"note":"照上次的路搜"}"#)
+        #expect(follow == .follow(route, steps: 3, typed: ["咖啡"], note: "照上次的路搜", last: .worked))
+        for (number, count) in [(1, 1), (-1, 1), (0, 0), (0, 4)] {
+            await #expect(throws: DeviceAPIError.invalidResponse) {
+                try await asked(#"{"kind":"follow","last":"worked","route":\#(number),"count":\#(count),"typed":[],"note":"n"}"#)
+            }
+        }
+    }
+
+    private static func shades() -> ScreenShades? {
+        [UInt8](repeating: 200, count: 393 * 852).withUnsafeBufferPointer { ScreenShades(luma: $0, width: 393, height: 852, bytesPerRow: 393) }
     }
 
     @Test func aStepTheAppDoesNotKnowIsNeverGuessed() async throws {
         let api = try Self.answer(200, #"{"kind":"steps","last":"none","risky":[],"note":"n","steps":[{"do":"pay","at":[0.5,0.5]}]}"#)
         await #expect(throws: DeviceAPIError.invalidResponse) {
-            try await api.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+            try await api.phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [], routes: [])
         }
     }
 
     @Test func aRefusalSaysWhetherTheErrandIsOver() async throws {
         await #expect(throws: PhoneEyesFailure.notUnderWay) {
-            try await Self.answer(409, #"{"code":"PHONE_ERRAND_NOT_UNDER_WAY"}"#).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+            try await Self.answer(409, #"{"code":"PHONE_ERRAND_NOT_UNDER_WAY"}"#).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [], routes: [])
         }
         await #expect(throws: PhoneEyesFailure.unanswered) {
-            try await Self.answer(503, #"{"code":"PHONE_ERRAND_NO_ANSWER"}"#).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [])
+            try await Self.answer(503, #"{"code":"PHONE_ERRAND_NO_ANSWER"}"#).phoneErrandStep("a", picture: Data(), width: 1, height: 1, words: [], done: [], routes: [])
         }
     }
 

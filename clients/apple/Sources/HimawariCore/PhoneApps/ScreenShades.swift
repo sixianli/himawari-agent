@@ -35,6 +35,18 @@ public struct ScreenShades: Sendable, Equatable {
         self.values = values
     }
 
+    func average(left: Double, top: Double, right: Double, bottom: Double) -> Int {
+        func cells(_ from: Double, _ to: Double, of count: Int) -> Range<Int> {
+            let first = min(max(Int(from * Double(count)), 0), count - 1)
+            return first ..< min(max(Int(to * Double(count)), first + 1), count)
+        }
+        let across = cells(left, right, of: Self.columns)
+        let down = cells(top, bottom, of: rows)
+        var sum = 0
+        for row in down { for column in across { sum += Int(values[row * Self.columns + column]) } }
+        return sum / (across.count * down.count)
+    }
+
     func moved(from earlier: ScreenShades, within band: Range<Int>) -> Int? {
         guard earlier.rows == rows else { return nil }
         let still = mismatches(with: earlier, shiftedBy: 0, within: band)
@@ -93,6 +105,11 @@ public struct ScreenBox: Sendable, Equatable {
         self.top = top
         self.right = right
         self.bottom = bottom
+    }
+
+    func moved(x: Double, y: Double) -> ScreenBox? {
+        let box = ScreenBox(left: max(0, left + x), top: max(0, top + y), right: min(1, right + x), bottom: min(1, bottom + y))
+        return box.isReal ? box : nil
     }
 
     var isReal: Bool {

@@ -85,6 +85,15 @@ const TROUBLE = {
     earlierErrands: 3,
     earlierEnd: "SCStreamErrorDomain -3821",
   },
+  shortcuts: {
+    door: "search",
+    offered: 2,
+    walked: 1,
+    steps: 3,
+    lost: 0,
+    realigned: 0,
+    outOfDate: 1,
+  },
 };
 const START = {
   touches: 1,
@@ -180,6 +189,7 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
         body: {
           kind: "steps",
           last: "worked",
+          weight: "this_time_only",
           steps: [{ do: "tap", at: [0.2, 0.2625] }],
           risky: [[0.1, 0.875, 0.3, 0.9]],
         },
@@ -223,6 +233,69 @@ describe("[ADR-0432] 用手机里的 App 查：手机拍图，服务器看一张
       }),
     ]);
     expect(JSON.stringify(kept)).not.toContain("设置");
+    await device.close();
+    await h.repository.close();
+  });
+
+  it("[ADR-0453] 手机给出走过的路，模型挑一条、写这次要打的字，手机照走；每步标明是不是每次都一样", async () => {
+    const routes = [
+      [{ do: "tap", text: "通用", at: [0.2, 0.2625] }, { do: "swipe" }],
+      [
+        { do: "tap", text: "搜索", at: [0.5, 0.1] },
+        { do: "type" },
+        { do: "enter" },
+        { do: "tap", at: [0.9, 0.1] },
+      ],
+    ];
+    const follow = { last: "worked", where: "app", note: "照上次的路搜" };
+    const answers = [
+      { ...follow, follow: { route: 3 } },
+      { ...follow, follow: { route: 2, upTo: 3, typed: ["美式"] } },
+      { ...follow, follow: { route: 2, upTo: 3, typed: [] } },
+      { ...follow, follow: { route: 1, typed: ["多打的字"] } },
+      { ...DECIDED, fixed: true },
+      { ...DECIDED, fixed: true, changes: "undoable" },
+      { commits: false, why: "只是放进购物车" },
+      { ...follow, follow: { route: 1, typed: [] } },
+      { ...follow, follow: { route: 1, typed: [] } },
+    ];
+    const seen: string[] = [];
+    const { h, client, lookUp } = await setup(async (_models, { tail }) => {
+      seen.push(tail);
+      return JSON.stringify(answers.shift());
+    });
+    const replies: Record<string, unknown>[] = [];
+    const device = await connectDevice(h, client, async ({ id: actionId }) => {
+      const ask = async (view: object) =>
+        devicePost(h, client, "actions/phone-errand/step", { actionId, picture: JPEG, view });
+      for (let asked = 0; asked < 4; asked += 1) replies.push(await ask({ ...VIEW, routes }));
+      replies.push(await ask(VIEW));
+      for (const bad of [
+        [[]],
+        [[{ do: "pay" }]],
+        [[{ do: "tap", at: [2, 0] }]],
+        [[{ do: "tap", said: "通用" }]],
+        Array.from({ length: 13 }, () => [{ do: "enter" }]),
+      ])
+        expect((await ask({ ...VIEW, routes: bad })).status).toBe(400);
+      return { outcome: "succeeded", readBack: false, evidence: { done: { answer: "好" } } };
+    });
+    await lookUp({ ...ERRAND, link: "https://shop.example/search?q=tea" });
+    expect(seen[0]).toContain(
+      "以前走通过的路，都从现在这个画面开始：\n1. (1) 点“通用” → (2) 滑一下\n2. (1) 点“搜索” → (2) 打字 → (3) 按回车 → (4) 点[900,100] 没有字的地方",
+    );
+    expect(seen[1]).toContain("follow 的 route 要写给出来的路的编号");
+    expect(seen.at(-1)).not.toContain("以前走通过的路");
+    expect(replies).toMatchObject([
+      {
+        status: 200,
+        body: { kind: "follow", route: 1, count: 3, typed: ["美式"], note: "照上次的路搜" },
+      },
+      { status: 503 },
+      { status: 200, body: { kind: "steps", weight: "same_every_time" } },
+      { status: 200, body: { kind: "steps", weight: "changes_something" } },
+      { status: 503 },
+    ]);
     await device.close();
     await h.repository.close();
   });

@@ -166,9 +166,18 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         risky: [[0.1, 0.1, 0.5, 0.2]],
         steps: [{ do: "tap", at: [0.3, 0.15] }],
         note: "点了“通用”",
+        weight: "same_every_time",
       },
       checkFirst: null,
     });
+    const follow = catalog.PHONE_ERRAND_EYE.text.match(/"follow":\{.*?\}/u)?.[0];
+    const routes = [[{ do: "tap" }, { do: "type" }, { do: "enter" }, { do: "swipe" }]] as const;
+    expect(
+      application.readPhoneErrandDecision(`{"last":"none","note":"照走",${follow}}`, {
+        ...view,
+        routes,
+      }).decision,
+    ).toMatchObject({ kind: "follow", route: 0, count: 4, typed: ["美式"] });
     expect(() => application.readPhoneErrandDecision("点一下通用。", view)).toThrow(
       "PHONE_ERRAND_UNREADABLE",
     );

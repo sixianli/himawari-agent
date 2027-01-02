@@ -88,6 +88,7 @@ public enum PhoneRefusal: String, Sendable, Equatable {
     case nearRiskyButton
     case sameSpotAgain
     case unclearRequest
+    case pathChanged
 }
 
 public enum LastStepResult: String, Sendable, Equatable {
@@ -107,6 +108,9 @@ public struct PhoneStepsOutcome: Sendable {
     public let unheard: Bool
     public let changed: Bool
     public let picture: PhonePicture
+    let before: [ScreenShades]
+
+    var isWhole: Bool { refusal == nil && !unheard && changed }
 }
 
 public struct PhoneErrandStart: Sendable, Equatable {
@@ -145,6 +149,9 @@ public actor PhoneErrand {
     public static let mostSteps = 6
     static let picturesStayGood: TimeInterval = 3
     static let settledFor: TimeInterval = 0.35
+    static let almostSettledFor: TimeInterval = 0.15
+    static let stillSettlingFor: TimeInterval = 1
+    static let anotherPageShare = 0.3
     static let nothingHappensFor: TimeInterval = 0.8
     static let settlesWithin: TimeInterval = 3
     static let newerPictureWithin: TimeInterval = 0.6
@@ -168,10 +175,12 @@ public actor PhoneErrand {
     private var watch: ScreenWatch
     private var picture: PhonePicture?
     private var pictureNumber = 0
+    private var shownAt: TimeInterval = -.infinity
     private var moving = false
     private var watchingOwner = false
     private var over: PhoneErrandEnd?
     private var waitingForEnd: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var waitingForChange: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var ready = false
     private var awaitingResult: HandOrder?
     private var spotWithoutEffect: ScreenSpot?
@@ -196,7 +205,8 @@ public actor PhoneErrand {
         watch.see(frame)
         if !ready { tally.start.pictures += 1 }
         noteGap(since: before)
-        if watchingOwner, watch.someoneDragged { await stop(.ownerTouched) }
+        if watchingOwner, watch.someoneDragged { return await stop(.ownerTouched) }
+        if picture == nil || pictureIsOutOfDate { tellOfChange() }
     }
 
     public func seeNothingNew(at moment: TimeInterval) {
@@ -211,6 +221,7 @@ public actor PhoneErrand {
         picture = nil
         for waiting in waitingForEnd.values { waiting.resume() }
         waitingForEnd = [:]
+        tellOfChange()
         await hand.letGo()
     }
 
@@ -225,8 +236,30 @@ public actor PhoneErrand {
         }
     }
 
+    public func untilPictureIsOutOfDate() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting in
+                if over != nil || Task.isCancelled || pictureIsOutOfDate { waiting.resume() } else { waitingForChange[id] = waiting }
+            }
+        } onCancel: {
+            Task { await self.stopWaiting(id) }
+        }
+    }
+
+    private var pictureIsOutOfDate: Bool {
+        guard let shades = picture?.frame.shades else { return true }
+        return time.now - shownAt < Self.stillSettlingFor ? watch.looksDifferent(from: shades) : watch.changedShare(since: shades) > Self.anotherPageShare
+    }
+
+    private func tellOfChange() {
+        for waiting in waitingForChange.values { waiting.resume() }
+        waitingForChange = [:]
+    }
+
     private func stopWaiting(_ id: UUID) {
         waitingForEnd.removeValue(forKey: id)?.resume()
+        waitingForChange.removeValue(forKey: id)?.resume()
     }
 
     public func judge(_ result: LastStepResult?) async throws {
@@ -306,6 +339,26 @@ public actor PhoneErrand {
         throw await ended(.turnNotSeen)
     }
 
+    public func beginElsewhere() async throws -> PhonePicture? {
+        try stillOn()
+        guard !ready, !moving else { throw PhoneErrandBusy() }
+        moving = true
+        let began = time.now
+        defer {
+            moving = false
+            times.add(.start, time.now - began)
+        }
+        guard await waited(Self.leavesWithin, until: { await $0.place == .away }) else {
+            try stillOn()
+            return nil
+        }
+        tally.start.left = true
+        try await settle(afterMoving: true)
+        guard let shown = watch.newest, shown.takenAt > began, shown.shades.isUpright else { return nil }
+        ready = true
+        return try show()
+    }
+
     private func goHomeOnce() async throws -> PhonePicture? {
         let wasInFront = await window.place != .away
         if !wasInFront { _ = await waited(Self.firstPictureWithin) { [weak self] _ in await self?.watch.newest != nil } }
@@ -349,7 +402,7 @@ public actor PhoneErrand {
         moving = true
         defer { moving = false }
         try await learn(result)
-        try await settle(afterMoving: false)
+        try await settle(afterMoving: false, calmFor: Self.almostSettledFor)
         return try show()
     }
 
@@ -357,25 +410,27 @@ public actor PhoneErrand {
         on pictureId: Int,
         steps: [HandOrder],
         riskyButtons: [ScreenBox],
-        after result: LastStepResult? = nil
+        after result: LastStepResult? = nil,
+        movingOn: Bool = false
     ) async throws -> PhoneStepsOutcome {
         try stillReady()
         guard !moving else { throw PhoneErrandBusy() }
         moving = true
         defer { moving = false }
         try await learn(result)
-        guard let seen = picture, seen.id == pictureId else { return try await refuse(.oldPicture, done: 0, changed: false) }
+        guard let seen = picture, seen.id == pictureId else { return try await refuse(.oldPicture) }
         picture = nil
         watchingOwner = true
         guard !steps.isEmpty, Self.moves(in: steps) <= Self.mostSteps, riskyButtons.allSatisfy(\.isReal) else {
-            return try await refuse(.unclearRequest, done: 0, changed: false)
+            return try await refuse(.unclearRequest)
         }
         var changed = false
+        var earlier: [ScreenShades] = []
         for (index, step) in steps.enumerated() {
             await waitForNewer()
             try stillReady()
             if let refusal = refusal(for: step, first: index == 0, seen: seen, riskyButtons: riskyButtons, changed: changed) {
-                return try await refuse(refusal, done: index, changed: changed)
+                return try await refuse(refusal, done: earlier, changed: changed)
             }
             guard let before = watch.newest?.shades else { throw await ended(.noPictures) }
             watchingOwner = false
@@ -386,18 +441,19 @@ public actor PhoneErrand {
             if reply == .refused {
                 awaitingResult = nil
                 if case .tap = step { tally.taps -= 1 }
-                return try await refuse(.unclearRequest, done: index, changed: changed)
+                return try await refuse(.unclearRequest, done: earlier, changed: changed)
             }
-            try await settle(afterMoving: true)
+            earlier.append(before)
+            try await settle(afterMoving: true, calmFor: index == steps.count - 1 && !movingOn ? Self.almostSettledFor : Self.settledFor)
             tally.slowest = max(tally.slowest, time.now - began)
             changed = watch.somethingChanged(since: before)
             if case let .tap(spot) = step { spotWithoutEffect = changed ? nil : spot }
             if reply != .done || !changed {
                 if reply != .done { tally.unheard += 1 }
-                return PhoneStepsOutcome(done: index + 1, refusal: nil, unheard: reply != .done, changed: changed, picture: try show())
+                return PhoneStepsOutcome(done: index + 1, refusal: nil, unheard: reply != .done, changed: changed, picture: try show(), before: earlier)
             }
         }
-        return PhoneStepsOutcome(done: steps.count, refusal: nil, unheard: false, changed: changed, picture: try show())
+        return PhoneStepsOutcome(done: steps.count, refusal: nil, unheard: false, changed: changed, picture: try show(), before: earlier)
     }
 
     private static func moves(in steps: [HandOrder]) -> Int {
@@ -457,10 +513,14 @@ public actor PhoneErrand {
         if ineffective >= Self.ineffectiveInARow { throw await ended(.noEffect) }
     }
 
-    private func refuse(_ refusal: PhoneRefusal, done: Int, changed: Bool) async throws -> PhoneStepsOutcome {
+    func noteRefusal(_ refusal: PhoneRefusal) {
         tally.refusals[refusal, default: 0] += 1
+    }
+
+    private func refuse(_ refusal: PhoneRefusal, done earlier: [ScreenShades] = [], changed: Bool = false) async throws -> PhoneStepsOutcome {
+        noteRefusal(refusal)
         try await settle(afterMoving: false)
-        return PhoneStepsOutcome(done: done, refusal: refusal, unheard: false, changed: changed, picture: try show())
+        return PhoneStepsOutcome(done: earlier.count, refusal: refusal, unheard: false, changed: changed, picture: try show(), before: earlier)
     }
 
     private func turn(_ page: HandOrder, awayFrom before: ScreenShades) async throws -> Bool {
@@ -484,17 +544,17 @@ public actor PhoneErrand {
         while over == nil, watch.confirmedAt <= asked, time.now - asked < Self.newerPictureWithin { await time.pause(Self.glance) }
     }
 
-    private func settle(afterMoving: Bool) async throws {
+    private func settle(afterMoving: Bool, calmFor: TimeInterval = settledFor) async throws {
         watchingOwner = false
         let began = time.now
         defer { if ready { times.add(.wait, time.now - began) } }
-        let since = afterMoving ? began : began - Self.settledFor
+        let since = afterMoving ? began : began - calmFor
         if afterMoving { watch.startOver() }
         while true {
             try stillOn()
             let seen = watch.confirmedAt
             let stirred = watch.stirredAt
-            let quiet = seen - max(stirred, since) >= Self.settledFor
+            let quiet = seen - max(stirred, since) >= calmFor
             let sure = !afterMoving || stirred > since || seen - since >= Self.nothingHappensFor
             if quiet, sure { return }
             let waited = time.now - began
@@ -510,6 +570,7 @@ public actor PhoneErrand {
         pictureNumber += 1
         let next = PhonePicture(id: pictureNumber, frame: frame)
         picture = next
+        shownAt = time.now
         watch.forgetDrag()
         watchingOwner = true
         return next

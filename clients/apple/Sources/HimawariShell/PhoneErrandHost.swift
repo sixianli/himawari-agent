@@ -11,6 +11,7 @@ import UIKit
 @MainActor
 final class PhoneErrandHost: PhoneErrandRunning {
     private static let routeName = "phone-errand-route.json"
+    private static let pathsName = "phone-errand-paths.json"
     private static let comeBackId = "phone-errand.come-back"
     private static let newsId = "phone-errand.news"
     private static let comesBackWithin: TimeInterval = 120
@@ -65,7 +66,9 @@ final class PhoneErrandHost: PhoneErrandRunning {
         handBack = nil
         Self.takeBackNews()
         let again = share.isOn
-        let sitting = PhoneErrandSitting(task: task, server: server, share: share) { [weak self] board in
+        let sitting = PhoneErrandSitting(task: task, server: server, share: share, paths: paths) { [store] book in
+            try? store.write(Self.pathsName, try? JSONEncoder().encode(book))
+        } isProven: { [weak self] board in
             self?.route.handIsProven(at: Date(), appVersion: version, boardVersion: board) ?? false
         } comesBack: { [weak self] in
             await self?.waitUntilOnScreen(before: task.expiry) ?? false
@@ -147,6 +150,10 @@ final class PhoneErrandHost: PhoneErrandRunning {
         set { try? store.write(Self.routeName, try? JSONEncoder().encode(newValue)) }
     }
 
+    private var paths: PhoneRouteBook {
+        store.read(Self.pathsName).flatMap { try? JSONDecoder().decode(PhoneRouteBook.self, from: $0) } ?? PhoneRouteBook()
+    }
+
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "0"
@@ -185,6 +192,8 @@ private final class PhoneErrandSitting {
     private let task: PhoneErrandTask
     private let server: any PhoneErrandServer
     private let share: ScreenShare
+    private let paths: PhoneRouteBook
+    private let keepPaths: @Sendable (PhoneRouteBook) -> Void
     private let isProven: @MainActor (String?) -> Bool
     private let comesBack: @MainActor () async -> Bool
     private let window = OwnWindow()
@@ -204,12 +213,16 @@ private final class PhoneErrandSitting {
         task: PhoneErrandTask,
         server: any PhoneErrandServer,
         share: ScreenShare,
+        paths: PhoneRouteBook,
+        keepPaths: @escaping @Sendable (PhoneRouteBook) -> Void,
         isProven: @escaping @MainActor (String?) -> Bool,
         comesBack: @escaping @MainActor () async -> Bool
     ) {
         self.task = task
         self.server = server
         self.share = share
+        self.paths = paths
+        self.keepPaths = keepPaths
         self.isProven = isProven
         self.comesBack = comesBack
     }
@@ -259,10 +272,10 @@ private final class PhoneErrandSitting {
             await PhoneErrandActivities.tell(PhoneErrandWords.share)
             recorder = try await timed(.share) { try await share.ask(within: limit) }
         }
-        return await look(with: errand, through: recorder)
+        return await look(with: errand, through: recorder, on: face)
     }
 
-    private func look(with errand: PhoneErrand, through recorder: ScreenRecorder) async -> PhoneLookUpReport {
+    private func look(with errand: PhoneErrand, through recorder: ScreenRecorder, on face: ScreenFace) async -> PhoneLookUpReport {
         let seconds = max(0, task.seconds(from: Date()))
         await PhoneErrandActivities.tell(PhoneErrandWords.opening(task.app), watching: true)
         await left?()
@@ -279,7 +292,18 @@ private final class PhoneErrandSitting {
         }
         defer { feeding.cancel() }
         let eyes = PhoneErrandEyes(actionId: task.id, server: server, times: times) { ($0 as? RecordedScreen)?.picture() }
-        let look = PhoneLookUp(errand: errand, eyes: eyes, time: time, proven: proven) { await PhoneErrandActivities.tell($0, watching: true) }
+        let door = PhoneLinkDoor(link: task.link) { link in
+            guard await UIApplication.shared.applicationState == .active else { return false }
+            return await UIApplication.shared.open(link, options: [.universalLinksOnly: true])
+        }
+        let look = PhoneLookUp(
+            errand: errand,
+            eyes: eyes,
+            routes: PhoneRoutes(paths, app: task.app, face: face, save: keepPaths),
+            app: PhoneAppToOpen(name: task.app, note: PhoneErrandWords.opening(task.app), door: door),
+            time: time,
+            proven: proven
+        ) { await PhoneErrandActivities.tell($0, watching: true) }
         return await look.run(until: time.now + seconds)
     }
 

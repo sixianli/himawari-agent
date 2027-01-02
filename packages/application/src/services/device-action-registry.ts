@@ -34,6 +34,7 @@ import {
   PHONE_ERRAND_ACTION,
   PHONE_ERRAND_APP_CHARACTERS,
   PHONE_ERRAND_GOAL_CHARACTERS,
+  PHONE_ERRAND_LINK_CHARACTERS,
   PHONE_ERRAND_MINUTES_AT_MOST,
   phoneErrandTold,
 } from "./phone-errand.js";
@@ -802,6 +803,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
         maximum: PHONE_ERRAND_MINUTES_AT_MOST,
       },
       again: { type: "boolean", required: false },
+      link: text(PHONE_ERRAND_LINK_CHARACTERS, false),
     },
     target: null,
     actionKind: "READ",

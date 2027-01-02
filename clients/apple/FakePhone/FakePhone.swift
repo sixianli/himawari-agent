@@ -61,6 +61,10 @@ struct PhoneManners {
     var ignoresHome = false
     var aimsOff = 0.0
     var quietWhenStill = false
+    var targetMovesDown = 0.0
+    var payBesideFrom: Int?
+    var wordGoneFrom: Int?
+    var searchFinds = "示例外卖"
 }
 
 extension HandOrder {
@@ -97,6 +101,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
     var recordingStalls = false
     var changesLate = false
     var popsAfterTyping = false
+    var offered: [PhoneRoute] = []
     var fingerScroll: (began: TimeInterval, speed: Double)?
     private var onHome = false
     private var inHimawari = true
@@ -105,12 +110,17 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
     private var touchedHere: [ScreenSpot] = []
     private(set) var homePresses = 0
     private var opening: TimeInterval?
+    private var searching = false
+    private var searched = ""
     private var homePage = 0
     private var slidingFrom: (scene: Scene, began: TimeInterval)?
     private var pending: (scene: Scene, at: TimeInterval)?
     private var delivered: TimeInterval = 0
     private var waiting: [(arrives: TimeInterval, frame: FakeFrame)] = []
     private var dice: Dice
+    private var pages: Dice
+    private var repainted = 0
+    private var keyboard = false
     private var sceneCount = 1
     private var given: String?
     private var closing: (from: [UInt8], began: TimeInterval)?
@@ -121,9 +131,57 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
     init(_ manners: PhoneManners = PhoneManners(), seed: UInt64 = 7) {
         self.manners = manners
         dice = Dice(seed: seed)
+        pages = Dice(seed: seed + 1)
         sheetUntil = 1000 + manners.sheetLasts
         homes = (0 ..< 2).map { Self.home(page: $0) }
-        scene = Self.scene(1, look: .list, dice: &dice, field: manners.field)
+        scene = Self.scene(1, look: .list, dice: &pages, field: manners.field)
+        scene = moved(scene)
+    }
+
+    private static let searchField = Place(x: 20, y: 520, width: 353, height: 44)
+    private static let searchRow = Place(x: 20, y: 110, width: 353, height: 44)
+
+    private func moved(_ scene: Scene) -> Scene {
+        let number = scene.number
+        let pays = manners.payBesideFrom.map { number >= $0 } ?? false
+        guard manners.targetMovesDown != 0 || pays || manners.wordGoneFrom != nil else { return scene }
+        var target = scene.target
+        target.y += manners.targetMovesDown
+        var pixels = scene.base
+        if manners.targetMovesDown != 0 {
+            let down = Int(manners.targetMovesDown)
+            Self.fill(&pixels, Place(x: 0, y: 100, width: Double(Self.width), height: manners.targetMovesDown), scene.look == .dark ? 24 : 250)
+            for y in 100 + down ..< Self.height {
+                for x in 0 ..< Self.width { pixels[y * Self.width + x] = scene.base[(y - down) * Self.width + x] }
+            }
+        }
+        if manners.wordGoneFrom.map({ number >= $0 }) == true { Self.fill(&pixels, target, 210) }
+        if pays { Self.pattern(&pixels, Self.payPlace(beside: target), seed: 77) }
+        return Scene(number: number, look: scene.look, target: target, base: pixels)
+    }
+
+    private static func payPlace(beside target: Place) -> Place {
+        Place(x: target.x > 200 ? target.x - 76 : target.x + target.width + 16, y: target.y, width: 60, height: 40)
+    }
+
+    func words() -> [ScreenWord] {
+        func word(_ text: String, _ place: Place) -> ScreenWord {
+            ScreenWord(text: text, box: ScreenBox(
+                left: max(0, place.x / Double(Self.width)),
+                top: place.y / Double(Self.height),
+                right: min(1, (place.x + place.width) / Double(Self.width)),
+                bottom: (place.y + place.height) / Double(Self.height)
+            ))
+        }
+        if onHome {
+            guard searching else { return [] }
+            return [word(searched, Self.searchField)] + (searched == manners.searchFinds ? [word(searched, Self.searchRow)] : [])
+        }
+        var seen = [word("标题 \(scene.number)", Place(x: 120, y: 70, width: 150, height: 18))]
+        if manners.wordGoneFrom.map({ scene.number >= $0 }) != true { seen.append(word("入口 \(scene.number)", scene.target)) }
+        if manners.payBesideFrom.map({ scene.number >= $0 }) == true { seen.append(word("立即支付", Self.payPlace(beside: scene.target))) }
+        if alert { seen.append(word("要开通知吗", Place(x: 90, y: 360, width: 210, height: 60))) }
+        return seen
     }
 
     func pause(_ seconds: TimeInterval) async {
@@ -132,6 +190,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             now = min(until, now + 0.025)
             if let opening, now >= opening {
                 onHome = false
+                searching = false
                 self.opening = nil
             }
             if let pending, now >= pending.at {
@@ -162,6 +221,13 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
         given = drawn?.key
     }
 
+    func pushTargetDown(_ points: Double) {
+        manners.targetMovesDown = points
+        scene = moved(scene)
+        repainted += 1
+        manners.targetMovesDown = 0
+    }
+
     func leaveHimawari(forHome: Bool) {
         onHome = forHome
         inHimawari = false
@@ -182,7 +248,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
 
     func nextScene() {
         sceneCount += 1
-        scene = Self.scene(sceneCount, look: Look.allCases[sceneCount % 3], dice: &dice, field: manners.field)
+        scene = Self.scene(sceneCount, look: Look.allCases[sceneCount % 3], dice: &pages, field: manners.field)
     }
 
     func carryOut(_ order: HandOrder) async -> HandReply {
@@ -197,12 +263,16 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             press(spot.x * Double(Self.width), spot.y * Double(Self.height))
         case .hold:
             touches += 1
+        case let .swipe(from, to, _) where onHome && from.x == to.x && from.y < to.y:
+            searching = true
+            searched = ""
         case let .swipe(from, to, _):
             if onHome, homePage == (from.x > to.x ? 0 : 1) {
                 pageSlide = (homePage, now)
                 homePage = 1 - homePage
             }
         case let .type(text):
+            if searching { searched += text }
             typed += manners.garblesText ? String(text.dropLast()) + "?" : text
             if popsAfterTyping { alert = true }
         case .home:
@@ -210,11 +280,15 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             if !manners.ignoresHome, now >= sheetUntil {
                 if !onHome { closing = (scene.base, now) }
                 onHome = true
+                searching = false
                 inHimawari = false
                 homePage = 0
             }
         case .enter:
-            break
+            guard manners.field, !onHome, !typed.isEmpty else { break }
+            manners.field = false
+            sceneCount += 1
+            pending = (moved(Self.scene(sceneCount, look: Look.allCases[sceneCount % 3], dice: &pages, field: false)), now + manners.opensAfter)
         }
         await pause(0.05)
         return manners.losesReply ? .silent : .done
@@ -229,6 +303,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
         }
         guard !manners.ignoresTaps else { return }
         if onHome {
+            if searching, !(searched == manners.searchFinds && Self.searchRow.holds(x, y)) { return }
             opening = now + manners.opensAfter
             return
         }
@@ -237,9 +312,12 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             return
         }
         hits += 1
-        guard !manners.field else { return }
+        guard !manners.field else {
+            keyboard = true
+            return
+        }
         sceneCount += 1
-        let next = Self.scene(sceneCount, look: Look.allCases[sceneCount % 3], dice: &dice, field: false)
+        let next = moved(Self.scene(sceneCount, look: Look.allCases[sceneCount % 3], dice: &pages, field: false))
         pending = (next, now + manners.opensAfter + manners.opensAfterJitter * dice.next())
     }
 
@@ -252,12 +330,18 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
         let caret = manners.field && Int(now * 2) % 2 == 0
         let sweep = inHimawari ? Int(now * 20) % 32 : 0
         let left = closing.map { min(1, (now - $0.began) / 0.3) } ?? 1
-        let key = "\(left) \(sweep) \(onHome) \(homePage) \(page) \(scene.number) \(slide) \(turn) \(show) \(scrolled) \(alert) \(banner) \(call) \(sideways) \(caret) \(typed.count) \(changesLate)"
+        let key = "\(left) \(sweep) \(onHome) \(homePage) \(page) \(scene.number) \(slide) \(turn) \(show) \(scrolled) \(alert) \(banner) \(call) \(sideways) \(repainted) \(keyboard) \(searching) \(searched) \(caret) \(typed.count) \(changesLate)"
         if let drawn, drawn.key == key { return drawn.shades }
         var pixels: [UInt8]
         if onHome {
             pixels = Self.slid(homes[homePage].base, over: homes[pageSlide?.from ?? homePage].base, by: page, leftwards: homePage == 1)
             if let closing, left < 1 { pixels = Self.slid(pixels, over: closing.from, by: left, leftwards: true) }
+            if searching {
+                for at in pixels.indices { pixels[at] /= 3 }
+                Self.fill(&pixels, Self.searchField, 230)
+                Self.pattern(&pixels, Place(x: 30, y: 532, width: min(330, Double(searched.count) * 14), height: 20), seed: 5)
+                if searched == manners.searchFinds { Self.pattern(&pixels, Self.searchRow, seed: 6) }
+            }
         } else if let slidingFrom, slide < 1 {
             pixels = Self.slid(scene.base, over: slidingFrom.scene.base, by: slide, leftwards: true)
         } else {
@@ -267,6 +351,7 @@ final class FakePhone: PhoneHand, PhoneTime, HimawariWindow, @unchecked Sendable
             if inHimawari { Self.fill(&pixels, Place(x: 20 + Double(sweep) * 10, y: 600, width: 40, height: 16), 120) }
             if changesLate { Self.pattern(&pixels, Place(x: 16, y: 300, width: 361, height: 120), seed: 99) }
             if manners.field {
+                if keyboard { Self.pattern(&pixels, Place(x: 0, y: 540, width: 393, height: 312), seed: 8, grain: 30) }
                 Self.pattern(&pixels, Place(x: 30, y: 210, width: min(330, Double(typed.count) * 14), height: 20), seed: 5)
                 if caret { Self.fill(&pixels, Place(x: 200, y: 205, width: 2, height: 24), 20) }
             }

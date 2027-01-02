@@ -132,6 +132,8 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
     );
     if (typeof seen === "string") return { kind: seen };
     const { decision, checkFirst } = seen;
+    if (decision.kind === "follow")
+      this.#options.said?.(task.record.runId, task.record.toolCallId, decision.note);
     if (decision.kind !== "steps") return { kind: "decided", decision };
     if (checkFirst) {
       const checked = await this.#ask(
@@ -226,7 +228,7 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
       ? (record.value["errands"] as JsonObject[])
       : [];
     if (kept.some((errand) => errand["actionId"] === actionId)) return;
-    const { refusals, start, times, sharing, ...rest } = numbers;
+    const { refusals, start, times, sharing, shortcuts, ...rest } = numbers;
     const thinking = this.#thinking.get(actionId);
     const errand: JsonObject = {
       actionId,
@@ -236,6 +238,7 @@ export class ProductionPhoneErrands implements DevicePhoneErrands {
       ...(start === undefined ? {} : { start: { ...start } }),
       ...(times === undefined ? {} : { times: { ...times } }),
       ...(sharing === undefined ? {} : { sharing: { ...sharing } }),
+      ...(shortcuts === undefined ? {} : { shortcuts: { ...shortcuts } }),
       ...(thinking === undefined ? {} : { modelMs: Math.round(thinking) }),
     };
     const value: JsonObject = { errands: [...kept, errand].slice(-PHONE_ERRANDS_COUNTED) };

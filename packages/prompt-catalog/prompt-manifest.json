@@ -1845,14 +1845,19 @@
     "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
   },
   "phone-errand.eye": {
-    "sha256": "864a8c38904055b227668c90dc6874f76b4b581f291d77c5362bd37f108b73bb",
+    "sha256": "401a5860d17073182316f21e5d0f312fa91cb79d730eb964c99d242ab2d98148",
     "changedIn": "ADR 0453",
-    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
+    "reason": "走过的路手机自己照走、先试直达链接，少停下来问模型（ADR 0453 第四步）"
+  },
+  "phone-errand.routes": {
+    "sha256": "bfcd952ac789026bbe1cf80b3517b4e289e7fd9ac1f3e9639bbb5dcef14dfe0f",
+    "changedIn": "ADR 0453",
+    "reason": "走过的路手机自己照走、先试直达链接，少停下来问模型（ADR 0453 第四步）"
   },
   "phone-errand.words": {
-    "sha256": "37570a6a072871b07c9fdc6dd9d83280471a0ef4a4844d2a66d4c5028c249818",
-    "changedIn": "ADR 0432",
-    "reason": "没有接口、网页也办不了的 App，让 Himawari 看着手机画面、经小板子替用户点，先只看只查"
+    "sha256": "7eb0c5ef2c4e9a3e7cda48ef899f9c0c4c7f27978cf954eb86afdb396d9da419",
+    "changedIn": "ADR 0453",
+    "reason": "走过的路手机自己照走、先试直达链接，少停下来问模型（ADR 0453 第四步）"
   },
   "phone.agreement-question": {
     "sha256": "bc40dfd379009c8d964316a14575e88c77976288708ed4df3e408822fb30830c",
@@ -4860,9 +4865,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "83ecce3899ba6ec823a83427b444de76e6aa13d9d5ece08a6a05adec36c43833",
+    "sha256": "c0130b767cc3648b16857ab73754093002593459ea9f606eaf199ecd2594a41f",
     "changedIn": "ADR 0453",
-    "reason": "手机办事一路办到只差付款的那一页，加购物车前单独再看一眼（ADR 0453 第三步）"
+    "reason": "走过的路手机自己照走、先试直达链接，少停下来问模型（ADR 0453 第四步）"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",
