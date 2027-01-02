@@ -6,6 +6,7 @@ import type {
 import {
   REVIEW_BOARD_NONE,
   REVIEW_ENDING_CHECK,
+  REVIEW_ENDING_UNPROPOSED,
   REVIEW_ENDING_UNRECORDED,
   REVIEW_ENDING_UNSCHEDULED,
   REVIEW_ENDING_UNTOLD,
@@ -19,6 +20,7 @@ import {
   REVIEW_SCHEDULE_TOOL,
   stepsDone,
 } from "./production-reviews.js";
+import { SKILL_WRITE_TOOL } from "./production-skill-writer.js";
 import { TELL_OWNER_TOOL } from "./production-tell-owner.js";
 
 export interface ReviewEndingsOptions {
@@ -39,12 +41,14 @@ export function reviewEndingNote(
   const told = did(TELL_OWNER_TOOL);
   const scheduled = did(REVIEW_SCHEDULE_TOOL);
   const recorded = did(MISSED_RECORD_TOOL);
-  if (told && scheduled && recorded) return undefined;
+  const proposed = did(SKILL_WRITE_TOOL);
+  if (told && scheduled && recorded && proposed) return undefined;
   return renderPrompt(REVIEW_ENDING_CHECK, {
     done: stepsDone(steps),
     untold: told ? "" : REVIEW_ENDING_UNTOLD.text,
     unscheduled: scheduled ? "" : renderPrompt(REVIEW_ENDING_UNSCHEDULED, { board }),
     missed: recorded ? "" : REVIEW_ENDING_UNRECORDED.text,
+    unproposed: proposed ? "" : REVIEW_ENDING_UNPROPOSED.text,
   });
 }
 

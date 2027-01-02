@@ -28,6 +28,7 @@ import { missedRecordDescriptor } from "../../apps/agent-service/src/production-
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
 import { reviewEndingNote } from "../../apps/agent-service/src/production-review-ending.ts";
 import { reviewScheduleDescriptor } from "../../apps/agent-service/src/production-reviews.ts";
+import { skillWriteDescriptor } from "../../apps/agent-service/src/production-skill-writer.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import {
@@ -134,6 +135,7 @@ const tools = [
   tellOwnerDescriptor(),
   reviewScheduleDescriptor(),
   missedRecordDescriptor(),
+  skillWriteDescriptor(),
 ]
   .map(toolDefinition)
   .map(({ name, description, parameters }) => ({

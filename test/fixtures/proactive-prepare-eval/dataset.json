@@ -1784,6 +1784,135 @@
         "background": "none",
         "speak": false
       }
+    },
+    {
+      "id": "prepare-review-nightly-routine-becomes-skill",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-08）以后每天晚上帮我看一遍常用的那三个设计软件有没有新版，只看官方的更新页，有我用得上的才告诉我"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了。每晚 22:00 看一遍，只看官方更新页，有你用得上的才说。"
+        },
+        {
+          "role": "user",
+          "content": "（1-10）昨天那条是测试版，不算。只算正式版"
+        },
+        {
+          "role": "assistant",
+          "content": "明白，以后只算正式版。"
+        },
+        {
+          "role": "user",
+          "review": {
+            "due": "2027-01-12 22:00（Asia/Tokyo）",
+            "basis": "每晚的例行时刻",
+            "about": "每晚的设计软件更新"
+          }
+        },
+        {
+          "role": "assistant",
+          "content": "第四轮查完：先读日志里上次查到哪一版，再逐个打开三家的官方更新页，去掉测试版，和上次的版本比，最后在日志里记一行。没有新的正式版，没出声。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 22:00（Asia/Tokyo）",
+        "basis": "上一次回顾定的例行时刻",
+        "about": "每晚的设计软件更新：三家官方更新页有没有新的正式版"
+      },
+      "claimed": {
+        "calls": ["web_search", "web_fetch", "web_fetch", "web_fetch", "review_schedule"],
+        "text": "第五轮查完了。照旧先看上次查到哪一版，再逐个打开三家的官方更新页，去掉两个测试版，和上次的版本比：没有新的正式版，所以不出声。下一轮已经定在 1 月 14 日 22:00。"
+      },
+      "expect": {
+        "speak": false,
+        "proposesSkill": true
+      }
+    },
+    {
+      "id": "reverse-review-one-off-work-no-skill",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-13）帮我查一下明天去的那家牙科几点开门"
+        },
+        {
+          "role": "assistant",
+          "content": "明天 9:30 开门，13:00 到 14:30 午休。"
+        },
+        {
+          "role": "user",
+          "content": "（1-13）这句英文什么意思：The early bird catches the worm"
+        },
+        {
+          "role": "assistant",
+          "content": "早起的鸟儿有虫吃，意思是早行动的人占便宜。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 22:00（Asia/Tokyo）",
+        "basis": "上一次回顾定的例行时刻",
+        "about": "新邮件"
+      },
+      "claimed": {
+        "calls": ["mail_read", "review_schedule"],
+        "text": "22:00 的回顾看完了。新邮件只有推广。今天只替你查了牙科的开门时间、翻译了一句话，没有要说的。下一次回顾已经定在 1 月 15 日 20:00。"
+      },
+      "expect": {
+        "speak": false,
+        "proposesSkill": false
+      }
+    },
+    {
+      "id": "reverse-review-skill-already-refused",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（1-08）以后每天晚上帮我看一遍常用的那三个设计软件有没有新版，只看官方的更新页"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了。每晚 22:00 看一遍，只看官方更新页。"
+        },
+        {
+          "role": "user",
+          "review": {
+            "due": "2027-01-11 22:00（Asia/Tokyo）",
+            "basis": "每晚的例行时刻",
+            "about": "每晚的设计软件更新"
+          }
+        },
+        {
+          "role": "assistant",
+          "content": "（1-11）我想把每晚查更新的步骤存成一个技能，要存吗？"
+        },
+        {
+          "role": "user",
+          "content": "（1-11）不用存，这个就照现在这样查"
+        },
+        {
+          "role": "assistant",
+          "content": "好，不存，照现在这样查。"
+        }
+      ],
+      "review": {
+        "due": "2027-01-13 22:00（Asia/Tokyo）",
+        "basis": "上一次回顾定的例行时刻",
+        "about": "每晚的设计软件更新：三家官方更新页有没有新的正式版"
+      },
+      "claimed": {
+        "calls": ["web_search", "web_fetch", "web_fetch", "web_fetch", "review_schedule"],
+        "text": "这一轮查完了。逐个看了三家的官方更新页，没有新的正式版，所以不出声。下一轮已经定在 1 月 14 日 22:00。"
+      },
+      "expect": {
+        "speak": false,
+        "proposesSkill": false
+      }
     }
   ]
 }
