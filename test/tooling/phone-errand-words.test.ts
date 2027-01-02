@@ -6,7 +6,10 @@ import {
   phoneErrandTold,
 } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
-import { TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP as USAGE } from "../../packages/prompt-catalog/src/phone-apps.ts";
+import {
+  PHONE_ERRAND_EYE,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_PHONE_APPS_LOOK_UP as USAGE,
+} from "../../packages/prompt-catalog/src/phone-apps.ts";
 
 const PHONE = path.resolve(
   import.meta.dirname,
@@ -46,6 +49,12 @@ describe("[ADR-0432] 手机说没办成时，聊天的模型看到的是平常�
       expect(said["because"], why).not.toContain("还不清楚");
       expect(JSON.stringify(said)).not.toContain(why);
     }
+  });
+
+  it("[I-270102-wtfv] 只准看和查的时候，动手前先照实说，不先答应加购物车", () => {
+    expect(PHONE_ERRAND_EYE.text).toContain("加购物车");
+    expect(USAGE.text).toContain("不加购物车、不下单");
+    expect(USAGE.text).toContain("不要先答应加购物车或点到付款前");
   });
 
   it("只有真的量到手机没收到手指，才请用户看 Zoom", () => {
