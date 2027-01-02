@@ -15,6 +15,7 @@ on:
       - clients/apple/Sources/HimawariShell/PhoneAppsHere.swift
       - clients/apple/Sources/HimawariShell/PhoneErrandHost.swift
       - clients/apple/Sources/HimawariShell/ScreenRecorder.swift
+      - clients/apple/Sources/HimawariShell/ScreenShare.swift
       - clients/apple/Sources/HimawariShell/SightScreen.swift
       - clients/apple/Sources/HimawariShell/VoiceCallHost.swift
       - clients/apple/scripts/iphone-release-build.sh
