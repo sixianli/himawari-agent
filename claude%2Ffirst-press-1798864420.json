@@ -10,7 +10,8 @@
   "incidents": [],
   "reverts": [],
   "settledRuns": [
-    "53248855323"
+    "53248855323",
+    "53250779287"
   ],
   "current": {
     "base": null,
@@ -35,9 +36,9 @@
         "units": [
           "build"
         ],
-        "state": "running",
-        "run": "53250779287",
-        "failures": 1,
+        "state": "dropped",
+        "run": null,
+        "failures": 2,
         "results": null
       },
       {
@@ -48,6 +49,15 @@
         ],
         "state": "waiting",
         "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
+        "state": "running",
+        "run": "53250779287",
         "failures": 0,
         "results": null
       }
