@@ -6,7 +6,6 @@ approved_version: "e44643241ef1"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWC4cSoZVw8BoqWXxU745qR"
 approved_at: "2027-01-01T03:33:12Z"
 approved_choice: "同意，按方案做"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.md"
@@ -159,5 +158,5 @@ verified_at: 2fd608c4d5f3c7067fc5926a01bfb975b81c082b
 | 7 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「triesAgainBeforeSayingThatItStopped」「plansTheWarningBeforeItCanBeSuspended」；`clients/apple/Tests/HimawariListenUITests/StandbyCommandCenterTests.swift`「askedToTalkBeforeTheAppIsSetUpItWaitsForIt」。锁屏时能不能用系统动作打开麦克风：真机未验 |  |
 | 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「neverMakesMusicWorse」。真机未验 |  |
 | 9 | 已做 | `clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「lowPowerNeverCutsACallShort」「saysSoWhenItMayNotUseTheMicrophone」；`clients/apple/Tests/HimawariListenUITests/StandbyCommandCenterTests.swift`「everyReasonStandbyStoppedHasItsOwnWords」。耗电真机未验 |  |
-| 10 | 没做 | 三种场景分开量，没过线写“还不灵”，数字由 App 自己传回；由编码线程做 | 2027-01-31 |
+| 10 | 已做 | 考试（2027-01-02，电脑上，没拿来训练过的录音）：24.2 小时别人说话，乱醒 0 次；每种场景 800 句合成的喊声，戴耳机 95.0%（过线，打开），桌上 88.8%、兜里 79.3%（没过线，写“还不灵”）；从名字说完到认出来，中位 0.10 秒。成绩写在 `clients/apple/Sources/HimawariListenEngine/Resources/name-ear.json`，没过线就不说灵：`clients/apple/Tests/HimawariCoreTests/StandbyTests.swift`「saysASceneIsNotReliableWhenItFailedTheExam」；真手机上的数字由 App 自己传回：同文件「sendsOnlyNumbersAndForgetsWhatTheServerTook」、`test/integration/standby-facts.test.ts`。真机未验 |  |
 | 11 | 已做 | `npm run check:expensive-models`；服务器没有新的模型调用；认名字的小模型在云端容器里用合成声音和公开的杂音训练，没有花钱 |  |

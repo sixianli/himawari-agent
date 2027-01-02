@@ -1,7 +1,7 @@
 Name ear: small networks that only hear the word "Himawari"
 
 Files
-- name-ear-1.bin, name-ear-2.bin (weights; they have to agree)
+- name-ear-1.bin, name-ear-2.bin, name-ear-3.bin (weights; they have to agree)
 - name-ear.json (the line they have to cross and its exam results)
 
 Trained from scratch for this app. No weights were copied from another model.
