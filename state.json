@@ -1350,10 +1350,66 @@
         "units": [
           "audit:9/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53284168509",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:9/12",
+            "state": "failed",
+            "scenes": [
+              "19-senses-4-detail",
+              "next-19-chat-photo-offline",
+              "next-24-password-card-by-hand",
+              "next-24-password-card-page",
+              "voice-11-long-call",
+              "voice-7-lock-screen"
+            ],
+            "unfinished": [],
+            "left": [
+              "19-settings-more-2-permission-primer",
+              "19-settings-more-3-permission-denied",
+              "23-listen-1",
+              "23-listen-1b",
+              "23-listen-2",
+              "23-listen-3",
+              "23-listen-3b",
+              "23-listen-4"
+            ],
+            "seconds": {
+              "voice-6-reconnecting": 67,
+              "voice-7-lock-screen": 86,
+              "voice-8-thinking": 49,
+              "voice-9-told-to-leave": 79,
+              "voice-11-long-call": 148,
+              "voice-12-camera": 45,
+              "voice-13-screen": 42,
+              "next-24-chat-password": 64,
+              "next-24-chat-password-held": 59,
+              "next-24-chat-password-inside": 77,
+              "next-24-chat-password-card": 61,
+              "next-24-password-card-page": 110,
+              "next-24-password-card-by-hand": 148,
+              "next-24-chat-password-for-file": 72,
+              "next-31-chat-password-for-file-saved": 66,
+              "next-31-chat-password-for-file-unfit": 67,
+              "next-24-chat-password-for-vault": 78,
+              "next-19-chat-photo-sending": 47,
+              "next-19-chat-photo-offline": 65,
+              "19-senses-1-overview": 72,
+              "19-senses-2-intro": 44,
+              "19-senses-4-detail": 93,
+              "19-senses-5-denied": 35,
+              "19-senses-7-calendar-off": 34,
+              "19-senses-8-health": 42,
+              "19-senses-9-health-off": 37,
+              "19-senses-10-health-used": 131,
+              "17-today-more-2-detail": 52,
+              "17-today-more-3-detail-face-id": 54,
+              "17-today-more-1-approvals": 39
+            }
+          }
+        ],
         "scenes": [
           "voice-6-reconnecting",
           "voice-7-lock-screen",
@@ -6569,7 +6625,8 @@
     "53279778799",
     "53278949137",
     "53283472380",
-    "53284449446"
+    "53284449446",
+    "53284168509"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
