@@ -4602,6 +4602,9 @@ report("queued", `SELECT o.created_at AS queued_at, a.updated_at AS settled_at, 
 report("held_back_by_utc_day", `SELECT substr(o.created_at, 1, 10) AS day, o.kind, count(*) AS n
   FROM web_push_outbox o JOIN web_push_attempts a ON a.owner_id = o.owner_id AND a.agent_id = o.agent_id AND a.source_key = o.source_key
   WHERE a.status = 'suppressed' GROUP BY 1, 2 ORDER BY 1, 2`);
+report("system_line", `SELECT m.committed_at AS said_at, m.thread_id IN (SELECT thread_id FROM main_threads) AS in_main,
+    m.message_status AS status, CASE WHEN m.internal = 1 THEN 'hidden' ELSE 'shown' END AS seen
+  FROM thread_messages m WHERE m.id LIKE 'message:notice:%' ORDER BY m.committed_at`);
 JS
   ) 2>&1
   "$journalctl_bin" -u "$unit" --since "14 days ago" --no-pager -q -o cat 2>/dev/null \
