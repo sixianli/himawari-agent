@@ -139,6 +139,16 @@ extension AccessibilityAuditTests {
         XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "", identifier: "", barTitle: ""), "a bar without a title proves nothing")
     }
 
+    func testWordsAreOnlyTrustedWhenTheySpellTheWholeName() {
+        let button = box(at: (295, 467), (76, 99))
+        let name = SeenWords.Word(text: "白 狐狸", frame: box(at: (312, 546), (42, 16)))
+        let neighbour = SeenWords.Word(text: "小猫", frame: box(at: (212, 546), (28, 16)))
+        XCTAssertEqual(SeenWords.lines(spelling: "白狐狸", in: button, among: [neighbour, name]), [box(at: (310, 544), (46, 20))])
+        XCTAssertNil(SeenWords.lines(spelling: "白狐狸，正在用", in: button, among: [name]), "words too pale to be read must keep the button failing")
+        XCTAssertNil(SeenWords.lines(spelling: "白狐狸", in: button, among: [neighbour]), "a name nobody can see must keep the button failing")
+        XCTAssertNil(SeenWords.lines(spelling: "", in: button, among: []), "a button without a name proves nothing")
+    }
+
     func testOnlyWordsOutsideTheStatusBarAndWithoutANameCountAsUnread() {
         let bar = box(at: (0, 0), (402, 54))
         let clock = SeenWords.Word(text: "4:11", frame: box(at: (63, 24), (33, 15)))

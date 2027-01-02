@@ -61,6 +61,11 @@ struct ScreenPixels {
         }.min()
     }
 
+    func weakestMark(inEveryOneOf frames: [CGRect]) -> Double? {
+        let each = frames.map { weakestMark(in: $0, ignoringEdges: false) }
+        return each.contains(nil) ? nil : each.compactMap { $0 }.min()
+    }
+
     private func isPatch(_ mark: Mark) -> Bool {
         CGFloat(min(mark.width, mark.height)) >= Self.patchSide * scale
             && isSolid(mark)

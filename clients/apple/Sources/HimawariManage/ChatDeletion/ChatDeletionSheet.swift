@@ -152,7 +152,7 @@ public struct ChatDeletionSheet: View {
                 if store.deleting {
                     ProgressView()
                 } else {
-                    Text(M.deletionConfirm).fontWeight(.semibold).foregroundStyle(Color.hmDanger)
+                    Text(M.deletionConfirm).fontWeight(.semibold).foregroundStyle(Color.hmDangerOnGlass)
                 }
             }
             .disabled(!ready || store.deleting || store.counting)
