@@ -2603,7 +2603,7 @@ for line in sys.stdin:
         continue
     if event["event"] != "sqlite.checkpoint":
         days[event["timestamp"][:13]].append((stuck, took))
-    if took >= 1000:
+    if took >= 1000 or stuck:
         during = [unit.removesuffix(".service") + "+" + str(round(ended - start)) + "s" for unit, start, end in ran if start <= ended and end >= ended - took / 1000]
         long.append("at=%s kind=%s ms=%d operation=%s waitingIn=%s ioPressure10s=%s dirtyKb=%s running=%s" % (event["timestamp"], KINDS[event["event"]], took, name(event.get("operation")), plain(",".join(map(str, event.get("waitingIn") or []))), plain(event.get("ioPressure10s", "unknown")), plain(event.get("dirtyKb", "unknown")), ",".join(during) or "none"))
 for hour, events in sorted(days.items()):
@@ -2627,6 +2627,18 @@ backup_report() {
   "$journalctl_bin" -t himawari-follow --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | follow_troubles OPS_BACKUP_FOLLOW_TROUBLES
   echo "OPS_BACKUP_FOLLOW_CHECKS lastHour $("$journalctl_bin" -t himawari-follow-check --since "1 hour ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^[A-Za-z_]+' | sort | uniq -c | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   slow_database
+  "$journalctl_bin" -t himawari-backup --since "4 days ago" --no-pager -q -o cat 2>/dev/null | "$python_bin" -I -c 'import json, re, sys
+for line in sys.stdin:
+    if not line.startswith("BACKUP_PASSED "):
+        continue
+    try:
+        ran = json.loads(line.split(" ", 1)[1])
+        if ran["uploadedBytes"] < 100e6 and not ran.get("steps"):
+            continue
+        steps = ",".join("%s:%.1fs/read%dMB/written%dMB" % (re.sub(r"[^A-Za-z]", "", name), step["seconds"], step["readMB"], step["writtenMB"]) for name, step in ran.get("steps", {}).items())
+        print("OPS_BACKUP_UPLOAD at=%s uploadedMB=%d seconds=%.1f steps=%s" % (re.sub(r"[^0-9TZ]", "", ran["backupId"].rpartition("-")[2]), ran["uploadedBytes"] / 1e6, ran["seconds"], steps or "unknown"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        continue' | tail -n 60
   "$journalctl_bin" -t himawari-backup --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep '^BACKUP_PASSED ' | tail -n 1 | "$python_bin" -I -c 'import json, re, sys
 line = sys.stdin.readline()
 try:

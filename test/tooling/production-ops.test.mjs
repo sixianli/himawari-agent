@@ -5220,7 +5220,8 @@ esac
       uploadedBytes: 4096,
       seconds: 12.5,
       listedButNotHere: ["/var/lib/himawari/release-cleanup"],
-      backupId: "secret dinner",
+      backupId: "secret dinner-20261129T184102000Z",
+      steps: { upload: { seconds: 3.2, readMB: 5, writtenMB: 7 } },
     };
     const restored = {
       newest: {
@@ -5286,6 +5287,9 @@ esac
       "OPS_BACKUP_FOLLOW_TROUBLES count=2 first=2027-01-01T09:00:01 last=2027-01-01T09:20:01 said=ERROR monitor error cannot write address 409",
       "OPS_BACKUP_FOLLOW_TROUBLES count=1 first=unknown last=unknown said=BACKUP_FOLLOW_PILED_UP a full copy is smaller",
     ]);
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_UPLOAD at=20261129T184102000Z uploadedMB=0 seconds=12.5 steps=upload:3.2s/read5MB/written7MB",
+    );
     expect(child.stdout).not.toContain("secretword");
     expect(child.stdout).toContain(
       "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra sources=/var/lib/himawari*,/etc/himawari* notBackedUp=1",
@@ -5389,6 +5393,7 @@ TEXT
     );
     expect(good.child.stdout.match(/OPS_BACKUP_SLOW_OPERATION .*/gu)).toEqual([
       "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T07:09:00.000Z kind=slow ms=1200 operation=unknown waitingIn=none ioPressure10s=unknown dirtyKb=unknown running=himawari-backup+30s",
+      "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T08:09:00.000Z kind=stuck ms=600 operation=runs.append waitingIn=none ioPressure10s=unknown dirtyKb=unknown running=none",
       "OPS_BACKUP_SLOW_OPERATION at=2026-12-31T09:09:00.000Z kind=stuck ms=1600 operation=runs.append waitingIn=D-jbd2_log-x1 ioPressure10s=31.5 dirtyKb=900 running=none",
     ]);
     expect(good.child.stdout).toContain('OPS_BACKUP_FOLLOW_PROOF {"lostSeconds": 4}');
