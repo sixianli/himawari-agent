@@ -92,5 +92,4 @@
 "access.openSettings" = "去设置打开";
 "access.openHealth" = "打开“健康”";
 "access.turnOn" = "打开";
-"access.drop" = "去掉";
 "access.systemAsksNext" = "点同意后，系统会问一次“%@”权限。";

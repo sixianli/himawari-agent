@@ -204,6 +204,7 @@ export interface DeviceActionOutcome {
   readonly state: DeviceActionState;
   readonly awaitingDevice?: boolean;
   readonly waitingAccess?: string;
+  readonly card?: string;
   readonly reason?: string;
   readonly evidence?: Readonly<Record<string, unknown>>;
   readonly brought?: DeviceActionBrought;
@@ -684,6 +685,7 @@ export class ProductionPerceptionTools {
           done: false,
           state: "waiting_access",
           device: target.id,
+          ...(outcome.card === undefined ? {} : { card: outcome.card }),
           note: renderPrompt(TOOL_RESULT_DEVICE_ACTION_WAITING_ACCESS, {
             name: outcome.waitingAccess,
           }),
@@ -711,6 +713,7 @@ export class ProductionPerceptionTools {
         done: outcome.state === "succeeded",
         state: outcome.state,
         device: target.id,
+        ...(outcome.card === undefined ? {} : { card: outcome.card }),
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
         note: deviceActionNote(outcome.state, outcome.awaitingDevice),

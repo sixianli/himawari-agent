@@ -463,7 +463,9 @@ export class SqliteDeviceActionOperations {
       const record = this.one(input, input.id);
       if (!record || record.state !== "waiting_owner") return record;
       const reason = !input.approved
-        ? "owner_denied"
+        ? input.withdrawn
+          ? "authorization_denied"
+          : "owner_denied"
         : record.ownerPresence && record.accessId === null && !input.ownerPresent
           ? "owner_presence_unproven"
           : record.expiresAt <= now

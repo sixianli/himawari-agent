@@ -557,17 +557,19 @@ export const APPROVAL_BOARD_HEADER = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-approval-board.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "【还在等用户回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给用户看了，还没回答。用户回答后，原来那一轮会自己接着做，你不要重复去做；用户要改网页上还没提交的那张卡的内容时（例如换个时间），照新的要求改好网页，用 browser 的 submit 发一张新卡，card 里 replaces 写 true，旧卡就收回；用户问起时照实说在等用户点同意，卡片在有效期内都能点。",
+  text: "【还在等用户回答的同意卡片】这个对话里早些时候要做的下面几件事，同意卡片已经给用户看了，还没回答。用户回答后，原来那一轮会自己接着做，你不要重复去做；用户要改网页上还没提交的那张卡的内容时（例如换个时间），照新的要求改好网页，用 browser 的 submit 发一张新卡，card 里 replaces 写 true，旧卡就收回；哪张卡已经用不着了（用户说了不要、不给，或者你已经换了别的办法、不再需要它，或者事情已经办好），就在这一轮用 approval_withdraw 收掉它，不然它会一直留在用户的对话、任务页和角标里；是不是用不着由你照对话判断，还用得着的留着；用户问起时照实说在等用户点同意，卡片在有效期内都能点。",
 });
 
 export const APPROVAL_BOARD_LINE = templatePrompt({
   id: "approval.board.line",
-  purpose: "还在等回答的同意卡片里的一行：要做的事、什么时候发出、什么时候过期",
+  purpose: "还在等回答的同意卡片里的一行：卡的编号、要做的事、什么时候发出、什么时候过期",
   usedBy: ["apps/agent-service/src/production-approval-board.ts"],
   layer: "last-user-message",
   output: "free-text",
   segments: [
-    text("- "),
+    text("- ["),
+    slot("card"),
+    text("] "),
     slot("title"),
     text("（"),
     slot("requestedAt"),
@@ -575,6 +577,42 @@ export const APPROVAL_BOARD_LINE = templatePrompt({
     slot("expiresAt"),
     text(" 过期）"),
   ],
+});
+
+export const TOOL_APPROVAL_WITHDRAW = fixedPrompt({
+  id: "tools.approval-withdraw",
+  purpose: "approval_withdraw 工具的描述：把一张还在等用户点、但已经用不着的卡收掉",
+  usedBy: ["apps/agent-service/src/production-approval-withdraw.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "收掉这个对话里一张还在等用户点、但已经用不着的卡（同意卡、要权限的卡、要连接应用的卡、要密码的卡都算）。用户说了不要、不给，你已经换了别的办法、不再需要它，或者那件事已经办好时用：不收，它会一直留在用户的对话、任务页和角标里。card 照抄“还在等用户回答的同意卡片”里那一行开头方括号里的编号，或 device_action 结果里的 card。收掉以后，卡上那件事就不做了；用户还没表态、你也还需要它的不要收。这不是替用户点同意或拒绝，也不能用来绕过同意。",
+});
+
+export const TOOL_RESULT_APPROVAL_WITHDRAW_DONE = fixedPrompt({
+  id: "tools.result.approval-withdraw.done",
+  purpose: "approval_withdraw 收掉一张卡以后给模型的说明",
+  usedBy: ["apps/agent-service/src/production-approval-withdraw.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "卡已经收掉，用户那边也没有了，卡上那件事不会再做。不用专门告诉用户收了卡，接着办用户要的事。",
+});
+
+export const TOOL_RESULT_APPROVAL_WITHDRAW_NOT_WAITING = fixedPrompt({
+  id: "tools.result.approval-withdraw.not-waiting",
+  purpose: "approval_withdraw 没找到那张还在等的卡时给模型的说明",
+  usedBy: ["apps/agent-service/src/production-approval-withdraw.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个对话里没有这张还在等的卡：用户可能刚答过，或者编号抄错了。编号照抄“还在等用户回答的同意卡片”里那一行开头方括号里的。",
+});
+
+export const TOOL_RESULT_APPROVAL_WITHDRAW_REJECTED = fixedPrompt({
+  id: "tools.result.approval-withdraw.rejected",
+  purpose: "approval_withdraw 参数不对或出错时给模型的说明",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "卡没有收掉。只填 card，写那张卡的编号，再试一次。",
 });
 
 export const ACTION_TRY_UNDO_EVENT = templatePrompt({

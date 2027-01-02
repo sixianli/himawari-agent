@@ -51,6 +51,7 @@ import {
   renderPrompt,
   STEP_STOPPED_FOR_OWNER,
   TOOL_RESULT_APP_ACTION_FAILED,
+  TOOL_RESULT_APPROVAL_WITHDRAW_REJECTED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED,
   TOOL_RESULT_CONVERSATION_INPUT_INVALID,
@@ -137,6 +138,11 @@ import {
   appToolDescriptors,
   type ProductionAppTools,
 } from "./production-app-tools.js";
+import {
+  ApprovalWithdrawInputError,
+  approvalWithdrawDescriptor,
+  type ProductionApprovalWithdraw,
+} from "./production-approval-withdraw.js";
 import {
   type BackgroundCommandLimits,
   type BackgroundCommandReceipt,
@@ -932,6 +938,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly phoneCalls?: Pick<ProductionPhoneCallTool, "place" | "stop">;
   readonly messageOptions?: Pick<ProductionMessageOptions, "offer" | "recordProposalOutcome">;
   readonly chatDeletionOffer?: Pick<ProductionChatDeletionOffer, "run">;
+  readonly approvalWithdraw?: Pick<ProductionApprovalWithdraw, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly passwordAsks?: Pick<ProductionPasswordAsks, "run">;
@@ -1204,6 +1211,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.chatDeletionOffer && kind !== "subthread")
       descriptors.push(chatDeletionOfferDescriptor());
+    if (this.#options.approvalWithdraw) descriptors.push(approvalWithdrawDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.projects && kind === "main") descriptors.push(projectToolDescriptor());
@@ -1398,6 +1406,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
           ? this.#recordProposalOutcome(invocation, gate)
           : this.#offerOptions(invocation, gate);
+    if (row.targetType === "owner-approval-card" && this.#options.approvalWithdraw)
+      return (invocation, gate) => this.#withdrawApproval(invocation, gate);
     if (row.targetType === "owner-chats" && this.#options.chatDeletionOffer)
       return (invocation, gate) => this.#offerChatDeletion(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
@@ -2515,6 +2525,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             ? error.code
             : "CHAT_DELETION_OFFER_UNAVAILABLE",
         note: TOOL_RESULT_CHAT_DELETION_OFFER_REJECTED.text,
+      }),
+    );
+  }
+  async #withdrawApproval(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const withdraw = this.#options.approvalWithdraw;
+    return this.#ownerScoped(
+      invocation,
+      "options",
+      gate,
+      withdraw ? async (call) => ({ value: await withdraw.run(call) }) : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ApprovalWithdrawInputError
+            ? error.code
+            : "APPROVAL_WITHDRAW_UNAVAILABLE",
+        note: TOOL_RESULT_APPROVAL_WITHDRAW_REJECTED.text,
       }),
     );
   }

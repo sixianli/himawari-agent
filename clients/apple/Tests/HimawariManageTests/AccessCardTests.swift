@@ -199,6 +199,20 @@ final class AccessCardTests: XCTestCase {
         XCTAssertEqual(model.access.lines, [])
     }
 
+    func testACardCanBeRefusedWithoutOpeningTheSystemWindowAndThenLeavesEveryPlaceThatCountsIt() async throws {
+        for device in ["dev_phone", "dev_mac"] {
+            let permission = Switch(.notDetermined, id: "files", picksFolder: true)
+            let (model, server, approval) = try await asked(permission, on: device)
+            await model.drop(approval)
+            XCTAssertEqual(server.answers, ["denied"], device)
+            XCTAssertEqual(permission.timesAsked, 0, "refusing the card opened the system window")
+            XCTAssertEqual(model.pending, [], "the card stays after it was refused")
+            await model.refresh()
+            XCTAssertEqual(model.pending, [])
+            XCTAssertEqual(server.answers, ["denied"])
+        }
+    }
+
     func testTurningOnWhatWasSwitchedOffHereWorksFromAnyDevice() async throws {
         let permission = Switch(.notDetermined)
         let (model, server, approval) = try await asked(permission, on: nil)

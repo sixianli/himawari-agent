@@ -707,7 +707,7 @@ public struct ApprovalDetailView: View {
                 } else if waits, approval.deletesFiles, let heldFiles {
                     HeldDeletionAnswers(model: model, approval: approval, store: heldFiles, answered: back)
                 } else if waits, approval.display?.accessAsk != nil {
-                    AccessButton(model: model, approval: approval)
+                    AccessAnswers(model: model, approval: approval)
                 } else if waits {
                     if picksAllowance, !typeSize.isAccessibilitySize { allowance }
                     if let name = model.systemAsksFirst(approval) { SystemAsksNext(name: name) }

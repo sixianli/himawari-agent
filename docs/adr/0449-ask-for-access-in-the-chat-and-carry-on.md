@@ -61,6 +61,18 @@ verified_at: 8935d6bce7bfa13a2e39bb091c909f092ea9cdeb
 
 健康有一处做不到：苹果不告诉 App 你拒绝了读哪一项，只告诉 App 问过没有。所以没问过时出卡；问过却读不到，照实说“没有读到，可能是没开这一项”，并给一个打开“健康”的按钮，不说成“你拒绝了”。
 
+<a id="changed-later"></a>
+
+## 后来改了：卡能拒绝，用不着了自己收掉（2027-01-02）
+
+改的是上面第 4 条里“不放‘取消’”那半句。Andy 用了一次以后说：“不应该授权文件夹，所以我也不想授权文件夹。但是呢，这一个等待我输入的这一个就一直存在，角标也一直存在，关也关不掉。”（消息 cmsg_01EE1hey9cboYNfwFnBv5dgr5p7VhA7PoP1KwjCDGNxjGz）
+
+当初的想法错在两处：以为“不理它、接着说话”就够了，而卡没有时限，不理它就永远算一件等你的事；左滑去掉只在任务页有，聊天里没有，也没人告诉你。
+
+1. **卡上两个按钮。** 原来那一个加“先不给”，样子和别的同意卡一样，聊天、任务页、详情页都有；要在别的设备上点的卡，在这台上也能拒绝。左滑去掉不再需要，删了。
+2. **用不着了，Himawari 自己收。** 每一轮它都看得到这个对话里还在等的卡和编号；你说了不要，或它换了别的办法、事情已经办好，就用 `approval_withdraw` 收掉，聊天、任务页、角标一起消失，停着等这张卡的那一轮也一起结束。是不是用不着由模型照对话判断，不用词表。同意卡、要权限的卡、连接应用的卡、要密码的卡都一样。
+3. **收卡不算你拒绝。** 卡上那件事不做了，但不会再告诉 Himawari“用户没有允许”，以后真要用还能再要。
+
 <a id="implementation"></a>
 
 ## 实现对照
@@ -70,7 +82,7 @@ verified_at: 8935d6bce7bfa13a2e39bb091c909f092ea9cdeb
 | 1 | 已做 | `test/integration/device-access-asks.test.ts`「does the same action once it is allowed, days later too, and hands the result back to the conversation」；`clients/apple/App/UITests/EndToEndTests.swift`「testAllowingOnTheAccessCardDoesTheWaitingThingByItselfAndTheNextTimeThereIsNoCard」 | |
 | 2 | 已做 | `test/integration/device-access-asks.test.ts`「describes every permission with its state as the device reports it」；`clients/apple/Tests/HimawariCoreTests/DeviceAccessTests.swift`「whatIsNotAllowedYetIsStillSaidToBePossibleTogetherWithItsState」 | |
 | 3 | 已做 | `test/integration/device-access-asks.test.ts`「brings up the same card on request, without inventing what it is for」；`clients/apple/Tests/HimawariCoreTests/DeviceAccessTests.swift`「askingForAccessNeedsItOnceAndThenSaysHowItStands」 | |
-| 4 | 已做 | `clients/apple/App/UITests/AccessCardSceneTests.swift`「testEachCardSaysWhatItIsForAndItsButtonSaysWhatHappensNext」 | |
+| 4 | 已做 | `clients/apple/App/UITests/AccessCardSceneTests.swift`「testEachCardSaysWhatItIsForAndItsButtonSaysWhatHappensNext」；“不放取消”已改，能拒绝：`clients/apple/Tests/HimawariManageTests/AccessCardTests.swift`「testACardCanBeRefusedWithoutOpeningTheSystemWindowAndThenLeavesEveryPlaceThatCountsIt」；用不着了自己收：`test/integration/device-access-asks.test.ts`「when Himawari no longer needs the permission, the card goes everywhere, nobody is told the owner refused, and the phone does nothing」 | |
 | 5 | 已做 | `clients/apple/Tests/HimawariManageTests/AccessCardTests.swift`「testAllowingInTheSystemWindowAnswersTheCardAndLeavesOneLine」；`clients/apple/App/UITests/EndToEndTests.swift`「testRefusingInTheSystemWindowIsSaidAndTheNextCardLeadsToTheSettingsAndCarriesOnOnceTurnedOn」；`clients/apple/App/UITests/EndToEndTests.swift`「testChoosingAFolderFromTheCardLooksInItAndClosingThePickerKeepsTheCard」 | |
 | 6 | 已做 | `test/integration/device-access-asks.test.ts`「puts everything that waits for the same permission on one card and does all of it once allowed」；`test/integration/device-access-asks.test.ts`「[reverse] what needs the owner's yes anyway gets that one card, not a second one to turn it on」 | |
 | 7 | 已做 | 自己想到的事不出卡、不通知，那件事不做：`test/integration/device-access-asks.test.ts`「[reverse] something Himawari thought of itself never brings up a card」 | |

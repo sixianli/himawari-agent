@@ -1565,6 +1565,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
   ).toEqual([
     "acceptance_report",
     "app_action",
+    "approval_withdraw",
     "background_job_tell",
     "browser",
     "chat_deletion_offer",

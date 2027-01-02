@@ -51,6 +51,7 @@ import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import type { ProductionViewLook } from "./production-view-look.js";
+import type { CancelRun } from "./production-waiting-cards.js";
 import { startAppCallWords } from "./tenant-app-wording.js";
 import { outwardToolOptions } from "./tenant-run-outward-tools.js";
 import type { TenantContext } from "./tenant-runtime-parts.js";
@@ -106,6 +107,7 @@ export interface RunToolsNeeds {
   readonly workspaceNetwork: CodingNetworkFacts | undefined;
   readonly fileReadServices: ProductionFileReadServices;
   readonly artifacts: RunPayloadArtifactPort;
+  readonly stopRun: CancelRun;
 }
 
 function connectAsksOf(
@@ -170,6 +172,7 @@ export function startRunTools(
     workspaceNetwork,
     fileReadServices,
     artifacts,
+    stopRun,
   }: RunToolsNeeds,
 ) {
   const {
@@ -190,6 +193,7 @@ export function startRunTools(
     chatDeletions,
     chatDays,
     messageOptions,
+    stopRun,
   });
   const { appEffects, appWording } = startAppCallWords(tenant, {
     judge,

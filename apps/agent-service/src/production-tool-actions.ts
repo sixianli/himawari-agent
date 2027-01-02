@@ -13,6 +13,7 @@ import {
 import { DATA_CLASSIFICATIONS, findChatSetting } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
+import { APPROVAL_WITHDRAW_CAPABILITY_REF } from "./production-approval-withdraw.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import { CHAT_DELETION_OFFER_CAPABILITY_REF } from "./production-chat-deletion-offer.js";
 import {
@@ -885,6 +886,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "找出要删的聊天给你看",
       en: "Show you the chats to delete",
       ja: "削除するチャットを見せる",
+    }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "approval_withdraw",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: APPROVAL_WITHDRAW_CAPABILITY_REF,
+    operation: "withdraw",
+    targetType: "owner-approval-card",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "收掉一张用不着的卡",
+      en: "Remove a card no longer needed",
+      ja: "不要になったカードを片付ける",
     }),
   },
   {

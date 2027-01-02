@@ -24,28 +24,34 @@ struct AccessCard: View {
         } extra: {
             EmptyView()
         } answers: {
-            AccessButton(model: model, approval: approval)
+            AccessAnswers(model: model, approval: approval)
         }
-        .modifier(SwipesAway(on: place == .page) { Task { await model.drop(approval) } })
     }
 }
 
-private struct SwipesAway: ViewModifier {
-    let on: Bool
-    let drop: () -> Void
+struct AccessAnswers: View {
+    let model: DeviceActionsModel
+    let approval: PendingApproval
 
-    func body(content: Content) -> some View {
-        if on {
-            content
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) { dropButton }
-                .contextMenu { dropButton }
+    var body: some View {
+        if case .onDevice = model.accessPlace(approval) {
+            decline
+                .controlSize(.large)
+                .buttonSizing(.flexible)
         } else {
-            content
+            ButtonPair {
+                AccessButton(model: model, approval: approval)
+            } other: {
+                decline
+            }
         }
     }
 
-    private var dropButton: some View {
-        Button(L.text("access.drop"), action: drop)
+    private var decline: some View {
+        Button(ApprovalWords.decline(approval)) { Task { await model.drop(approval) } }
+            .buttonStyle(.glass)
+            .disabled(model.busy.contains(approval.id) || model.access.asking.contains(approval.id))
+            .accessibilityIdentifier("access.decline")
     }
 }
 
@@ -131,8 +137,6 @@ struct AccessButton: View {
     private func button(_ label: String, _ act: @escaping () -> Void) -> some View {
         Button(label, action: act)
             .prominentButton()
-            .controlSize(.large)
-            .buttonSizing(.flexible)
             .disabled(model.busy.contains(approval.id) || model.access.asking.contains(approval.id))
             .accessibilityIdentifier("access.give")
     }

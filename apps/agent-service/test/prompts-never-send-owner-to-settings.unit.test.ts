@@ -17,8 +17,6 @@ const REGISTERED: Readonly<Record<string, string>> = {
   "tools.result.files.no-folder": OLDER_APP,
   "tools.result.files.unreachable": OLDER_APP,
   "tools.result.connect.old-app": OLDER_APP,
-  "tools.result.device-action.usage.phone-apps-look-up":
-    "iPhone 的“缩放”是系统辅助功能，系统不让 App 代开，也没有可以弹的窗口",
   "chat.runtime-environment.device-now": "LINE 的聊天记录只能由用户在 LINE 自己的设置里导出",
 };
 
