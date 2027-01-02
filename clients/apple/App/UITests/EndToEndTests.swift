@@ -875,8 +875,11 @@ final class EndToEndTests: XCTestCase {
         let full = settings.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["完全访问", "Full Access", "フルアクセス"])).firstMatch
         XCTAssertTrue(full.waitForExistence(timeout: 20), "the calendar page offers no full access: \(outline(of: settings))")
         full.tap()
+        let sure = SystemAlerts.button(["允许完全访问", "Allow Full Access", "フルアクセスを許可"])
+        XCTAssertTrue(sure.waitForExistence(timeout: 20), "the settings did not ask whether to really allow it: \(outline(of: settings))")
+        sure.tap()
+        XCTAssertTrue(sure.waitForNonExistence(timeout: 20), "the settings keep asking whether to really allow it")
         attachScreenshot("full access chosen in the settings", app: settings)
-        XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the app did not come back from the settings: app=\(app.state.rawValue) settings=\(settings.state.rawValue)")
         attachScreenshot("right after coming back from the settings", app: XCUIApplication(bundleIdentifier: "com.apple.springboard"))
