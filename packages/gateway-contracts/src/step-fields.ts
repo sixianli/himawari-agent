@@ -279,6 +279,7 @@ const MODEL_ONLY = [
   "memoryId",
   "reminderId",
   "ruleId",
+  "card",
   "proposalId",
   "changeId",
   "taskId",
