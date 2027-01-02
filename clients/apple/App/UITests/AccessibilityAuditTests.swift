@@ -102,9 +102,9 @@ final class AccessibilityAuditTests: XCTestCase {
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
                 if mode.name == "light" {
                     found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, words: words, speakers: speakers, standIns: standIns, standard: standard, systemBars: systemBars, scene: scene) }
-                    let doubtful = found.filter(\.isPlacedTextSize)
+                    let doubtful = found.filter(\.needsARecheck)
                     if !doubtful.isEmpty {
-                        found.removeAll(where: \.isPlacedTextSize)
+                        found.removeAll(where: \.needsARecheck)
                         found += recheckedAtStandardText(doubtful, scene: scene, mode: mode.name)
                     }
                 }
@@ -442,13 +442,24 @@ final class AccessibilityAuditTests: XCTestCase {
             let proven = !shown.isEmpty && words.isEmpty
             print("A11Y_AUDIT_UNPLACED_TEXT \(key) proven=\(proven) shown=\(shown.count) unproven=\(words.map { word in word + sizes(named: word) }.joined(separator: " | ").prefix(600))")
         }
-        return initial.filter { finding in
-            if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty }
-            guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return true }
+        func isProvenCut(_ identity: ElementIdentity, in outer: CGRect) -> Bool {
+            guard identity.type == .staticText, let standard, let drawn = largest.words[identity] else { return false }
+            let frame = wordsFrame(in: outer, words: words[identity])
+            return WordGrowth.proveACut(WordsMeasure.allCases.map { measure in
+                guard let before = measure.words(in: frame, window: window, of: standard), let after = drawn[measure] else { return nil }
+                return WordGrowth(standard: before, largest: after)
+            })
+        }
+        return initial.compactMap { finding in
+            if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty ? finding : nil }
+            guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return finding }
             let readable = isReadable(identity, in: finding.frame, type: finding.key.type)
             let after = largest.sizes[speakers[identity]?.identity ?? identity].map { "\(Int($0.width))x\(Int($0.height))" } ?? "(gone)"
             print("A11Y_AUDIT_\(readable ? "SCALES" : "NOT_SCALED") \(finding.key) \(finding.element) -> \(after)")
-            return !readable
+            guard !readable else { return nil }
+            var unreadable = finding
+            unreadable.isProvenCut = finding.key.type == "textClipped" && isProvenCut(identity, in: finding.frame)
+            return unreadable
         }
     }
 
@@ -518,7 +529,8 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static func systemBars(of app: XCUIApplication) -> [CGRect] {
-        (app.navigationBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex).filter(\.exists).map(\.frame)
+        guard let root = try? app.snapshot() else { return [] }
+        return nodes(in: root) { $0.elementType == .navigationBar || $0.elementType == .toolbar }.map(\.frame)
     }
 
     private static func shownWords(in app: XCUIApplication) -> [ElementIdentity: CGRect] {
@@ -688,34 +700,30 @@ final class AccessibilityAuditTests: XCTestCase {
         return onScreen.merging(offScreen) { seen, _ in seen }
     }
 
+    private static func nodes(in root: XCUIElementSnapshot, where isWanted: (XCUIElementSnapshot) -> Bool) -> [XCUIElementSnapshot] {
+        (isWanted(root) ? [root] : []) + root.children.flatMap { nodes(in: $0, where: isWanted) }
+    }
+
     private static func clearBounds(of app: XCUIApplication) -> (window: CGRect, clear: CGRect, bars: [CGRect]) {
-        let window = app.windows.firstMatch.frame
-        var top = window.minY
-        var bottom = window.maxY
-        var bars: [CGRect] = []
-        for bar in app.navigationBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY < window.midY {
-            top = max(top, bar.frame.maxY)
-            bars.append(bar.frame)
+        guard let root = try? app.snapshot(), let window = nodes(in: root, where: { $0.elementType == .window }).first?.frame else { return (.null, .null, []) }
+        func frames(_ isWanted: (XCUIElementSnapshot) -> Bool) -> [CGRect] {
+            nodes(in: root) { $0.frame.intersects(window) && isWanted($0) }.map(\.frame)
         }
-        for bar in app.tabBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY > window.midY {
-            bottom = min(bottom, bar.frame.minY)
-            bars.append(bar.frame)
-        }
-        for keyboard in app.keyboards.allElementsBoundByIndex where keyboard.exists && keyboard.frame.intersects(window) {
-            bottom = min(bottom, keyboard.frame.minY)
-            bars.append(keyboard.frame)
-        }
+        let above = frames { $0.elementType == .navigationBar && $0.frame.minY < window.midY }
+        let below = frames { ($0.elementType == .tabBar || $0.elementType == .toolbar) && $0.frame.minY > window.midY }
+            + frames { $0.elementType == .keyboard }
+        let pinned = frames { $0.identifier.hasPrefix("pinned.") && $0.frame.width >= window.width / 2 }
+        var top = above.map(\.maxY).reduce(window.minY, max)
+        var bottom = below.map(\.minY).reduce(window.maxY, min)
         let middle = (top + bottom) / 2
-        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "pinned."))
-        for bar in pinned.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.width >= window.width / 2 {
-            if bar.frame.minY < middle {
-                top = max(top, bar.frame.maxY)
+        for bar in pinned {
+            if bar.minY < middle {
+                top = max(top, bar.maxY)
             } else {
-                bottom = min(bottom, bar.frame.minY)
+                bottom = min(bottom, bar.minY)
             }
-            bars.append(bar.frame)
         }
-        return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), bars)
+        return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), above + below + pinned)
     }
 
     private static let passingContrast = 4.5
@@ -1038,6 +1046,7 @@ struct AuditFinding {
     let frame: CGRect
     let type: XCUIAccessibilityAuditType
     let isTurnedOff: Bool
+    var isProvenCut = false
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         frame = issue.element?.frame ?? .zero
@@ -1074,6 +1083,7 @@ struct AuditFinding {
     var isTextSize: Bool { key.type == "dynamicType" || key.type == "textClipped" }
     var isUnplacedTextSize: Bool { identity == nil && isTextSize }
     var isPlacedTextSize: Bool { identity != nil && isTextSize && frame.height > 0 }
+    var needsARecheck: Bool { isPlacedTextSize && !isProvenCut }
 
     var json: [String: String] {
         ["scene": key.scene, "mode": key.mode, "type": key.type, "element": element, "detail": detail]

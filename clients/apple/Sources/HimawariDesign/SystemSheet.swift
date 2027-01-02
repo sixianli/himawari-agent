@@ -26,7 +26,7 @@ public extension View {
         #if os(macOS)
         return roomOnMac()
         #else
-        return presentationDetents(heights)
+        return modifier(SheetHeights(heights: heights))
         #endif
     }
 
@@ -51,3 +51,14 @@ public extension View {
         #endif
     }
 }
+
+#if !os(macOS)
+private struct SheetHeights: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let heights: Set<PresentationDetent>
+
+    func body(content: Content) -> some View {
+        content.presentationDetents(typeSize.isAccessibilitySize && heights.contains(.large) ? [.large] : heights)
+    }
+}
+#endif

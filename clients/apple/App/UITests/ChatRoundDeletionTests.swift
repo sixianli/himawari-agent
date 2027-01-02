@@ -124,6 +124,23 @@ final class ChatRoundDeletionTests: XCTestCase {
         XCTAssertTrue(confirm.isHittable, "the delete button scrolled away")
     }
 
+    func testAtTheLargestTextTheSheetSaysEverythingAndItsChoicesCanBeReached() throws {
+        let app = DemoApp.launch("next-21-chat-delete-real-length", textSize: DemoApp.largestText)
+        let confirm = app.buttons["chat.deletion.confirm"].firstMatch
+        let footer = app.staticTexts["chat.deletion.footer"].firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: 10), "the sheet does not say what stays")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { footer.frame.maxY <= confirm.frame.minY }, "the buttons cover the line that says what stays, line \(footer.frame), button \(confirm.frame)")
+        attachScreenshot("chat-deletion-largest-text", app: app)
+        let window = app.windows.firstMatch
+        let pixels = try XCTUnwrap(window.screenshot().image.cgImage.flatMap { ScreenPixels($0, pointWidth: window.frame.width) })
+        let drawn = try XCTUnwrap(pixels.words(in: footer.frame), "nothing is drawn where the line should be")
+        XCTAssertEqual(drawn.ellipses, 0, "the line that says what stays is cut short")
+        let memories = app.switches.firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(memories, in: app), "the choice to forget memories too is out of reach")
+        XCTAssertLessThanOrEqual(memories.frame.maxY, confirm.frame.minY, "the buttons cover the choice to forget memories too")
+        XCTAssertTrue(confirm.isHittable, "the delete button is out of reach")
+    }
+
     private func picked(_ count: Int) -> String {
         SourceText.zh(module, "chat.pick.count").replacingOccurrences(of: "%d", with: "\(count)")
     }
