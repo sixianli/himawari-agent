@@ -94,6 +94,7 @@ const TROUBLE = {
     realigned: 0,
     outOfDate: 1,
   },
+  screen: { rounds: 2, slowestArrivalMs: 140, stillNotices: 0, unseenTouches: 1 },
 };
 const START = {
   touches: 1,

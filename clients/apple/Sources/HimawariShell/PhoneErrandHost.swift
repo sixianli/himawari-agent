@@ -203,6 +203,7 @@ private final class PhoneErrandSitting {
     let times = PhoneErrandTimes()
     private var errand: PhoneErrand?
     private var watching: [any NSObjectProtocol] = []
+    private var feeding: Task<Void, Never>?
     private var calledOff = false
     private(set) var proven = false
     var left: (@MainActor () async -> Void)?
@@ -253,18 +254,27 @@ private final class PhoneErrandSitting {
 
     private func workPhone(sharesWithin limit: TimeInterval) async throws -> PhoneLookUpReport {
         guard let face = Self.face else { throw PhoneErrandOver(end: .noPictures) }
-        let errand = PhoneErrand(hand: board, window: window, face: face, time: time, times: times)
-        self.errand = errand
         board.gone = { [weak self] in self?.stop(.boardGone) }
         calls.began = { [weak self] in self?.stop(.phoneCall) }
-        guard !calledOff else { throw PhoneErrandOver(end: .ownerStopped) }
         proven = isProven(board.version)
-        if !proven {
+        return try await PhoneErrandRounds.run(time: time, lasting: { [task] in task.seconds(from: Date()) }) { @MainActor round, earlier in
+            try await look(round: round, after: earlier, sharesWithin: limit, on: face)
+        }
+    }
+
+    private func look(round: Int, after earlier: PhoneLookUpReport?, sharesWithin limit: TimeInterval, on face: ScreenFace) async throws -> PhoneLookUp {
+        stopWatchingTheOwner()
+        let screen = ScreenInUse()
+        let errand = PhoneErrand(hand: board, window: window, screen: screen, face: face, time: time, times: times, tally: earlier?.tally ?? PhoneErrandTally())
+        self.errand = errand
+        guard !calledOff else { throw PhoneErrandOver(end: .ownerStopped) }
+        if round == 0, !proven {
             guard await comesBack() else { throw PhoneErrandOver(end: .notShared) }
             await PhoneErrandActivities.tell(PhoneErrandWords.aiming)
             try await timed(.feel) { try await errand.feel() }
         }
         let recorder: ScreenRecorder
+        if round > 1 { await share.end("no pictures") }
         if let kept = await share.watchAgain() {
             recorder = kept
         } else {
@@ -272,36 +282,37 @@ private final class PhoneErrandSitting {
             await PhoneErrandActivities.tell(PhoneErrandWords.share)
             recorder = try await timed(.share) { try await share.ask(within: limit) }
         }
-        return await look(with: errand, through: recorder, on: face)
+        screen.recorder = recorder
+        if let end = await errand.end { throw PhoneErrandOver(end: end) }
+        return await look(with: errand, through: recorder, on: face, after: earlier)
     }
 
-    private func look(with errand: PhoneErrand, through recorder: ScreenRecorder, on face: ScreenFace) async -> PhoneLookUpReport {
-        let seconds = max(0, task.seconds(from: Date()))
+    private func look(with errand: PhoneErrand, through recorder: ScreenRecorder, on face: ScreenFace, after earlier: PhoneLookUpReport?) async -> PhoneLookUp {
         await PhoneErrandActivities.tell(PhoneErrandWords.opening(task.app), watching: true)
         await left?()
         watchTheOwner()
-        let feeding = Task { [news = recorder.news] in
+        feeding?.cancel()
+        feeding = Task { [news = recorder.news] in
             for await piece in news {
                 switch piece {
                 case let .screen(screen): await errand.see(screen)
                 case let .unchanged(moment): await errand.seeNothingNew(at: moment)
-                case .stopped: await errand.stop(.recordingStopped)
+                case let .stopped(byOwner): await errand.stop(byOwner ? .ownerStopped : .recordingStopped)
                 case .began, .notShared: continue
                 }
             }
         }
-        defer { feeding.cancel() }
         let eyes = PhoneErrandEyes(actionId: task.id, server: server, times: times) { ($0 as? RecordedScreen)?.picture() }
         let door = PhoneLinkDoor(link: task.link) { await Self.openAppLink($0) }
-        let look = PhoneLookUp(
+        return PhoneLookUp(
             errand: errand,
             eyes: eyes,
             routes: PhoneRoutes(paths, app: task.app, face: face, save: keepPaths),
             app: PhoneAppToOpen(name: task.app, note: PhoneErrandWords.opening(task.app), door: door),
             time: time,
-            proven: proven
+            proven: proven || earlier != nil,
+            after: earlier
         ) { await PhoneErrandActivities.tell($0, watching: true) }
-        return await look.run(until: time.now + seconds)
     }
 
     private static func openAppLink(_ link: URL) async -> Bool {
@@ -330,9 +341,14 @@ private final class PhoneErrandSitting {
         Task { [errand] in await errand?.stop(end) }
     }
 
-    private func clear() {
+    private func stopWatchingTheOwner() {
         for one in watching { NotificationCenter.default.removeObserver(one) }
         watching = []
+    }
+
+    private func clear() {
+        stopWatchingTheOwner()
+        feeding?.cancel()
         calls.began = nil
         board.leave()
     }
@@ -347,6 +363,19 @@ private final class PhoneErrandSitting {
             untouchableBottom: window.safeAreaInsets.bottom
         )
     }
+}
+
+@available(iOS 27.0, *)
+private final class ScreenInUse: SharedScreen, @unchecked Sendable {
+    private let lock = NSLock()
+    private var using: ScreenRecorder?
+
+    var recorder: ScreenRecorder? {
+        get { lock.withLock { using } }
+        set { lock.withLock { using = newValue } }
+    }
+
+    var isShowing: Bool { recorder?.isShowing ?? false }
 }
 
 @MainActor

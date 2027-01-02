@@ -32,7 +32,7 @@ struct ScreenWatch {
     }
 
     mutating func see(_ frame: any ScreenFrame) {
-        guard frame.takenAt > confirmedAt else { return }
+        guard frame.takenAt > newest?.takenAt ?? -.infinity else { return }
         let earlier = newest
         newest = frame
         confirmedAt = frame.takenAt

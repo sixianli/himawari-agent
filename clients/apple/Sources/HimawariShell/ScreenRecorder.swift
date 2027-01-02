@@ -1,10 +1,11 @@
 #if os(iOS) && canImport(ScreenCaptureKit)
 import CoreMedia
 import Foundation
+import HimawariCore
 @preconcurrency import ScreenCaptureKit
 
 @available(iOS 27.0, *)
-final class ScreenRecorder: NSObject, ScreenNews, @unchecked Sendable {
+final class ScreenRecorder: NSObject, ScreenNews, SharedScreen, @unchecked Sendable {
     private static let betweenScreens: TimeInterval = 0.1
     private static let believableDelay: TimeInterval = 5
     private static let kept = 4
@@ -15,6 +16,7 @@ final class ScreenRecorder: NSObject, ScreenNews, @unchecked Sendable {
     private var stream: SCStream?
     private var chosen = false
     private var resting = false
+    private var asleep = false
     private var ended: (@Sendable (String) -> Void)?
     private var broke: String?
     private var waiting: (pixels: CVPixelBuffer, takenAt: TimeInterval)?
@@ -26,6 +28,8 @@ final class ScreenRecorder: NSObject, ScreenNews, @unchecked Sendable {
     }
 
     var news: AsyncStream<ScreenRecording> { lock.withLock { telling.news } }
+
+    var isShowing: Bool { lock.withLock { stream != nil && !resting && !asleep } }
 
     var fault: String? { lock.withLock { broke } }
 
@@ -51,12 +55,15 @@ final class ScreenRecorder: NSObject, ScreenNews, @unchecked Sendable {
 
     func watchAgain() -> Bool {
         let running = lock.withLock {
+            telling.tell.finish()
             telling = Self.line()
             ended = nil
             resting = false
+            asleep = false
             return stream
         }
         guard let running else { return false }
+        try? running.removeStreamOutput(self, type: .screen)
         do {
             try running.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             return true
@@ -139,13 +146,21 @@ extension ScreenRecorder: SCStreamOutput, SCStreamDelegate {
         let stamped = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         let takenAt = stamped.isFinite && abs(now - stamped) < Self.believableDelay ? stamped : now
         guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else {
-            if waiting == nil { tell.yield(.unchanged(takenAt)) }
+            let dark = [.blank, .suspended, .stopped].contains(Self.status(of: sampleBuffer))
+            lock.withLock { asleep = dark }
+            if !dark, waiting == nil { tell.yield(.unchanged(takenAt)) }
             return
         }
+        lock.withLock { asleep = false }
         let scheduled = waiting != nil
         waiting = (pixels, takenAt)
         guard !scheduled else { return }
         queue.asyncAfter(deadline: .now() + max(0, shownAt + Self.betweenScreens - now)) { [weak self] in self?.show() }
+    }
+
+    private static func status(of sampleBuffer: CMSampleBuffer) -> SCFrameStatus? {
+        let attached = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]]
+        return (attached?.first?[.status] as? Int).flatMap(SCFrameStatus.init(rawValue:))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
@@ -157,7 +172,7 @@ extension ScreenRecorder: SCStreamOutput, SCStreamDelegate {
             return self.ended
         }
         ended?(why)
-        tell.yield(.stopped(why))
+        tell.yield(.stopped(byOwner: (error as? SCStreamError)?.code == .userStopped))
     }
 }
 #endif
