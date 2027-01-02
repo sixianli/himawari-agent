@@ -62,12 +62,14 @@ describe("运维 push-history", () => {
       database.exec(`
         CREATE TABLE main_threads (thread_id TEXT);
         CREATE TABLE threads (id TEXT, origin TEXT);
-        CREATE TABLE thread_messages (id TEXT, role TEXT, message_status TEXT, internal INTEGER, committed_at TEXT);
+        CREATE TABLE thread_messages (id TEXT, role TEXT, message_status TEXT, internal INTEGER, committed_at TEXT, thread_id TEXT);
         CREATE TABLE web_push_outbox (owner_id TEXT, agent_id TEXT, source_key TEXT, kind TEXT, source_ref TEXT, thread_id TEXT, created_at TEXT);
         CREATE TABLE web_push_attempts (owner_id TEXT, agent_id TEXT, source_key TEXT, status TEXT, last_code TEXT, updated_at TEXT);
         INSERT INTO main_threads VALUES ('secret-main');
         INSERT INTO threads VALUES ('secret-main', 'owner'), ('secret-sub', 'subthread');
-        INSERT INTO thread_messages VALUES ('secret-message', 'agent', 'committed', 0, '2027-01-01T01:00:00.000Z');
+        INSERT INTO thread_messages VALUES ('secret-message', 'agent', 'committed', 0, '2027-01-01T01:00:00.000Z', 'secret-main'),
+          ('message:notice:secret', 'system', 'committed', 0, '2027-01-01T04:00:00.000Z', 'secret-main'),
+          ('secret-other', 'system', 'committed', 0, '2027-01-01T05:00:00.000Z', 'secret-main');
         INSERT INTO web_push_outbox VALUES
           ('o', 'a', 'said:7:secret', 'reminder', 'secret-message', 'secret-main', '2027-01-01T01:00:01.000Z'),
           ('o', 'a', 'run:secret-run:completed', 'run', 'secret-run', 'secret-sub', '2027-01-01T02:00:00.000Z'),
@@ -87,6 +89,10 @@ describe("运维 push-history", () => {
     );
     expect(stdout).toContain(
       'OPS_PUSHES held_back_by_utc_day {"day":"2027-01-01","kind":"reminder","n":1}',
+    );
+    expect(stdout).toContain("OPS_PUSHES system_line rows=1");
+    expect(stdout).toContain(
+      'OPS_PUSHES system_line {"said_at":"2027-01-01T04:00:00.000Z","in_main":1,"status":"committed","seen":"shown"}',
     );
     expect(stdout).not.toContain("secret");
   });
