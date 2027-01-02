@@ -950,10 +950,63 @@
         "units": [
           "audit:5/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53261573419",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:5/12",
+            "state": "failed",
+            "scenes": [
+              "next-21-chat-delete-offered",
+              "next-21-chat-pick-rounds",
+              "next-21-her-chat-days",
+              "next-22-her-delete-account"
+            ],
+            "unfinished": [],
+            "left": [],
+            "seconds": {
+              "next-21-chat-skill-offers": 100,
+              "next-21-chat-skill-named": 68,
+              "next-21-chat-skill-sent": 63,
+              "next-18-her-file-versions": 56,
+              "next-18-her-file-changes": 119,
+              "next-18-her-file-changes-image": 47,
+              "next-18-her-file-changes-too-large": 46,
+              "next-10-her-transfer": 34,
+              "next-20-her-export": 32,
+              "next-20-her-export-ready": 57,
+              "next-20-her-export-failed": 38,
+              "next-21-chat-delete-rounds": 40,
+              "next-21-chat-delete-offered": 92,
+              "next-21-chat-delete-real-length": 211,
+              "next-21-chat-pick-rounds": 59,
+              "next-21-her-chat-days": 84,
+              "next-21-her-chat-days-empty": 34,
+              "next-21-her-chat-trash": 34,
+              "next-21-her-chat-trash-empty": 31,
+              "next-21-her-chat-trash-real-length": 32,
+              "next-21-her-trashed-chat": 45,
+              "next-22-her-delete-account": 78,
+              "next-22-account-closing": 29,
+              "next-22-account-erasing": 33,
+              "next-22-account-erased": 37,
+              "next-10-her-import-preview": 54,
+              "next-10-her-server-status": 56,
+              "next-10-her-server-status-model-down": 63,
+              "next-17-her-server-status-memory-stopped": 61,
+              "next-17-memory-background": 58,
+              "next-17-memory-background-backlog": 69,
+              "next-17-memory-background-retry": 60,
+              "next-17-memory-background-stopped": 60,
+              "next-14-her-developer": 78,
+              "next-14-her-no-developer": 69,
+              "next-14-her-developer-failed": 84,
+              "next-14-her-developer-ttft": 60,
+              "next-14-her-developer-app": 69
+            }
+          }
+        ],
         "scenes": [
           "next-21-chat-skill-offers",
           "next-21-chat-skill-named",
@@ -6298,7 +6351,8 @@
     "53255127375",
     "53256124833",
     "53258040986",
-    "53261560104"
+    "53261560104",
+    "53261573419"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
