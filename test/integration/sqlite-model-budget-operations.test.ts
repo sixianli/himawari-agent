@@ -2455,6 +2455,48 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
+    it("[ADR 0448] writes only which start made a row, and leaves empty every repeated detail that is to be dropped", async () => {
+      const state = await identityFixture();
+      try {
+        await state.identity.begin(identityInput(state.claim));
+        await state.resource.repository.backgroundWorkState().createOccurrence(occurrence());
+        await state.resource.repository.close();
+        const database = openQualifiedDatabase(state.resource.databasePath);
+        const only = (sql: string) => database.prepare(sql).all();
+        try {
+          expect(
+            only(
+              `SELECT authority_deployment_id, authority_epoch, authority_fencing_token,
+                 execution_authority_lease_id, execution_authority_fencing_token,
+                 execution_deployment_id, execution_authority_epoch, execution_fencing_token
+               FROM model_invocation_identities`,
+            ),
+          ).toEqual([
+            {
+              authority_deployment_id: null,
+              authority_epoch: null,
+              authority_fencing_token: null,
+              execution_authority_lease_id: null,
+              execution_authority_fencing_token: null,
+              execution_deployment_id: null,
+              execution_authority_epoch: null,
+              execution_fencing_token: null,
+            },
+          ]);
+          expect(
+            only("SELECT deployment_id, authority_epoch, fencing_token FROM run_execution_leases"),
+          ).toEqual([{ deployment_id: null, authority_epoch: null, fencing_token: null }]);
+          expect(only("SELECT deployment_id, authority_epoch FROM job_occurrences")).toEqual([
+            { deployment_id: null, authority_epoch: null },
+          ]);
+        } finally {
+          database.close();
+        }
+      } finally {
+        await state.resource.repository.close();
+      }
+    });
+
     it("enforces the identity lifecycle SQL checks", async () => {
       const fixtureState = await identityFixture();
       try {
