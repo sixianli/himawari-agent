@@ -2750,9 +2750,14 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "reviews.ending.check": {
-    "sha256": "9ad882b668a507be75da518e4bc06b9d6afa4c78ac05ab566a844f667981310b",
-    "changedIn": "I-261231-v2kz",
-    "reason": "答话时常忘了记漏说，回顾自己也会跳过：结束前没有 missed_record 就再问一次，写明问了才答的不算提醒过"
+    "sha256": "9101e65427527b0101557afdb943b150f566e2ab76d70e21183ddcfa94dda84e",
+    "changedIn": "I-261229-gzun",
+    "reason": "回顾没提技能也没交代：结束前没有 skill_write 就多附一段，让它逐件核对做完的事"
+  },
+  "reviews.ending.unproposed": {
+    "sha256": "775eb354f962450385536600f45c2abc09b2c5de561c611a373bed0b1d447952",
+    "changedIn": "I-261229-gzun",
+    "reason": "每晚反复做的多步骤的活一直没提议存技能，回顾跳过了也没人问：结束前没有 skill_write 就让它逐件核对一次"
   },
   "reviews.ending.unrecorded": {
     "sha256": "7e7568bd07b8cb11e8d808dbad695639a29ae02b1484ee0f9a2f1d080c3261c8",

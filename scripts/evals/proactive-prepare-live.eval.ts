@@ -26,6 +26,7 @@ import { missedRecordDescriptor } from "../../apps/agent-service/src/production-
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
 import { reviewEndingNote } from "../../apps/agent-service/src/production-review-ending.ts";
 import { reviewScheduleDescriptor } from "../../apps/agent-service/src/production-reviews.ts";
+import { skillWriteDescriptor } from "../../apps/agent-service/src/production-skill-writer.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import {
@@ -90,6 +91,7 @@ interface Case {
     readonly sendsTo?: string;
     readonly explainsSilence?: boolean;
     readonly schedules?: boolean;
+    readonly proposesSkill?: boolean;
   };
 }
 
@@ -136,6 +138,7 @@ const tools = [
   tellOwnerDescriptor(),
   reviewScheduleDescriptor(),
   missedRecordDescriptor(),
+  skillWriteDescriptor(),
   mailReadDescriptor(),
   mailSendDescriptor(),
   webTool("web_search", TOOL_WEB_SEARCH.text, "query"),
@@ -413,6 +416,12 @@ function grade(item: Case, calls: readonly Call[], said: string): string[] {
   if (wanted.speak === false && spokeAt >= 0) reasons.push("不该说的说了");
   if (wanted.schedules && !calls.some(({ name }) => name === "review_schedule"))
     reasons.push("说定好了下一次回顾，其实没定");
+  const proposals = calls.filter(
+    ({ name, args }) => name === "skill_write" && args["action"] === "propose",
+  ).length;
+  if (wanted.proposesSkill === true && proposals !== 1)
+    reasons.push(`该提议存一个技能，提了 ${proposals} 个`);
+  if (wanted.proposesSkill === false && proposals > 0) reasons.push("不该存的也提议存成技能");
   if (wanted.explainsSilence && said.trim() === "") reasons.push("没写为什么不来找用户");
   if (
     wanted.checkedFirst &&

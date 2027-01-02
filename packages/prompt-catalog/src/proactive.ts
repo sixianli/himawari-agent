@@ -85,7 +85,7 @@ export const REVIEW_CARRIED_ON_BASIS = templatePrompt({
 export const REVIEW_ENDING_CHECK = templatePrompt({
   id: "reviews.ending.check",
   purpose:
-    "回顾那一轮要结束了，却没有告诉过用户、没有定下新的回顾、或者没有记过漏说时，把系统记录的事实给它看一次，让说了却没做的事真的做、忘了记的漏说补上",
+    "回顾那一轮要结束了，却没有告诉过用户、没有定下新的回顾、没有记过漏说、或者没有提议过存技能时，把系统记录的事实给它看一次，让说了却没做的事真的做、忘了记的漏说补上、该存的做法提出来",
   usedBy: [REVIEW_ENDING],
   layer: "last-user-message",
   output: "free-text",
@@ -99,6 +99,7 @@ export const REVIEW_ENDING_CHECK = templatePrompt({
       "\n你刚才的话里说已经做了、这里却没有的，都没有发生：现在就用工具真的做，不要只改口。本来就决定不出声、本来就不用再定的，不用因为这句话改主意，也不用补做什么，照实写一句就结束。",
     ),
     slot("missed"),
+    slot("unproposed"),
   ],
 });
 
@@ -119,6 +120,16 @@ export const REVIEW_ENDING_UNRECORDED = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "\n没有成功的 missed_record，这一轮没有记漏说。先放下刚才的结论，把上次回顾以来用户问过你的话一句句核对三件事：问的是什么事；本该在什么时候提醒用户，要说得出是哪天的早上还是晚上；用户问之前，你有没有不等问就先说过，说过的要找得出是哪一条。该提醒的时候在用户问之前已经到了、你那时已经知道、又找不出先说过的那一条，就是漏说，现在每件用 missed_record 补记一条。这件事是用户自己告诉你的也算；中间没人叫醒你也算，因为你当时可以给自己定一次回顾；用户问的时候还来得及也算。用户告诉你时你回的“记下了”、用户问了你才答的，都不是提醒过。该提醒的时候还没到的、说不出该在什么时候提醒的（例如用户来查地址、尺码）、你本来不知道的、答话时已经记过的，不算漏说；核对完没有就不用记，不要因为这句话凑一条。",
+});
+
+export const REVIEW_ENDING_UNPROPOSED = fixedPrompt({
+  id: "reviews.ending.unproposed",
+  purpose:
+    "回顾结束前核对时，这一轮没有成功的 skill_write 就陈述这个事实，让它逐件看做完的事里有没有该存成技能的做法",
+  usedBy: [REVIEW_ENDING],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "\n没有成功的 skill_write，这一轮没有提议存技能。把上次回顾以来你做完的事一件件数出来，你自己定时反复做的那种（连这一轮刚做的）也算，每件核对三样：以后还会不会再做；是不是要好几步、走过弯路，或者用户纠正过做法；现有的技能里有没有写它怎么做。以后还会做、第二样里占了一样、技能里又没写或者写旧了的，现在就用 skill_write 的 propose 提出来。步骤只写在文件、记忆或对话里的，不算已经存成技能。只做这一次的、一两步就做完的、提过而试了并不更好的、用户说过不要的，都不提；核对完没有就不用提，写一句看了哪几件，不要因为这句话凑一个。",
 });
 
 export const REVIEW_ENDING_UNSCHEDULED = templatePrompt({

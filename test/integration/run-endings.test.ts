@@ -20,6 +20,7 @@ import {
   reviewScheduleDescriptor,
 } from "../../apps/agent-service/src/production-reviews.ts";
 import { productionRunEndings } from "../../apps/agent-service/src/production-run-ending.ts";
+import { skillWriteDescriptor } from "../../apps/agent-service/src/production-skill-writer.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
@@ -434,6 +435,20 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
       should_have_said: "预报出来那天",
     },
   });
+  const proposed = (id: string) => ({
+    name: "skill_write",
+    id,
+    arguments: {
+      action: "propose",
+      name: "daily-update-survey",
+      quotes: ["每晚看一遍这几个工具有没有新版"],
+      title: "每晚查工具更新",
+      description: "每晚查几个工具有没有新版时用",
+      body: "先读日志里上次查到哪一版，再逐个查官方更新页，最后记一行。",
+      reason: "每晚都做，步骤多",
+      untried: "结果只在外面的网页上",
+    },
+  });
 
   async function reviewing(
     replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
@@ -446,7 +461,12 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
         answer: "",
         toolBatches: [],
         replies,
-        tools: [tellOwnerDescriptor(), reviewScheduleDescriptor(), missedRecordDescriptor()],
+        tools: [
+          tellOwnerDescriptor(),
+          reviewScheduleDescriptor(),
+          missedRecordDescriptor(),
+          skillWriteDescriptor(),
+        ],
         execute: async (invocation) => {
           if (invocation.capabilityRef === REVIEW_CAPABILITY_REF) await reviews?.run(invocation);
           const failed = refused !== "" && invocation.toolCallId === refused;
@@ -557,13 +577,44 @@ describe("[I-261225-k1df] a review ends only after what it says it did has been 
     expect(ran.requests[2]).not.toContain("这一轮没有定下新的回顾");
   });
 
-  it("REVERSE: a review that told the owner, set the next one and recorded what was missed ends without another question", async () => {
+  it("REVERSE: a review that told the owner, set the next one, recorded what was missed and proposed a skill ends without another question", async () => {
     const ran = await reviewing([
-      { tools: [missed("call-missed"), notify("call-tell"), schedule("call-next")] },
+      {
+        tools: [
+          missed("call-missed"),
+          notify("call-tell"),
+          schedule("call-next"),
+          proposed("call-skill"),
+        ],
+      },
       { text: "说了，下一次也定好了。" },
     ]);
     expect(ran.status).toBe("completed");
     expect(ran.requests).toHaveLength(2);
+  });
+
+  it("[I-261229-gzun] asks a review that proposed no skill to go through what she keeps doing, and lets her propose it in the same run", async () => {
+    const ran = await reviewing([
+      { tools: [missed("call-missed"), notify("call-tell"), schedule("call-next")] },
+      { text: "今晚的更新查完了，下一次也定好了。" },
+      { tools: [proposed("call-skill")] },
+      { text: "提了一个。" },
+    ]);
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(4);
+    expect(ran.requests[2]).toContain("没有成功的 skill_write，这一轮没有提议存技能");
+    expect(ran.requests[2]).toContain("你自己定时反复做的那种（连这一轮刚做的）也算");
+    expect(ran.requests[2]).not.toContain("这一轮没有记漏说");
+  });
+
+  it("REVERSE: does not ask about skills again once one was proposed", async () => {
+    const ran = await reviewing([
+      { tools: [proposed("call-skill"), schedule("call-next")] },
+      { text: "提了一个，没有要说的。" },
+      { text: "照旧，不出声。" },
+    ]);
+    expect(ran.requests).toHaveLength(3);
+    expect(ran.requests[2]).not.toContain("这一轮没有提议存技能");
   });
 
   it("REVERSE: does not ask about missed records again once one was recorded", async () => {
