@@ -12,6 +12,14 @@ export const ITS_PICTURE = {
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function messageIn(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
 export function refOf(answer, pattern, at = 0) {
   const named = [
     ...String(answer.text ?? "").matchAll(/\[((?:f\d+)?e\d+) ([a-z]+) "([^"]*)"/gu),
@@ -127,8 +135,13 @@ export function browserAt({ socketPath, ownerId, browser, session }) {
     socket.on("data", (chunk) => {
       buffer += chunk;
       for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
-        const message = JSON.parse(buffer.slice(0, end));
+        const message = messageIn(buffer.slice(0, end));
         buffer = buffer.slice(end + 1);
+        if (message === null) {
+          view.ended ??= "unreadable";
+          socket.destroy();
+          break;
+        }
         if (message.type === "ready") view.ready = true;
         if (message.type === "end") view.ended = message.reason;
         if (message.type === "control") view.control = message.mode;

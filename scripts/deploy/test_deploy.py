@@ -470,6 +470,17 @@ class DeployTest(unittest.TestCase):
                 self.assertEqual(status, 10)
                 self.assertIn('CI_DEPLOY_REFUSED ' + code, said)
 
+    def test_a_walk_that_broke_is_not_taken_for_a_site_that_did_not_pass(self):
+        status, said = self.walk([71])
+        self.assertEqual(status, 10)
+        self.assertIn('CI_DEPLOY_REFUSED BROWSER_NOT_CHECKED', said)
+        self.assertNotIn('CI_DEPLOY_BROWSER_SITES_FAILED', said)
+        self.start_over()
+        status, said = self.walk([3, 3], [71], unchanged=True)
+        self.assertEqual(status, 10)
+        self.assertIn('CI_DEPLOY_REFUSED BROWSER_BROKEN', said)
+        self.assertNotIn('CI_DEPLOY_BROWSER_SITE_CHANGED', said)
+
     def test_a_browser_of_no_use_fails_even_when_the_one_before_is_of_no_use_either(self):
         status, said = self.walk([3, 3], [3])
         self.assertEqual(status, 10)
