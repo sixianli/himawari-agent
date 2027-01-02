@@ -510,9 +510,16 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func standIns(for frames: [ElementIdentity: CGRect], in app: XCUIApplication) -> [ElementIdentity: Speaker] {
         guard !frames.isEmpty, let root = try? app.snapshot() else { return [:] }
         let window = app.windows.firstMatch.frame
-        return Dictionary(uniqueKeysWithValues: frames.map { identity, frame in
-            (identity, speaker(around: frame, saying: identity, in: root, window: window) ?? Speaker(identity: ElementIdentity(type: .any, name: identity.name), frame: frame))
+        return Dictionary(uniqueKeysWithValues: frames.compactMap { identity, frame in
+            if let speaker = speaker(around: frame, saying: identity, in: root, window: window) { return (identity, speaker) }
+            let sameName = nodes(in: root) { ($0.label == identity.name || $0.identifier == identity.name) && $0.frame.intersects(window) }
+            guard isTheOnlyOneNamed(identity, at: frame, among: sameName.map { ($0.elementType, $0.frame) }) else { return nil }
+            return (identity, Speaker(identity: ElementIdentity(type: .any, name: identity.name), frame: frame))
         })
+    }
+
+    static func isTheOnlyOneNamed(_ identity: ElementIdentity, at frame: CGRect, among sameName: [(type: XCUIElement.ElementType, frame: CGRect)]) -> Bool {
+        !sameName.contains { $0.type != identity.type && !$0.frame.intersects(frame) }
     }
 
     private static func speaker(around frame: CGRect, saying words: ElementIdentity? = nil, in root: XCUIElementSnapshot, window: CGRect) -> Speaker? {

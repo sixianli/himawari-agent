@@ -141,6 +141,15 @@ extension AccessibilityAuditTests {
         XCTAssertTrue(Self.saysSomething("5.1%"))
     }
 
+    func testAPageTitleIsNotMeasuredInPlaceOfTheButtonWithTheSameName() {
+        let button = ElementIdentity(type: .button, name: "删除账号")
+        let row = box(at: (16, 467), (370, 52))
+        let title = box(at: (165, 76), (72, 21))
+        let ownWords = box(at: (36, 482), (68, 22))
+        XCTAssertFalse(Self.isTheOnlyOneNamed(button, at: row, among: [(.staticText, title), (.button, row)]), "the title was found first, so nobody scrolled down to the button (run 53239850333)")
+        XCTAssertTrue(Self.isTheOnlyOneNamed(button, at: row, among: [(.button, row), (.staticText, ownWords)]), "the words inside the button are the button's own")
+    }
+
     func testOnlyTheTitleAndBackButtonOfASystemBarMayKeepTheirSize() {
         let bar = "模型 第 1 次"
         XCTAssertTrue(Self.isDrawnBySystemBar(.staticText, label: bar, identifier: "", barTitle: bar), "the system draws this title at one size (run 51481270127, the developer page of one model call)")
