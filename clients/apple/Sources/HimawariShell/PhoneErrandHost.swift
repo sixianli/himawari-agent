@@ -11,7 +11,7 @@ import UIKit
 @MainActor
 final class PhoneErrandHost: PhoneErrandRunning {
     private static let routeName = "phone-errand-route.json"
-    private static let pathsName = "phone-errand-paths.json"
+    private nonisolated static let pathsName = "phone-errand-paths.json"
     private static let comeBackId = "phone-errand.come-back"
     private static let newsId = "phone-errand.news"
     private static let comesBackWithin: TimeInterval = 120
@@ -292,10 +292,7 @@ private final class PhoneErrandSitting {
         }
         defer { feeding.cancel() }
         let eyes = PhoneErrandEyes(actionId: task.id, server: server, times: times) { ($0 as? RecordedScreen)?.picture() }
-        let door = PhoneLinkDoor(link: task.link) { link in
-            guard await UIApplication.shared.applicationState == .active else { return false }
-            return await UIApplication.shared.open(link, options: [.universalLinksOnly: true])
-        }
+        let door = PhoneLinkDoor(link: task.link) { await Self.openAppLink($0) }
         let look = PhoneLookUp(
             errand: errand,
             eyes: eyes,
@@ -305,6 +302,11 @@ private final class PhoneErrandSitting {
             proven: proven
         ) { await PhoneErrandActivities.tell($0, watching: true) }
         return await look.run(until: time.now + seconds)
+    }
+
+    private static func openAppLink(_ link: URL) async -> Bool {
+        guard UIApplication.shared.applicationState == .active else { return false }
+        return await UIApplication.shared.open(link, options: [.universalLinksOnly: true])
     }
 
     private func watchTheOwner() {
