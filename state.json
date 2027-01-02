@@ -840,10 +840,65 @@
         "units": [
           "audit:4/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53256124833",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:4/12",
+            "state": "failed",
+            "scenes": [
+              "next-31-vault-files",
+              "next-31-vault-no-files"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-20-chat-skill-saved"
+            ],
+            "seconds": {
+              "next-19-project-talk": 54,
+              "next-19-project-talk-planning": 60,
+              "next-19-project-line-talk": 54,
+              "next-19-project-line-talk-done": 39,
+              "next-19-chat-project-led": 44,
+              "next-19-project-line-asking": 64,
+              "next-19-project-line-ready": 51,
+              "next-19-chat-project-lines": 74,
+              "next-15-her-files-photos": 52,
+              "next-15-her-files-working": 64,
+              "next-15-her-file-info": 68,
+              "next-23-vault-payments": 40,
+              "next-23-vault-no-payments": 44,
+              "next-31-vault-files": 77,
+              "next-31-vault-no-files": 83,
+              "next-16-done-actions": 75,
+              "next-16-done-actions-empty": 37,
+              "next-16-done-action-undo": 52,
+              "next-16-done-action-try": 54,
+              "next-16-done-action-sent": 62,
+              "next-16-done-action-changed": 46,
+              "next-16-done-action-batch": 56,
+              "next-16-done-action-memory": 33,
+              "next-18-done-action-file": 123,
+              "next-20-her-skills": 35,
+              "next-20-her-skill": 62,
+              "next-20-her-skill-bundled": 34,
+              "next-20-her-skill-versions": 30,
+              "next-20-her-skill-changes": 48,
+              "next-22-her-skill-trial": 61,
+              "next-22-her-skill-trial-work": 60,
+              "next-23-her-skill-import": 56,
+              "next-23-her-skill-package": 34,
+              "next-26-her-soul": 63,
+              "next-26-her-soul-too-long": 56,
+              "next-26-her-soul-proposal": 61,
+              "next-26-her-soul-versions": 30,
+              "next-26-her-soul-version": 32,
+              "next-26-chat-soul-changed": 41,
+              "next-26-chat-soul-older": 41
+            }
+          }
+        ],
         "scenes": [
           "next-19-project-talk",
           "next-19-project-talk-planning",
@@ -6239,7 +6294,8 @@
     "53248576215",
     "53252162350",
     "53251472809",
-    "53255127375"
+    "53255127375",
+    "53256124833"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
