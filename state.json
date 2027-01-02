@@ -7113,7 +7113,8 @@
       "53283472380",
       "53284449446",
       "53290542331",
-      "53292238182"
+      "53292238182",
+      "53292236325"
     ],
     "tasks": [
       {
@@ -7214,8 +7215,8 @@
           "ui:HimawariUITests/PhoneAppTests/testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn",
           "ui:HimawariUITests/VoiceCallTests/testACallThatCannotSeeOffersNoCamera"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "53292236325",
         "failures": 0,
         "results": null
       },
