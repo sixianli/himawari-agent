@@ -40,6 +40,7 @@ export function startModelRoute(tenant: TenantContext, { health, applePush }: Mo
     ledger: repository.decisionLedger(),
   });
   const live = new ExecutionLiveFeed();
+  parts.live = live;
   const openingLine = new OpeningLine(live);
   const requestTexts =
     configuration.runPolicy?.operator === true

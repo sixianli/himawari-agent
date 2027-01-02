@@ -56,6 +56,7 @@ export const STEP_DEEDS = [
   "tick",
   "rewind",
   "wait",
+  "tap",
 ] as const;
 export type StepMotion = `${(typeof STEP_THINGS)[number]}.${(typeof STEP_DEEDS)[number]}`;
 
@@ -645,11 +646,23 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "查看感知记录", en: "Checking what was sensed", ja: "感知記録を確認" },
     plain("query", { "zh-CN": "查感知记录：{}", en: "Checking sensed: {}", ja: "感知記録：{}" }),
   ),
-  device_action: entry("device-mobile", "mobile.run", {
-    "zh-CN": "让设备做一件事",
-    en: "Asking a device to act",
-    ja: "デバイスを操作",
-  }),
+  device_action: {
+    ...entry("device-mobile", "mobile.run", {
+      "zh-CN": "让设备做一件事",
+      en: "Asking a device to act",
+      ja: "デバイスを操作",
+    }),
+    actions: {
+      "phone_apps.look_up": {
+        motion: "mobile.tap",
+        text: {
+          "zh-CN": "在你手机上点 App",
+          en: "Tapping through an app on your phone",
+          ja: "iPhone でアプリを操作",
+        },
+      },
+    },
+  },
   app_action: entry("device-mobile", "jigsaw.run", {
     "zh-CN": "用连接的应用做事",
     en: "Using a connected app",
@@ -913,6 +926,23 @@ export type SilentSide = keyof typeof SILENCE;
 
 export function silenceText(side: SilentSide, locale: string): string {
   return SILENCE[side][processStepLocale(locale)];
+}
+
+const DEVICE_WAITS = {
+  owner: {
+    "zh-CN": "等你点同意",
+    en: "Waiting for your OK",
+    ja: "許可をお待ちしています",
+  },
+  device: {
+    "zh-CN": "等你在手机上打开 Himawari",
+    en: "Waiting for you to open Himawari on your phone",
+    ja: "iPhone で Himawari を開いてください",
+  },
+} as const satisfies Readonly<Record<string, Words>>;
+
+export function deviceWaitText(waitingFor: keyof typeof DEVICE_WAITS, locale: string): string {
+  return DEVICE_WAITS[waitingFor][processStepLocale(locale)];
 }
 
 export function processStepWritesWholeFile(toolName: string): boolean {

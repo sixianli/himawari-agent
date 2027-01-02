@@ -85,7 +85,10 @@ struct AvatarArm: Sendable {
         case .wave: want(0.95, 0.8, -0.2, -0.2, 0, 0.2)
         case .blow: want(0.95, 0.75, -0.72, -0.7, -0.2, 0.6)
         case .cheek where side > 0: want(0.42 + 0.03 * w(1.6, 0), 1.02, -0.75, -0.62, 0.1, 0.2)
-        case .cup, .press, .cheek: want(0.85, 1, -0.5, -0.2, -0.5)
+        case .tap where side > 0:
+            let press = max(0, w(AvatarTaps.pace, 0))
+            want(0.56, 1.02 + 0.2 * press, -0.95 + 0.3 * press, -0.5 + 0.2 * press, 0, 0.35)
+        case .cup, .press, .cheek, .tap: want(0.85, 1, -0.5, -0.2, -0.5)
         case .rest: want(1, 0.35, 0.25, 0.3, 0)
         }
     }

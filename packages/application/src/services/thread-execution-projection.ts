@@ -328,7 +328,7 @@ export class ThreadExecutionProjection {
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
     readonly live?: Pick<
       ExecutionLiveFeed,
-      "toolProgressOf" | "thoughtOf" | "openingOf" | "routeSwitchedAt" | "revisionOf"
+      "toolProgressOf" | "thoughtOf" | "openingOf" | "routeSwitchedAt" | "stepOf" | "revisionOf"
     >;
     readonly appFieldTitles?: AppFieldTitles;
   };
@@ -341,7 +341,7 @@ export class ThreadExecutionProjection {
     readonly memories?: Pick<ProductMemoryStatePort, "readMany">;
     readonly live?: Pick<
       ExecutionLiveFeed,
-      "toolProgressOf" | "thoughtOf" | "openingOf" | "routeSwitchedAt" | "revisionOf"
+      "toolProgressOf" | "thoughtOf" | "openingOf" | "routeSwitchedAt" | "stepOf" | "revisionOf"
     >;
     readonly appFieldTitles?: AppFieldTitles;
   }) {
@@ -976,6 +976,7 @@ export class ThreadExecutionProjection {
               thought: live.thoughtOf(run.runId),
               opening: live.openingOf(run.runId),
               routeSwitchedAt: live.routeSwitchedAt(run.runId),
+              step: live.stepOf(run.runId),
             }
           : NO_LIVE_WORDS,
       );

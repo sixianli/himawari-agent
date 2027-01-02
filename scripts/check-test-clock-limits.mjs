@@ -133,6 +133,15 @@ export function guessedHeadStarts(text) {
   );
 }
 
+const TOUCHED_THEN_SLEPT_THEN_GAVE_BACK =
+  /(?:type: "(?:press|tap)"|\btouching\()[^;]*;\n\s*await (?:pause\([\d_]+\)|new Promise(?:<\w+>)?\(\((\w+)\) => setTimeout\(\1, [\d_]+\)\));\n\s*(?:await becomes\("view"\)|\w+(?:\.\w+)*\.send\(\{ type: "control", mode: "view")/gu;
+
+export function guessedLanding(text) {
+  return [...text.matchAll(TOUCHED_THEN_SLEPT_THEN_GAVE_BACK)].map(
+    (match) => text.slice(0, match.index).split("\n").length,
+  );
+}
+
 export function check(files, readSource, allowlist) {
   const sources = files
     .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
@@ -151,6 +160,8 @@ export function check(files, readSource, allowlist) {
     problems.push(
       ...guessedHeadStarts(text).map((line) => `TEST_GUESSED_HEAD_START ${file}:${line}`),
     );
+  for (const [file, text] of sources)
+    problems.push(...guessedLanding(text).map((line) => `TEST_GUESSED_LANDING ${file}:${line}`));
   for (const [file, count] of found) {
     const allowed = allowlist[file]?.count ?? 0;
     if (count > allowed)
@@ -191,6 +202,10 @@ function main() {
     if (problems.some((problem) => problem.startsWith("TEST_GUESSED_HEAD_START")))
       process.stderr.write(
         "TEST_GUESSED_HEAD_START_HELP 测试先放一件事在旁边跑，再睡固定的时间，就当它已经走到位了去做下一步：机器一忙它还没走到，次序就反了，误红。改成等它真的走到那一步的信号，写法见 test/integration/device-actions.test.ts 的 asking again joins the read\n",
+      );
+    if (problems.some((problem) => problem.startsWith("TEST_GUESSED_LANDING")))
+      process.stderr.write(
+        "TEST_GUESSED_LANDING_HELP 测试用手指点或滑了浏览器，再睡固定的时间，就当网页已经收到，马上交还：机器一忙网页还没收到，浏览器程序会为了交还放弃这一下，误红。改成等网页说自己收到了才交还，写法见 test/integration/browser-picture.test.ts 的 visited\n",
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(

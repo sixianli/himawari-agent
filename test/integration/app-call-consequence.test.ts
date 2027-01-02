@@ -263,11 +263,15 @@ it("[ADR-0450][reverse] with no model to read tools, an unlabelled tool still as
 it("[ADR-0450] once an app's tools are listed every one of them is read by itself and kept, and the next listing reads nothing again", async () => {
   const s = await trips({ readAhead: true });
   await s.connections.tools("notes");
-  await vi.waitFor(() => expect(s.stored(APP_TOOL_READING_PREFIX)).toHaveLength(8));
-  const asked = s.service.asked.length;
+  const names = ["get_me", "create_issue", ...TOOLS.map(({ name }) => name)];
+  const asked = () => s.service.asked.map(({ data }) => String(data["name"])).sort();
+  await vi.waitFor(() => {
+    expect(s.stored(APP_TOOL_READING_PREFIX)).toHaveLength(names.length - 1);
+    expect(asked()).toEqual([...names].sort());
+  });
   await s.connections.tools("notes");
   await s.tools.execute(s.use("find_trips", { query: "kyoto" }));
-  expect(s.service.asked).toHaveLength(asked);
+  expect(asked()).toEqual([...names].sort());
 });
 
 it("[ADR-0450] how an app labels each tool is written down when its tools are listed, even with no model to read them", async () => {

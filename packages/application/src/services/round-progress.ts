@@ -1,4 +1,5 @@
 import {
+  deviceWaitText,
   type SilentSide,
   silenceText,
   stepTextOnOwnerMac,
@@ -12,6 +13,7 @@ import type {
   RoundFacts,
   ThreadRunSummaryRecord,
 } from "../ports/threads.js";
+import type { ExecutionLiveStep } from "./execution-live-feed.js";
 import {
   isToolPlaceEvent,
   OWNER_MAC_PLACE_RECORD_NAME,
@@ -127,12 +129,14 @@ export interface LiveWords {
   readonly thought: string | null;
   readonly opening: string | null;
   readonly routeSwitchedAt: string | null;
+  readonly step: { readonly itemId: string; readonly now: ExecutionLiveStep } | null;
 }
 
 export const NO_LIVE_WORDS: LiveWords = Object.freeze({
   thought: null,
   opening: null,
   routeSwitchedAt: null,
+  step: null,
 });
 
 function silentSide(
@@ -168,6 +172,14 @@ function saying(
   if (now.activity === "thinking" && words.thought !== null) return { ...now, text: words.thought };
   const last = steps([...records].sort((one, other) => one.sequence - other.sequence)).at(-1);
   const icon = last?.icon ?? "";
+  if (now.activity === "step" && last && words.step?.itemId === last.itemId)
+    return {
+      ...now,
+      text:
+        "words" in words.step.now
+          ? words.step.now.words
+          : deviceWaitText(words.step.now.waitingFor, answerLocale),
+    };
   if (words.opening !== null) return { ...now, text: words.opening, icon, again: false };
   if (now.activity === "step" || !last) return now;
   return { ...now, text: stepText(last, records, answerLocale), icon };

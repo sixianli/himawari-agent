@@ -144,6 +144,7 @@ export interface PhoneErrandNumbers {
   readonly why?: string;
   readonly fault?: string;
   readonly start?: PhoneErrandStart;
+  readonly card?: string;
 }
 
 export class PhoneErrandUnreadable extends Error {
@@ -307,15 +308,15 @@ function readsAsStart(value: unknown): value is PhoneErrandStart {
 }
 
 export function parsePhoneErrandNumbers(value: unknown): PhoneErrandNumbers | null {
-  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault", "start"];
+  const named = ["end", "appVersion", "boardVersion", "refusals", "why", "fault", "start", "card"];
   if (!plain(value) || !only(value, [...named, ...COUNTED])) return null;
-  const { end, appVersion, boardVersion, refusals, why, fault, start } = value;
+  const { end, appVersion, boardVersion, refusals, why, fault, start, card } = value;
   const version = (said: unknown) => typeof said === "string" && VERSION.test(said);
   const fine =
     (PHONE_ERRAND_ENDS as readonly unknown[]).includes(end) &&
     version(appVersion) &&
     (boardVersion === null || version(boardVersion)) &&
-    [why, fault].every((said) => said === undefined || version(said)) &&
+    [why, fault, card].every((said) => said === undefined || version(said)) &&
     (start === undefined || readsAsStart(start)) &&
     COUNTED.every((name) => whole(value[name], 0, COUNT_AT_MOST)) &&
     (value["hits"] as number) <= (value["taps"] as number) &&

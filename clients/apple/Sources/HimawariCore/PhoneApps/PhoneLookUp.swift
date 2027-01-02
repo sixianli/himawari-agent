@@ -70,11 +70,13 @@ public struct PhoneLookUp: Sendable {
     private let errand: PhoneErrand
     private let eyes: any PhoneEyes
     private let time: any PhoneTime
+    private let about: @Sendable (String) async -> Void
 
-    public init(errand: PhoneErrand, eyes: any PhoneEyes, time: any PhoneTime) {
+    public init(errand: PhoneErrand, eyes: any PhoneEyes, time: any PhoneTime, about: @escaping @Sendable (String) async -> Void = { _ in }) {
         self.errand = errand
         self.eyes = eyes
         self.time = time
+        self.about = about
     }
 
     public func run(until deadline: TimeInterval) async -> PhoneLookUpReport {
@@ -99,6 +101,7 @@ public struct PhoneLookUp: Sendable {
                     try await errand.judge(last)
                     found = .stuck(why: why, words: words)
                 case let .steps(steps, risky, note, last):
+                    await about(note)
                     let outcome = try await errand.act(on: picture.id, steps: steps, riskyButtons: risky, after: last)
                     picture = outcome.picture
                     done.append(PhoneStepDone(note: note, outcome: Self.said(outcome), detail: outcome.refusal?.rawValue))

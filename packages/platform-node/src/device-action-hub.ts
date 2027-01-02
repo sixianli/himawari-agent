@@ -40,22 +40,29 @@ export class DeviceActionHub implements DeviceActionDeliveryPort {
     for (const waiter of waiters ?? []) waiter();
   }
 
-  waitFor(actionId: string, milliseconds: number): Promise<void> {
-    return this.#wait(this.#waiters, actionId, milliseconds);
+  waitFor(actionId: string, milliseconds: number, signal?: AbortSignal): Promise<void> {
+    return this.#wait(this.#waiters, actionId, milliseconds, signal);
   }
 
-  #wait(waiting: Map<string, Set<() => void>>, key: string, milliseconds: number): Promise<void> {
-    if (milliseconds <= 0) return Promise.resolve();
+  #wait(
+    waiting: Map<string, Set<() => void>>,
+    key: string,
+    milliseconds: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (milliseconds <= 0 || signal?.aborted) return Promise.resolve();
     return new Promise((resolve) => {
       const waiters = waiting.get(key) ?? new Set();
       waiting.set(key, waiters);
       const done = () => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", done);
         waiters.delete(done);
         if (waiters.size === 0 && waiting.get(key) === waiters) waiting.delete(key);
         resolve();
       };
       const timer = setTimeout(done, milliseconds);
+      signal?.addEventListener("abort", done);
       waiters.add(done);
     });
   }

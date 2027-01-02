@@ -5,19 +5,18 @@ import HimawariListenUI
 import SwiftUI
 
 struct DemoPhoneAppLockScreen: View {
-    let clock: Date
-
     var body: some View {
         LockScreenBackdrop {
             VStack(spacing: DesignTokens.Size.rowGap) {
-                card(PhoneErrandLiveState(startedAt: clock.addingTimeInterval(-24)))
-                card(nil)
+                card(PhoneErrandLiveState(.working, "正在找 5 块以下的美式"))
+                card(PhoneErrandLiveState(.done, "乙店冰美式 4.3 元，最便宜"))
+                card(PhoneErrandLiveState(.stopped, PhoneErrandWords.because(.boardGone)))
             }
         }
     }
 
-    private func card(_ state: PhoneErrandLiveState?) -> some View {
-        PhoneErrandCard(app: "设置", state: state, now: clock) { word in
+    private func card(_ state: PhoneErrandLiveState) -> some View {
+        PhoneErrandCard(state: state) { word in
             Button {} label: { word }
         }
         .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))

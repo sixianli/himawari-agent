@@ -115,6 +115,7 @@ import {
   deviceBrowserLive,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import { ProductionDeviceActionFiles } from "../../apps/agent-service/src/production-device-action-files.ts";
+import { productionDeviceActionRun } from "../../apps/agent-service/src/production-device-action-run.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -768,6 +769,7 @@ export async function harness(
     timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
+    run: productionDeviceActionRun({ ownerId, agentId, repository, live: () => options.live }),
     standing: {
       active: async (ability) => (await standing.current?.active(ability)) ?? null,
       withdraw: async (ability) => standing.current?.withdraw(ability),
@@ -788,6 +790,7 @@ export async function harness(
         (authorization.current ?? new ReadOnlyDeviceActionAuthorization()).authorize(intent),
       resolve: async (approvalId) =>
         authorization.current?.resolve?.(approvalId) ?? { decision: "pending" },
+      withdraw: async (approvalId) => authorization.current?.withdraw?.(approvalId),
     },
     ...(options.actionRegistry ? { registry: options.actionRegistry } : {}),
     onReadFailed: (failure) => actionReadFailures.push(failure),
@@ -1041,6 +1044,7 @@ export async function harness(
               usable: () => true,
               state: repository,
               clock,
+              said: (...step) => options.live?.stepSaid(...step),
               onFailure: () => undefined,
             }),
           }

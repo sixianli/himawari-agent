@@ -55,9 +55,11 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     public let refusals: [String: Int]
     public let trouble: PhoneHandTrouble?
     public let start: PhoneErrandStartNumbers
+    public let card: String?
 
-    public init(_ report: PhoneLookUpReport, appVersion: String, boardVersion: String?, trouble: PhoneHandTrouble? = nil) {
+    public init(_ report: PhoneLookUpReport, appVersion: String, boardVersion: String?, trouble: PhoneHandTrouble? = nil, card: PhoneErrandCardNews? = nil) {
         self.trouble = trouble
+        self.card = card?.told
         start = PhoneErrandStartNumbers(report.tally.start)
         end = report.end.rawValue
         self.appVersion = appVersion
@@ -75,7 +77,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
     private static func milliseconds(_ seconds: TimeInterval) -> Int { Int((max(0, seconds) * 1000).rounded()) }
 
     private enum Key: String, CodingKey {
-        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start
+        case end, appVersion, boardVersion, looks, taps, hits, unheard, slowestTapMs, slowestLookMs, longestPictureGapMs, refusals, why, fault, start, card
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -94,6 +96,7 @@ public struct PhoneErrandNumbers: Encodable, Sendable, Equatable {
         try values.encodeIfPresent(trouble?.problem.rawValue, forKey: .why)
         try values.encodeIfPresent(trouble?.fault, forKey: .fault)
         try values.encode(start, forKey: .start)
+        try values.encodeIfPresent(card, forKey: .card)
     }
 }
 

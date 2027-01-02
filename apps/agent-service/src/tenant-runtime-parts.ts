@@ -1,5 +1,6 @@
 import type {
   ClockPort,
+  ExecutionLiveFeed,
   IdGeneratorPort,
   OwnerTimeZoneBook,
   PayloadProtectorPort,
@@ -123,6 +124,7 @@ export interface TenantParts {
   runs?: ReturnType<typeof createProductionRunComposition>;
   health?: RuntimeHealthModel;
   modelRoute?: ModelRouteMonitor;
+  live?: ExecutionLiveFeed;
   governedMemory?: ReturnType<typeof createProductionRunMemory>;
   runMemoryEpisodes?: MemoryEpisodeService | undefined;
   owedThings?: ProductionOwed;

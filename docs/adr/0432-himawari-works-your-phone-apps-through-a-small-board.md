@@ -162,7 +162,7 @@ flowchart TD
 | 10 | 没做 | 差：手指不灵会认出来、说明白、连着两次就停用；App 里鼠标那一半照本决定等真的需要才写，要不要写看真机数字 | 2027-02-03 |
 | 11 | 已做 | `test/integration/phone-errand.test.ts`「[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答」 | |
 | 12 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR-0432] asks before the first use of each phone app, with the three answers on the card」；`test/integration/device-action-approval.test.ts`「[ADR-0432] remembers “以后都行” for that app only, also after outside content was read, and never for a run nobody asked for」 | |
-| 13 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn」；来电、锁屏、断开在真机上未验 | |
+| 13 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；`clients/apple/App/UITests/PhoneAppTests.swift`「testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain」；来电、锁屏、断开在真机上未验 | |
 | 14 | 已做 | `test/tooling/phone-errand.test.mjs`「a made-up phone is tapped where it should be 100 times out of 100, and never where or when it should not」；假 iPhone 上休息、叫醒、手机忘了配对后重新配对、走掉就断开都走过（`hardware/phone-hand/virtual/phone.py`，CI 的 phone-hand/walk）；2027-01-02 真机 3 次都是 App 自己叫醒板子，约 1～2 秒，办完自己断开 | |
 | 15 | 已做 | `test/integration/phone-errand.test.ts`「手机一步步问下一步、报数字、把查到的带回来，画面不留在结果里」（结果记成外来内容）；`test/integration/phone-errand.test.ts`「[reverse] 会改东西的一步不放行；回得不对就带着原因用同一张图再问一次，还不对就说没有回答」 | |
 

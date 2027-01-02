@@ -4714,6 +4714,11 @@
     "changedIn": "ADR 0449",
     "reason": "缺权限时在聊天里给授权卡：多了等授权、没允许、自己想到的事不问这几句，describe 说明带上每样权限的状态，晚到结果的说明也管“做”的事"
   },
+  "tools.result.device-action.reason.called-off": {
+    "sha256": "1be163824d2fd86cafe17d25067c3ae359738ccb43267669060b5380dd03a859",
+    "changedIn": "ADR 0453",
+    "reason": "操作手机时那一轮一直等到办完，做到哪一步实时说；用户点了停就不再开始（ADR 0453）"
+  },
   "tools.result.device-action.waiting-access": {
     "sha256": "e4a4cacbc1e5b5dac8393f8368024ac47ec0da6ae4bd1e826c00b70bf94298ef",
     "changedIn": "ADR 0449",
@@ -4860,9 +4865,9 @@
     "reason": "Mac 上的信息和选过的文件夹里能找能看"
   },
   "tools.result.device-action.usage.phone-apps-look-up": {
-    "sha256": "f4d2f5c50a4c72efec618d0a2765d78b38a25f94731e9b11b4239511282babe8",
-    "changedIn": "I-270102-wtfv",
-    "reason": "这条路还只准看和查，模型却先答应加购物车、做到一半停下；写明不加购物车不下单，要买时动手前先照实说能查到哪"
+    "sha256": "66637ff65757da193f51e5c995b06439a70abf43804d10a5ca18057fe83946b5",
+    "changedIn": "ADR 0453",
+    "reason": "操作手机时那一轮一直等到办完，做到哪一步实时说；用户点了停就不再开始（ADR 0453）"
   },
   "tools.result.device-action.usage.photos-find": {
     "sha256": "aa1f1d1429ae7475d6aa5b1f0236a4ed3e2aa80250d4666575de0c8d91e51271",

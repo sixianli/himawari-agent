@@ -1,4 +1,5 @@
-import { executionMessageItemId } from "./thread-execution-projection.js";
+import type { DeviceActionWaitingFor } from "../ports/device-actions.js";
+import { executionMessageItemId, executionToolItemId } from "./thread-execution-projection.js";
 
 export type ExecutionLiveEvent =
   | {
@@ -49,6 +50,10 @@ export interface ExecutionLiveToolProgress {
   }[];
 }
 
+export type ExecutionLiveStep =
+  | { readonly words: string }
+  | { readonly waitingFor: DeviceActionWaitingFor };
+
 const RETAINED_RUNS = 200;
 
 export function forgetOldest(kept: Map<string, unknown>): void {
@@ -71,6 +76,10 @@ export class ExecutionLiveFeed {
   readonly #firstEmittedAt = new Map<string, string>();
   readonly #toolProgress = new Map<string, ExecutionLiveToolProgress>();
   readonly #thoughts = new Map<string, { readonly revision: number; readonly words: string }>();
+  readonly #steps = new Map<
+    string,
+    { readonly revision: number; readonly itemId: string; readonly now: ExecutionLiveStep }
+  >();
   readonly #toolContents = new Map<
     string,
     { readonly threadId: string; readonly texts: Map<string, string> }
@@ -292,12 +301,43 @@ export class ExecutionLiveFeed {
     return this.#thoughts.get(runId)?.words ?? null;
   }
 
+  stepSaid(runId: string, toolCallId: string, words: string): void {
+    this.#stepIs(runId, toolCallId, { words });
+  }
+
+  stepWaits(runId: string, toolCallId: string, waitingFor: DeviceActionWaitingFor | null): void {
+    if (waitingFor !== null) {
+      this.#stepIs(runId, toolCallId, { waitingFor });
+      return;
+    }
+    const step = this.#steps.get(runId);
+    if (!step || !("waitingFor" in step.now) || step.itemId !== executionToolItemId(toolCallId))
+      return;
+    this.#steps.delete(runId);
+    this.#emit({ kind: "changed", runId });
+  }
+
+  #stepIs(runId: string, toolCallId: string, now: ExecutionLiveStep): void {
+    const itemId = executionToolItemId(toolCallId);
+    const before = this.#steps.get(runId);
+    if (before?.itemId === itemId && JSON.stringify(before.now) === JSON.stringify(now)) return;
+    this.#steps.delete(runId);
+    this.#steps.set(runId, { revision: ++this.#revision, itemId, now });
+    forgetOldest(this.#steps);
+    this.#emit({ kind: "changed", runId });
+  }
+
+  stepOf(runId: string): { readonly itemId: string; readonly now: ExecutionLiveStep } | null {
+    return this.#steps.get(runId) ?? null;
+  }
+
   revisionOf(runId: string): number | null {
     const revisions = [
       this.#toolProgress.get(runId),
       this.#thoughts.get(runId),
       this.#openings.get(runId),
       this.#routeSwitches.get(runId),
+      this.#steps.get(runId),
     ].flatMap((shown) => (shown === undefined ? [] : [shown.revision]));
     return revisions.length === 0 ? null : Math.max(...revisions);
   }
@@ -318,6 +358,7 @@ export class ExecutionLiveFeed {
     this.#thoughts.delete(runId);
     this.#openings.delete(runId);
     this.#routeSwitches.delete(runId);
+    this.#steps.delete(runId);
   }
 
   current(threadId: string): readonly ExecutionLiveText[] {

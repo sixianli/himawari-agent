@@ -345,7 +345,7 @@ describe("[I-261228-mjnl] the owner's finger on a page that is busy with itself"
         live.send({ type: "press", phase: "move", x: from + ((to - from) * step) / 10, y: 0.4 });
       }
       live.send({ type: "press", phase: "up", x: to, y: 0.4 });
-      await pause(1_000);
+      await live.picturesUntilStill(1_000);
       live.send({ type: "control", mode: "view" });
       await live.next(({ type, mode }) => type === "control" && mode === "view");
       const { page: now } = await own.act({ action: "read" });

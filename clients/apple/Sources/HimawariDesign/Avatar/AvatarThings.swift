@@ -615,7 +615,11 @@ final class AvatarToolkit {
         }
         return toy.shows { s in
             for (index, app) in apps.enumerated() {
-                let swell: Double = s.busy ? 1 + 0.22 * max(0, sin(s.time * 6 - Double(index))) : 1
+                let swell: Double = if let taps = s.taps {
+                    taps.index * 5 % apps.count == index ? 1 + 0.4 * taps.press : 1
+                } else {
+                    s.busy ? 1 + 0.22 * max(0, sin(s.time * 6 - Double(index))) : 1
+                }
                 Self.grow(app, Self.clamp(s.ink * 7 - Double(index)) * swell)
             }
         }

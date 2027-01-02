@@ -19,7 +19,10 @@ import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
 export type DeviceActionApprovalLocale = "zh-CN" | "en" | "ja";
 
 export interface ProductionDeviceActionAuthorizationOptions {
-  readonly ownerScope: Pick<OwnerScopeAuthorization, "authorize" | "approvalOutcome">;
+  readonly ownerScope: Pick<
+    OwnerScopeAuthorization,
+    "authorize" | "approvalOutcome" | "withdrawCard"
+  >;
   readonly registry: ToolActionRegistry;
   readonly locale?: DeviceActionApprovalLocale;
 }
@@ -184,6 +187,7 @@ export function productionDeviceActionAuthorization(
       );
       return verdict(permission);
     },
+    withdraw: (approvalId) => options.ownerScope.withdrawCard(approvalId),
     resolve: async (approvalId): Promise<DeviceActionResolution> => {
       const outcome = await options.ownerScope.approvalOutcome(approvalId);
       switch (outcome.kind) {

@@ -277,7 +277,7 @@ export class ProductionSkillTrials {
     const known = await store.read({ ...this.#scope, id });
     if (known) return known;
     const earlier = await store.list({ ...this.#scope, name: input.name, state: null });
-    for (const trial of earlier) if (trial.state === "running") await this.#stop(trial);
+    await this.letGo(earlier.filter(({ state }) => state === "running").map(({ id }) => id));
     const own = input.plan ? ownTasksOf(id, input.plan) : [];
     const redone = await this.#earlierTasks(earlier);
     const dossier: SkillTrialDossier = {
@@ -465,6 +465,7 @@ export class ProductionSkillTrials {
   }
 
   async letGo(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
     for (const id of ids) this.#leaving.add(id);
     try {
       await this.#sweeps.sweepEnded();
@@ -472,6 +473,7 @@ export class ProductionSkillTrials {
         const trial = await this.#options.store.read({ ...this.#scope, id });
         if (trial?.state === "running") await this.#stop(trial);
       }
+      await this.#sweeps.sweepEnded();
     } finally {
       for (const id of ids) this.#leaving.delete(id);
     }

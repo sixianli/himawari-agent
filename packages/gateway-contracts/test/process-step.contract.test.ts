@@ -111,6 +111,9 @@ describe("[ADR-0413] every step says what the sunflower holds and does", () => {
     ["skill_write", { action: "restore" }, "bulb.rewind"],
     ["authorized_mail_send", {}, "key.run"],
     ["recall", {}, "diary.find"],
+    ["device_action", { action: "phone_apps.look_up" }, "mobile.tap"],
+    ["device_action", { action: "calendar.create" }, "mobile.run"],
+    ["device_action", { action: "describe" }, "mobile.run"],
   ])("%s %j is %s", (tool, input, motion) => {
     expect(processStep(tool, "zh-CN", input)?.motion).toBe(motion);
   });

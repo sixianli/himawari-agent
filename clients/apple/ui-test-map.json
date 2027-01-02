@@ -1320,13 +1320,15 @@
       "feature": "用手机里的 App 查东西：动手前的卡片，和办事时锁屏、灵动岛上的停",
       "scenes": [
         "next-27-chat-phone-app-card",
+        "next-27-phone-app-at-work",
         "next-27-phone-app-finger",
         "next-27-phone-app-lock-screen"
       ],
-      "checks": "卡片写着大约几分钟、这期间手机先别用，有“只这一次”“以后都行”“不用”三个按钮；锁屏上的卡写着在用手机、用了多久，能停，已经用完的那张没有停；动手前先在自己的窗口里收一下手指，落在哪里就记在哪里，不碰到下面的按钮，退回主屏幕也看得出来（真的点手机要板子和真机才算数，还没测）",
+      "checks": "卡片写着大约几分钟、这期间手机先别用，有“只这一次”“以后都行”“不用”三个按钮；锁屏上的卡写着先别碰手机和正在做的那一步，能停；做完写手机还给你和结果，没办成写原因，这两张没有停；去了别的 App，灵动岛上先写正在做的那一步，办完写手机还给你；动手前先在自己的窗口里收一下手指，落在哪里就记在哪里，不碰到下面的按钮，退回主屏幕也看得出来（真的点手机要板子和真机才算数，还没测）",
       "tests": [
         "HimawariUITests/PhoneAppTests/testTheCardBeforeUsingThePhoneSaysHowLongAndOffersThreeAnswers",
-        "HimawariUITests/PhoneAppTests/testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn",
+        "HimawariUITests/PhoneAppTests/testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain",
+        "HimawariUITests/PhoneAppTests/testTheIslandSaysTheStepWhileAnotherAppIsInFrontAndThenThatThePhoneIsYours",
         "HimawariUITests/PhoneAppTests/testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath"
       ]
     },

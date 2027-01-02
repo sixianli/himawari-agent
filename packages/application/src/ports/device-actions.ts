@@ -279,6 +279,7 @@ export type DeviceActionResolution =
 export interface DeviceActionAuthorizationPort {
   authorize(intent: DeviceActionIntent): Promise<DeviceActionAuthorization>;
   resolve?(approvalId: string): Promise<DeviceActionResolution>;
+  withdraw?(approvalId: string): Promise<void>;
 }
 
 export interface DeviceActionDeliveryPort {
@@ -287,7 +288,18 @@ export interface DeviceActionDeliveryPort {
   waitConnected(deviceId: string, milliseconds: number): Promise<boolean>;
   announce(deviceId: string): void;
   settled(actionId: string): void;
-  waitFor(actionId: string, milliseconds: number): Promise<void>;
+  waitFor(actionId: string, milliseconds: number, signal?: AbortSignal): Promise<void>;
+}
+
+export type DeviceActionWaitingFor = "owner" | "device";
+
+export interface DeviceActionRunPort {
+  stoppedByOwner(runId: string): Promise<boolean>;
+  waiting(input: {
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly waitingFor: DeviceActionWaitingFor | null;
+  }): void;
 }
 
 export interface DeviceAccessNeed {

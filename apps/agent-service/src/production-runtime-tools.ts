@@ -1411,7 +1411,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-chats" && this.#options.chatDeletionOffer)
       return (invocation, gate) => this.#offerChatDeletion(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
-      return (invocation, gate) => this.#perception(invocation, gate);
+      return (invocation, gate, _gateFor, signal) => this.#perception(invocation, gate, signal);
     if (row.targetType === "owner-password" && this.#options.passwordAsks)
       return (invocation, gate) => this.#passwordAsk(invocation, gate);
     if (row.targetType === "owner-vault" && this.#options.vault)
@@ -1541,6 +1541,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #perception(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
+    signal: AbortSignal | undefined,
   ): Promise<RuntimeToolExecutionResult> {
     const perception = this.#options.perception;
     return this.#ownerScoped(
@@ -1550,6 +1551,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       perception
         ? async (call) =>
             perception.run(call, {
+              ...(signal ? { signal } : {}),
               authorize: async () => {
                 const stopped = await gate?.();
                 if (stopped) throw new OwnerScopeStop(stopped);

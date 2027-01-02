@@ -198,6 +198,7 @@ export interface DeviceActionRequest {
   readonly device: PairedDevice;
   readonly action: DeviceActionDefinition;
   readonly arguments: Readonly<Record<string, unknown>>;
+  readonly signal?: AbortSignal;
 }
 
 export interface DeviceActionOutcome {
@@ -247,6 +248,7 @@ export class PerceptionToolError extends Error {
 }
 
 export interface PerceptionToolHooks {
+  readonly signal?: AbortSignal;
   readonly authorize: () => Promise<void>;
   readonly holdInTrial: () => Promise<void>;
   readonly markExternalContent: () => Promise<void>;
@@ -677,6 +679,7 @@ export class ProductionPerceptionTools {
         parameters as Readonly<Record<string, unknown>>,
         hooks,
       ),
+      ...(hooks.signal ? { signal: hooks.signal } : {}),
     };
     const outcome = await this.#options.perform(request);
     if (outcome.waitingAccess !== undefined)

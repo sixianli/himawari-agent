@@ -17,12 +17,33 @@ final class PhoneAppTests: XCTestCase {
         attachScreenshot("phone-app-card", app: app)
     }
 
-    func testTheLockScreenCardStopsOnlyAnErrandThatIsStillOn() throws {
+    func testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain() throws {
         let app = DemoApp.launch("next-27-phone-app-lock-screen")
-        let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "在用手机", "0:24"))
-        XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10), "the card does not say the phone is in use and for how long")
+        for (title, line) in [("先别碰手机", "正在找 5 块以下的美式"), ("好了，手机还给你", "乙店冰美式"), ("停下了，手机还给你", "板子断开了")] {
+            let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", title, line))
+            XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 10), "the card does not say \(title) with \(line)")
+        }
         XCTAssertEqual(app.buttons.matching(identifier: "errand.card.stop").count, 1, "an errand that is over still offers to stop, or one that is on does not")
         attachScreenshot("phone-app-lock-screen", app: app)
+    }
+
+    func testTheIslandSaysTheStepWhileAnotherAppIsInFrontAndThenThatThePhoneIsYours() throws {
+        let app = DemoApp.launch("next-27-phone-app-at-work")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在找 5 块以下的美式")).firstMatch.waitForExistence(timeout: 15), "the chat does not say the step")
+        attachScreenshot("phone-app-at-work", app: app)
+        let opened = app.staticTexts["errand.card.opened"]
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { opened.exists && opened.label != "waiting" }, "nobody knows whether the card opened")
+        XCTAssertEqual(opened.label, "shown", "the card did not open")
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for (titles, line, name) in [(["先别碰", "Hands off"], "正在找 5 块以下的美式", "working"), (["好了", "Done"], "乙店冰美式", "done")] {
+            let inEitherLanguage = NSCompoundPredicate(orPredicateWithSubpredicates: titles.map { NSPredicate(format: "label CONTAINS %@", $0) })
+            let words = NSCompoundPredicate(andPredicateWithSubpredicates: [inEitherLanguage, NSPredicate(format: "label CONTAINS %@", line)])
+            let said = springboard.descendants(matching: .any).matching(words).firstMatch.waitForExistence(timeout: 20)
+            attachScreenshot("phone-app-island-\(name)", app: springboard)
+            if !said { print("UI_ISLAND_TREE " + springboard.debugDescription.replacingOccurrences(of: "\n", with: " | ")) }
+            XCTAssertTrue(said, "the island does not say \(titles[0]) with \(line)")
+        }
     }
 
     func testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath() throws {

@@ -126,6 +126,7 @@ export function httpWorkOptions(
               usable: (ref) => availability.unavailable(ref) === undefined,
               state: repository,
               clock,
+              said: (...step) => tenant.parts.live?.stepSaid(...step),
               onFailure: (error) =>
                 writeServiceDiagnostic(errorOutput, {
                   component: "agent-service",

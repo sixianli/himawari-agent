@@ -53,3 +53,5 @@
 "push.vaultCode.placeholder" = "確認コード";
 "errand.comeBack.title" = "iPhone を少し使わせてください";
 "errand.comeBack.body" = "Himawari を開き、「Share Entire Screen」をタップすると始まります。";
+"errand.begun.title" = "iPhone を操作中";
+"errand.begun.body" = "触れずにお待ちください。終わったらお知らせします。";

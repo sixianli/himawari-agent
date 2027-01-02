@@ -28,7 +28,7 @@ public enum AvatarThing: String, CaseIterable, Sendable {
 }
 
 public enum AvatarDeed: String, CaseIterable, Sendable {
-    case read, list, find, make, edit, run, send, ask, tell, peek, halt, drop, tick, rewind, wait
+    case read, list, find, make, edit, run, send, ask, tell, peek, halt, drop, tick, rewind, wait, tap
 }
 
 public struct AvatarStep: Hashable, Sendable {

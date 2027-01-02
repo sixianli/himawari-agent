@@ -42,14 +42,14 @@ const TRIAL_TABLES = [
   "owner_skill_versions",
 ] as const;
 
-async function deletingBench() {
+async function deletingBench(options: { readonly listedLateMs?: number } = {}) {
   const play = player({});
   const planning: Play = async (turn) => {
     if (turn.report.kind !== SKILL_PLANNING_KIND) return play(turn);
     await turn.use(SKILL_TRIAL_PLAN_CAPABILITY_REF, { trial: PLAN });
     return "出好了";
   };
-  const f = await skillTrialBench({ play: planning, directories, closers });
+  const f = await skillTrialBench({ play: planning, directories, closers, ...options });
   const { repository, clock, payloads, protector, skillTrials } = f;
   const scope = f.book.scope as { readonly ownerId: never; readonly agentId: never };
   const letGo: string[][] = [];
@@ -308,27 +308,30 @@ describe("[ADR-0375] 真的发一句话、真的跑一轮，再删掉", () => {
     expect(f.failures).toEqual([]);
   });
 
-  it("还在试就删：先停下来、草稿收拾完再删，之后不会接着试", async () => {
-    const f = await deletingBench();
-    const trial = await f.propose();
-    await f.playUntil(async () => f.count("skill_trial_grades") !== 0);
-    expect(await f.stateOf(trial.id)).toBe("running");
-    let removed = false;
-    const removal = f.remove("running", trial.runId).finally(() => {
-      removed = true;
-    });
-    await f.playUntil(async () => removed);
-    await removal;
-    expect(f.count("skill_trials")).toBe(0);
-    expect(f.count("trials")).toBe(0);
-    expect(f.drafts.size).toBe(0);
-    for (let round = 0; round < 6; round += 1) await f.step();
-    expect(f.query("SELECT id FROM threads WHERE id LIKE 'thread:trial%'")).toEqual([]);
-    expect(await f.holding(MATERIALS)).toEqual([]);
-    expect(f.failures).toEqual([]);
-    await f.deletion.restore("running");
-    expect(await f.stateOf(trial.id)).toBe("stopped");
-  });
+  it.each([0, 150])(
+    "还在试就删：先停下来、草稿收拾完再删，之后不会接着试（查一遍在试的要 %i 毫秒）",
+    async (listedLateMs) => {
+      const f = await deletingBench({ listedLateMs });
+      const trial = await f.propose();
+      await f.playUntil(async () => f.count("skill_trial_grades") !== 0);
+      expect(await f.stateOf(trial.id)).toBe("running");
+      let removed = false;
+      const removal = f.remove("running", trial.runId).finally(() => {
+        removed = true;
+      });
+      await f.playUntil(async () => removed);
+      await removal;
+      expect(f.count("skill_trials")).toBe(0);
+      expect(f.count("trials")).toBe(0);
+      expect(f.drafts.size).toBe(0);
+      for (let round = 0; round < 6; round += 1) await f.step();
+      expect(f.query("SELECT id FROM threads WHERE id LIKE 'thread:trial%'")).toEqual([]);
+      expect(await f.holding(MATERIALS)).toEqual([]);
+      expect(f.failures).toEqual([]);
+      await f.deletion.restore("running");
+      expect(await f.stateOf(trial.id)).toBe("stopped");
+    },
+  );
 
   it("装来的同名技能重做了被删的题：它的试跑连同出题那一轮一起删，装好的技能留着", async () => {
     const f = await deletingBench();

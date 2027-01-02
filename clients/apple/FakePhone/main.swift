@@ -300,6 +300,9 @@ final class FakeEyes: PhoneEyes, @unchecked Sendable {
     let decide: @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision
     private(set) var asked = 0
     private(set) var told: [PhoneStepDone] = []
+    private(set) var said: [String] = []
+
+    func say(_ words: String) { said.append("\(words)@\(phone.hits)") }
 
     init(_ phone: FakePhone, _ decide: @escaping @Sendable (FakePhone, FakeFrame, [PhoneStepDone]) async throws -> PhoneDecision) {
         self.phone = phone
@@ -319,7 +322,7 @@ nonisolated func lookUp(_ manners: PhoneManners = PhoneManners(), minutes: Doubl
     phone.errand = errand
     await phone.pause(0.5)
     let eyes = FakeEyes(phone, decide)
-    let report = await PhoneLookUp(errand: errand, eyes: eyes, time: phone).run(until: phone.now + minutes * 60)
+    let report = await PhoneLookUp(errand: errand, eyes: eyes, time: phone, about: { eyes.say($0) }).run(until: phone.now + minutes * 60)
     return (report, phone, eyes)
 }
 
@@ -336,6 +339,7 @@ cases += [
         try check(report.result == .answer("第六页") && report.end == .finished, "\(report)")
         try check(phone.hits == 5 && phone.letGo == 1, "点中 \(phone.hits)，松手 \(phone.letGo)")
         try check(report.steps == ["打开 App"] + (1 ... 5).map { "第 \($0) 下" }, "\(report.steps)")
+        try check(eyes.said == ["打开 App@0"] + (1 ... 5).map { "第 \($0) 下@\($0 - 1)" }, "先说再做：\(eyes.said)")
         try check(report.tally.taps == 6 && report.tally.hits == 6 && report.looks == eyes.asked && report.slowestLook >= 3, "\(report)")
         return "查到，6 点 6 中"
     }),

@@ -755,6 +755,27 @@ it("[ADR-0432] asks before the first use of each phone app, with the three answe
   }
 });
 
+it("[ADR-0453] takes the card away when the owner stopped the run before answering it, and a yes that was already given stays", async () => {
+  const s = await setup();
+  try {
+    await s.authorization.authorize(phoneApp("call:app-stopped", "设置"));
+    const [open] = await s.approvals();
+    if (!open) throw new Error("approval expected");
+    await s.authorization.withdraw?.(open.id);
+    expect((await s.approvals()).map(({ status }) => status)).toEqual(["expired"]);
+    await expect(s.respond(open, "approved")).rejects.toThrow();
+
+    await s.authorization.authorize(phoneApp("call:app-answered", "设置"));
+    const answered = (await s.approvals()).find(({ status }) => status === "pending");
+    if (!answered) throw new Error("approval expected");
+    await s.respond(answered, "approved");
+    await s.authorization.withdraw?.(answered.id);
+    expect(await s.authorization.resolve?.(answered.id)).toMatchObject({ decision: "allow" });
+  } finally {
+    await s.close();
+  }
+});
+
 it("[ADR-0432] remembers “以后都行” for that app only, also after outside content was read, and never for a run nobody asked for", async () => {
   const s = await setup();
   try {
