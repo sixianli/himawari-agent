@@ -1,0 +1,52 @@
+{
+  "audits": [],
+  "audit": null,
+  "audited": {},
+  "version": 1,
+  "rounds": [],
+  "seconds": {},
+  "broken": [],
+  "flaky": [],
+  "incidents": [],
+  "reverts": [],
+  "settledRuns": [],
+  "current": {
+    "base": null,
+    "head": "48cc0d256846248082d96977ff89b1f1e9766d37",
+    "units": [
+      "ui:HimawariUITests/ChatMessageMenuTests/testZZFirstPressProbe"
+    ],
+    "known": [],
+    "id": "53248855323",
+    "nightly": true,
+    "at": "2027-01-02T04:35:20.889Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "build-1",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "part-1",
+        "kind": "tests",
+        "units": [
+          "ui:HimawariUITests/ChatMessageMenuTests/testZZFirstPressProbe"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
+}
