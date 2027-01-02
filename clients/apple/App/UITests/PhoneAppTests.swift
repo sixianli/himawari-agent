@@ -46,6 +46,23 @@ final class PhoneAppTests: XCTestCase {
         }
     }
 
+    func testTheIslandStillSaysTheStepWhenSomethingElseIsOnItToo() throws {
+        let app = DemoApp.launch("next-27-phone-app-beside-another")
+        let opened = app.staticTexts["errand.card.opened"]
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 15) { opened.exists && opened.label != "waiting" }, "nobody knows whether the card opened")
+        XCTAssertEqual(opened.label, "shown", "the card did not open")
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for (starts, line, name) in [(["1步 · ", "#1 · "], "正在找 5 块以下的美式", "working"), (["该你 · ", "You · "], "乙店冰美式", "yours")] {
+            let inEitherLanguage = NSCompoundPredicate(orPredicateWithSubpredicates: starts.map { NSPredicate(format: "label CONTAINS %@", $0) })
+            let words = NSCompoundPredicate(andPredicateWithSubpredicates: [inEitherLanguage, NSPredicate(format: "label CONTAINS %@", line)])
+            let said = springboard.descendants(matching: .any).matching(words).firstMatch.waitForExistence(timeout: 20)
+            attachScreenshot("phone-app-island-tiny-\(name)", app: springboard)
+            if !said { print("UI_ISLAND_TREE " + springboard.debugDescription.replacingOccurrences(of: "\n", with: " | ")) }
+            XCTAssertTrue(said, "the small island does not say \(starts[0]) with \(line)")
+        }
+    }
+
     func testSharingStaysOnUntilYouTurnItOff() throws {
         let app = DemoApp.launch("next-27-phone-app-sharing")
         let keeps = app.switches["phone-sharing.stays-on"]

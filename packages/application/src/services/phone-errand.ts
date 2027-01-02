@@ -5,6 +5,8 @@ import {
   PHONE_ERRAND_ROUTES,
   PHONE_ERRAND_WORDS,
   renderPrompt,
+  TOOL_RESULT_PHONE_ERRAND_LEFT,
+  TOOL_RESULT_PHONE_ERRAND_SAY,
 } from "@himawari-agent/prompt-catalog";
 
 export const PHONE_ERRAND_ACTION = "phone_apps.look_up";
@@ -316,6 +318,15 @@ const STOPPED_WORDS: Readonly<Record<PhoneErrandStop, string>> = Object.freeze({
   not_allowed: "这个 App 不许自动操作",
   cannot: "找不到、打不开或者看不清",
 });
+const LAST_TAP_LEFT: ReadonlySet<unknown> = new Set([PHONE_ERRAND_READY, "might_commit"]);
+const LEFT_TO_OWNER: ReadonlySet<unknown> = new Set([
+  ...LAST_TAP_LEFT,
+  "needs_owner",
+  "would_change",
+  "ownerStopped",
+  "ownerTouched",
+]);
+const WAITS_FOR_OWNER = "waits_for_user";
 const UNKNOWN_STOP = "停下了，原因没有记下来，不要猜";
 const NOTHING_DONE = "还没进到 App 里，什么都没动，没有下单也没有付款";
 const UNKNOWN_BOARD = "为什么没连上还不清楚，不要猜";
@@ -494,18 +505,22 @@ export function phoneErrandTold(
   evidence: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   const { done, ...others } = evidence;
-  if (!plain(done) || done["stopped"] === undefined) return evidence;
+  if (!plain(done)) return evidence;
   const { stopped, why, ...rest } = done;
+  const say = TOOL_RESULT_PHONE_ERRAND_SAY.text;
+  if (stopped === undefined) return { ...others, done: { ...done, note: say } };
+  const note = LAST_TAP_LEFT.has(stopped) ? `${TOOL_RESULT_PHONE_ERRAND_LEFT.text}${say}` : say;
+  const told = { ...others, ...(LEFT_TO_OWNER.has(stopped) ? { [WAITS_FOR_OWNER]: true } : {}) };
   if (stopped === PHONE_ERRAND_READY) {
     const { words, ...steps } = rest;
-    return { ...others, done: { ready: words, ...steps } };
+    return { ...told, done: { ready: words, ...steps, note } };
   }
   const because =
     wordsFor(BOARD_WORDS, why) ??
     wordsFor(STOPPED_WORDS, why) ??
     (stopped === "boardGone" ? UNKNOWN_BOARD : undefined);
   return {
-    ...others,
+    ...told,
     done: {
       stopped: wordsFor(STOPPED_WORDS, stopped) ?? UNKNOWN_STOP,
       ...(because === undefined ? {} : { because }),
@@ -513,22 +528,31 @@ export function phoneErrandTold(
       ...(Array.isArray(rest["steps"]) && rest["steps"].length === 0
         ? { steps: NOTHING_DONE }
         : {}),
+      note,
     },
   };
 }
 
-export function phoneErrandAwaitsPayment(output: string): boolean {
+function evidenceIn(output: string): Readonly<Record<string, unknown>> {
   const from = output.indexOf("{");
   const to = output.lastIndexOf("}");
   let value: unknown;
   try {
     value = JSON.parse(output.slice(from, to + 1));
   } catch {
-    return false;
+    return {};
   }
   const evidence = plain(value) ? value["evidence"] : undefined;
-  const done = plain(evidence) ? evidence["done"] : undefined;
+  return plain(evidence) ? evidence : {};
+}
+
+export function phoneErrandAwaitsPayment(output: string): boolean {
+  const { done } = evidenceIn(output);
   return plain(done) && typeof done["ready"] === "string";
+}
+
+export function deviceActionLeftToOwner(output: string): boolean {
+  return evidenceIn(output)[WAITS_FOR_OWNER] === true;
 }
 
 export function phoneErrandAsked(

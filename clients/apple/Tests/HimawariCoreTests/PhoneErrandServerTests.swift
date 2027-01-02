@@ -119,6 +119,28 @@ private actor Server: PhoneErrandServer {
         #expect(said(.answer(String(repeating: "长", count: 200))).line.count == PhoneErrandLiveState.longestLine)
     }
 
+    @Test func theCardCountsEachStepItAnnouncesOnce() {
+        let waking = PhoneErrandLiveState(.working, "正在叫醒")
+        #expect(waking.step == nil)
+        let opening = waking.moved(to: "正在打开", watching: true)
+        #expect(opening == PhoneErrandLiveState(.watching, "正在打开", step: 1))
+        #expect(opening.moved(to: "正在打开", watching: true).step == 1)
+        let looking = opening.moved(to: "正在找美式", watching: true)
+        #expect(looking.step == 2)
+        #expect(looking.moved(to: "重新共享", watching: false) == PhoneErrandLiveState(.working, "重新共享", step: 2))
+    }
+
+    @Test func aStepLongerThanTheCardIsStillTheSameStep() {
+        let long = String(repeating: "长", count: 200)
+        let first = PhoneErrandLiveState(.working, "").moved(to: long, watching: true)
+        #expect(first.moved(to: long, watching: true).step == 1)
+    }
+
+    @Test func aCardFromBeforeStepsWereCountedStillReads() throws {
+        let old = Data(#"{"phase":"watching","line":"正在找"}"#.utf8)
+        #expect(try JSONDecoder().decode(PhoneErrandLiveState.self, from: old) == PhoneErrandLiveState(.watching, "正在找"))
+    }
+
     @Test func coveredWordsNeverTravelWithThePicture() async throws {
         let server = Server(covered: [PictureArea(x: 90, y: 98, width: 130, height: 24)])
         let eyes = PhoneErrandEyes(actionId: "a", server: server) { _ in Screen(words: [Self.secret, Self.plain]) }

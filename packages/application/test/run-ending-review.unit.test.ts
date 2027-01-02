@@ -154,6 +154,49 @@ describe("[ADR-0400] reviewing how a run ends", () => {
     expect(records).toMatchObject([{ ending: "could_start", confidence: 600, wentOn: false }]);
   });
 
+  const phone = (leftToOwner?: true, goal = "买美式"): RunStep => ({
+    toolCallId: `call-${goal}-${leftToOwner}`,
+    name: "device_action",
+    arguments: { action: "phone_apps.look_up", arguments: { goal } },
+    outcome: "succeeded",
+    ...(leftToOwner ? { leftToOwner } : {}),
+  });
+
+  const reminder: RunStep = {
+    ...phone(),
+    toolCallId: "call-reminder",
+    arguments: { action: "reminders.create", arguments: {} },
+  };
+
+  it.each(["stopped_short", "asked_back"] as const)(
+    "[I-270102-wtfv] lets a run rest when the last tap is the owner's, even when it reads as %s",
+    async (choice) => {
+      const { service, records } = reviewer([answer(choice)]);
+      expect(
+        await service.review(review({ steps: [step("news"), phone(true), reminder] })),
+      ).toEqual({
+        goOn: null,
+        showReply: true,
+      });
+      expect(records).toMatchObject([{ ending: "needs_owner", wentOn: false }]);
+    },
+  );
+
+  it("[I-270102-wtfv] REVERSE: still goes on when the phone came back without leaving anything to the owner, or was used again since", async () => {
+    const back = reviewer([answer("stopped_short")]);
+    expect((await back.service.review(review({ steps: [phone()] }))).goOn).not.toBeNull();
+    const since = reviewer([answer("stopped_short")]);
+    const steps = [phone(true), phone(undefined, "查余量")];
+    expect((await since.service.review(review({ steps }))).goOn).not.toBeNull();
+  });
+
+  it("[I-270102-wtfv] REVERSE: a promise nobody will keep is still taken back, whoever taps last", async () => {
+    const { service } = reviewer([answer("promised_later")]);
+    expect((await service.review(review({ steps: [phone(true)] }))).goOn).toContain(
+      RUN_GAP_PROMISED.text,
+    );
+  });
+
   it("REVERSE: in a call a question back does not count toward an unfinished job", async () => {
     const { service, records } = reviewer(
       [split("stopped_short", { stopped_short: 500, asked_back: 450, delivered: 50 })],

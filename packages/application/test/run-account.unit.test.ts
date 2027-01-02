@@ -1,5 +1,6 @@
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
 import { describe, expect, it } from "vitest";
+import { phoneErrandTold } from "../src/services/phone-errand.js";
 import {
   joinedWords,
   OWNER_TELL_TOOL_NAME,
@@ -70,6 +71,22 @@ describe("[I-261223-74o2] the account of one run: what was said and what is stil
         .mustTellFirst,
     ).toBe(true);
     expect(accountOf(...told, result("b", "BROWSER_TIMEOUT")).mustTellFirst).toBe(true);
+  });
+
+  it("[I-270102-wtfv] knows from the phone's own result that the last tap was left to the owner", () => {
+    const back = (evidence: Record<string, unknown>) => ({
+      ...result("a"),
+      content: [text(JSON.stringify({ done: true, evidence, note: "看完了 {再说}" }))],
+    });
+    const stepsAfter = (message: unknown, name = "device_action") =>
+      accountOf(reply(1, [call("a", name)]), message).steps.map(({ leftToOwner }) => leftToOwner);
+    const ready = phoneErrandTold({ done: { stopped: "ready_to_pay", words: "乙店 4.3 元" } });
+    expect(stepsAfter(back(ready))).toEqual([true]);
+    expect(stepsAfter(back(ready), "browser_open")).toEqual([undefined]);
+    expect(stepsAfter(back(phoneErrandTold({ done: { stopped: "boardGone" } })))).toEqual([
+      undefined,
+    ]);
+    expect(stepsAfter(result("a"))).toEqual([undefined]);
   });
 
   it("counts a subthread's word to the main conversation as told", () => {

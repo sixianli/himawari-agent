@@ -1321,16 +1321,18 @@
       "scenes": [
         "next-27-chat-phone-app-card",
         "next-27-phone-app-at-work",
+        "next-27-phone-app-beside-another",
         "next-27-phone-app-finger",
         "next-27-phone-app-lock-screen",
         "next-27-phone-app-sharing"
       ],
-      "checks": "卡片写着大约几分钟、这期间手机先别用，有“只这一次”“以后都行”“不用”三个按钮；锁屏上的卡写着先别碰手机和正在做的那一步，能停；做完写手机还给你和结果，停在付款页写该你了、点付款，加哪家和多少钱；没办成写原因，这几张没有停；办完还共享着屏幕时写没在看，能停；设置里能改成每次办完就停；去了别的 App，灵动岛上先写正在做的那一步，办完写手机还给你，再写没在看；动手前先在自己的窗口里收一下手指，落在哪里就记在哪里，不碰到下面的按钮，退回主屏幕也看得出来（真的点手机要板子和真机才算数，还没测）",
+      "checks": "卡片写着大约几分钟、这期间手机先别用，有“只这一次”“以后都行”“不用”三个按钮；锁屏上的卡写着先别碰手机和正在做的那一步，能停；做完写手机还给你和结果，停在付款页写该你了、点付款，加哪家和多少钱；没办成写原因，这几张没有停；办完还共享着屏幕时写没在看，能停；设置里能改成每次办完就停；去了别的 App，灵动岛上先写正在做的那一步，办完写手机还给你，再写没在看；灵动岛上还有别的东西、只剩一个小圆时，里面写做到第几步、该你了，不只放标志；动手前先在自己的窗口里收一下手指，落在哪里就记在哪里，不碰到下面的按钮，退回主屏幕也看得出来（真的点手机要板子和真机才算数，还没测）",
       "tests": [
         "HimawariUITests/PhoneAppTests/testTheCardBeforeUsingThePhoneSaysHowLongAndOffersThreeAnswers",
         "HimawariUITests/PhoneAppTests/testTheLockScreenCardSaysTheStepAndWhenThePhoneIsYoursAgain",
         "HimawariUITests/PhoneAppTests/testTheIslandSaysTheStepWhileAnotherAppIsInFrontAndThenThatThePhoneIsYours",
         "HimawariUITests/PhoneAppTests/testSharingStaysOnUntilYouTurnItOff",
+        "HimawariUITests/PhoneAppTests/testTheIslandStillSaysTheStepWhenSomethingElseIsOnItToo",
         "HimawariUITests/PhoneAppTests/testAFingerOnTheCoverIsFeltWhereItLandsAndReachesNothingBeneath"
       ]
     },
