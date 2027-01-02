@@ -1157,10 +1157,68 @@
         "units": [
           "audit:7/12"
         ],
-        "state": "running",
+        "state": "done",
         "run": "53273122158",
         "failures": 0,
-        "results": null,
+        "results": [
+          {
+            "unit": "audit:7/12",
+            "state": "failed",
+            "scenes": [
+              "16-chat-states-4-offline",
+              "16-chat-states-7-answering-offline"
+            ],
+            "unfinished": [],
+            "left": [
+              "next-2-chat-format",
+              "next-2-chat-format-streaming",
+              "next-2-chat-table",
+              "next-2-chat-table-records"
+            ],
+            "seconds": {
+              "next-8-tasks-round-plain": 53,
+              "next-8-step-json": 77,
+              "next-8-step-words": 40,
+              "next-8-step-failed": 33,
+              "next-8-step-results": 44,
+              "next-8-step-photos": 59,
+              "next-8-step-photos-elsewhere": 60,
+              "next-8-step-files": 65,
+              "next-8-step-messages": 69,
+              "next-8-step-messages-away": 58,
+              "online-computer-round": 49,
+              "online-computer": 36,
+              "online-computer-blocked": 43,
+              "online-computer-file-card": 55,
+              "online-computer-submit-card": 47,
+              "next-7-delete-perception": 59,
+              "next-7-delete-perception-days": 33,
+              "next-7-delete-perception-episode": 54,
+              "11-sign-in": 33,
+              "15-sign-in-1-code": 127,
+              "15-sign-in-2-code-invalid": 73,
+              "15-sign-in-3-code-expired": 63,
+              "15-sign-in-4-server": 54,
+              "15-sign-in-5-no-passkey": 30,
+              "15-sign-in-6-removed": 29,
+              "16-chat-states-1-empty": 36,
+              "16-chat-states-3-sending": 51,
+              "16-chat-states-4-offline": 78,
+              "16-chat-states-5-answering": 43,
+              "16-chat-states-6-steps": 69,
+              "16-chat-states-7-answering-offline": 64,
+              "16-chat-states-8-writing-file": 59,
+              "16-chat-states-9-result-unconfirmed": 54,
+              "16-chat-states-10-failed": 52,
+              "16-chat-states-11-preparing": 54,
+              "16-chat-states-12-thinking": 54,
+              "16-chat-states-13-thinking-about": 61,
+              "16-chat-states-14-opening": 57,
+              "16-chat-states-15-asking-again": 59,
+              "16-chat-states-16-stalled": 64
+            }
+          }
+        ],
         "scenes": [
           "next-8-tasks-round-plain",
           "next-8-step-json",
@@ -6409,7 +6467,8 @@
     "53264876824",
     "53267912456",
     "53268451134",
-    "53273431887"
+    "53273431887",
+    "53273122158"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
